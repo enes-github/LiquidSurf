@@ -18,7 +18,7 @@
         android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:text="@string/widget_hint"
-        android:textColor="#803F6F8F"
+        android:textColor="#801796F6"
         android:textSize="15sp"
         android:maxLines="1" />
     <ImageView

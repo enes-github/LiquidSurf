@@ -65,8 +65,8 @@ object Startup {
 @Composable
 fun LaunchOverlay(onFinished: () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val bg = if (dark) Color(0xFF0B0C0E) else Color(0xFFFAF6EE)
-    val line = if (dark) Color(0xFF9DBFDA) else Color(0xFF6F9BBF)
+    val bg = if (dark) Color(0xFF000000) else Color(0xFFF3F8FF)
+    val line = if (dark) Color(0xFF62CBFF) else Color(0xFF1796F6)
     var progress by remember { mutableFloatStateOf(0f) }
     val shown = remember { Animatable(0f) }
     val exit = remember { Animatable(0f) }
