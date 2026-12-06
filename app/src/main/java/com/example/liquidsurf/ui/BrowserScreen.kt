@@ -220,16 +220,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         syncCtl?.tabsProvider = { model.tabs.filter { !it.incognito && it.url.isNotBlank() }.map { com.example.liquidsurf.data.SavedTab(it.url, it.title) } }
     }
     // Android's predictive back: full-screen layers shrink away as you swipe in from the edge.
-    val settingsBack = PredictiveBack(settingsOpen) {
+    val settingsBack = PredictiveBack(settingsOpen, stays = { settingsPage != null }) {
         val up = settingsParent(settingsPage)
         if (settingsPage != null) settingsPage = up else settingsOpen = false
-    }
-    // Whether the current back swipe began on the Settings home (so the whole screen is leaving). Latched for the
-    // swipe: once it commits to a parent page, `settingsPage` becomes null but the screen must NOT shrink away
-    // (that is what briefly showed the website).
-    var settingsBackLeaves by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        snapshotFlow { (settingsBack.value <= 0.001f) to (settingsPage == null) }.collect { (idle, home) -> if (idle) settingsBackLeaves = home }
     }
     // Signed in to Google from Settings: close that tab and come back to Settings → Sync.
     LaunchedEffect(tab?.id, tab?.url) {
@@ -651,7 +644,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             enter = fadeIn() + androidx.compose.animation.slideInVertically { it / 6 },
             exit = fadeOut() + androidx.compose.animation.slideOutVertically { it / 6 },
         ) {
-            Box(Modifier.predictiveBackLook { if (settingsBackLeaves) settingsBack.value else 0f }) {
+            Box(Modifier.predictiveBackLook { if (settingsPage == null) settingsBack.value else 0f }) {
                 SettingsScreen(
                     backProgress = { settingsBack.value },
                     model = model,
@@ -835,10 +828,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // The news feed is open over the Start Page: Back lowers it first.
     // (read through a derived value: the feed moves every frame, the screen must not recompose with it)
     val feedOpen by remember { androidx.compose.runtime.derivedStateOf { feed.progress > 0.5f } }
-    BackHandler(enabled = feedOpen && tab?.isBlank == true) { feed.closeRequest++ }
+    BackHandler(enabled = feedOpen && tab?.isBlank == true && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { feed.closeRequest++ }
     // Editing the Start Page favorites (or its dialog): Back leaves that first.
     val homeEditing by remember { androidx.compose.runtime.derivedStateOf { feed.editing } }
-    BackHandler(enabled = homeEditing && tab?.isBlank == true && !feedOpen) { feed.editBackRequest++ }
+    BackHandler(enabled = homeEditing && tab?.isBlank == true && !feedOpen && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { feed.editBackRequest++ }
     // First launch (and "Welcome Tour" in Settings → Help): a walkthrough of the app and its gestures.
     if (!store.settings.onboarded) WelcomeTour { store.settings.updateOnboarded(true) }
 }

@@ -244,7 +244,7 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
     }
     GroupLabel("Tracking")
     Group {
-        ToggleRow("Block Ads & Trackers", "Hide banner ads and block tracking networks", st.adBlock) { st.updateAdBlock(it); apply(); model.current?.webView?.reload() }
+        ToggleRow("Block Ads & Trackers", "Hide banner ads and block tracking networks", st.adBlock) { st.updateAdBlock(it); apply(); model.current?.webView?.clearCache(false); model.current?.webView?.reload() }
         RowDivider()
         ToggleRow("Remove Tracking from Links", "Strip utm_, fbclid, gclid… when you open or copy a link", st.stripTracking) { st.updateStripTracking(it); apply() }
         RowDivider()

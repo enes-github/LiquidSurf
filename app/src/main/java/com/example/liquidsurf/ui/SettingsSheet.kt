@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import androidx.compose.material.icons.rounded.ContentCopy
 import kotlinx.coroutines.launch
@@ -202,11 +203,12 @@ fun SettingsScreen(
         // Predictive back inside a sub-page: the page shrinks away and the PARENT settings page shows through
         // (not the website behind Settings).
         val sub = page != null
-        if (sub && backProgress() > 0.001f) Box(Modifier.fillMaxSize()) { pageBody(settingsParent(page)) }
+        if (sub && backProgress() > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - backProgress()) }) { pageBody(settingsParent(page)) }
         Box(Modifier.fillMaxSize().then(if (sub) Modifier.predictiveBackLook(backProgress).background(screenBg) else Modifier)) {
         AnimatedContent(
                 targetState = page,
                 transitionSpec = {
+                if (BackSwipe.swapping) return@AnimatedContent androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                     // Forward = going deeper (Settings → page → sub-page); anything else slides back.
                     fun depth(p: String?) = when (p) {
                     null -> 0
