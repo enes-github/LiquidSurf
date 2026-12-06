@@ -1,0 +1,342 @@
+package com.example.liquidsurf.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.automirrored.rounded.ChromeReaderMode
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.liquidsurf.data.LocalStore
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import android.os.SystemClock
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.abs
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.Dp
+import com.example.liquidsurf.ui.glass.GlassBackdrop
+import com.example.liquidsurf.ui.glass.GlassStyle
+import com.example.liquidsurf.ui.glass.glassSource
+import com.example.liquidsurf.ui.glass.glassSourceLive
+import com.example.liquidsurf.ui.glass.liquidGlass
+import com.example.liquidsurf.ui.glass.rememberGlassBackdrop
+import com.example.liquidsurf.ui.theme.AppTheme
+import com.example.liquidsurf.ui.theme.chromeGlass
+import com.example.liquidsurf.web.BrowserModel
+import com.example.liquidsurf.web.BrowserTab
+import com.example.liquidsurf.web.displayHost
+
+@Composable
+internal fun MenuSheet(
+    tab: BrowserTab?,
+    model: BrowserModel,
+    backdrop: GlassBackdrop,
+    onDismiss: () -> Unit,
+    onSettings: () -> Unit,
+    onLibrary: () -> Unit,
+    onDownloads: () -> Unit,
+    onFind: () -> Unit,
+    onSiteSettings: () -> Unit,
+    onRecent: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val context = LocalContext.current
+    val library = LocalStore.current.library
+    val sync = LocalSync.current
+    val translateLang = LocalStore.current.settings.translateLang
+    val speakLang = com.example.liquidsurf.ui.Languages.effective(LocalStore.current.settings.appLanguage)
+    val hasPage = tab?.isBlank == false
+    val bookmarked = hasPage && library.isBookmarked(tab!!.url)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val appear by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.74f, stiffness = 500f), label = "menuCard")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(if (c.isDark) Color.Black.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.05f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = ExpandedBarHeight + 20.dp)
+                .graphicsLayer {
+                    alpha = appear
+                    val s = 0.85f + 0.15f * appear
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(1f, 1f)
+                }
+                .width(252.dp)
+                .heightIn(max = 540.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.menuGlass(c.isDark), corner = 22.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+        ) {
+            MenuRow("New Tab", Icons.Rounded.Add) {
+                onDismiss(); model.newTab(select = true)
+            }
+            MenuRow("New Private Tab", Icons.Rounded.VisibilityOff) {
+                onDismiss(); model.newTab(select = true, incognito = true)
+            }
+            MenuRow(
+                if (bookmarked) "Remove Bookmark" else "Add Bookmark",
+                if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                enabled = hasPage,
+            ) {
+                onDismiss(); tab?.let { library.toggleBookmark(it.url, it.title) }
+            }
+            MenuRow("Find on Page", Icons.Rounded.FindInPage, enabled = hasPage) {
+                onDismiss(); onFind()
+            }
+            MenuRow(
+                if (tab?.readerMode == true) "Hide Reader" else "Show Reader",
+                Icons.AutoMirrored.Rounded.ChromeReaderMode,
+                enabled = hasPage,
+            ) {
+                onDismiss(); tab?.toggleReader()
+            }
+            MenuRow(
+                if (tab?.desktopSite == true) "Request Mobile Site" else "Request Desktop Site",
+                if (tab?.desktopSite == true) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows,
+                enabled = hasPage,
+            ) {
+                onDismiss(); tab?.toggleDesktopSite()
+            }
+            MenuRow("Translate Page", Icons.Rounded.Translate, enabled = hasPage) {
+                onDismiss()
+                tab?.let {
+                    val lang = translateLang.ifBlank { java.util.Locale.getDefault().language.ifBlank { "en" } }
+                    it.load("https://translate.google.com/translate?sl=auto&tl=$lang&u=" + android.net.Uri.encode(it.url))
+                }
+            }
+            val inReading = hasPage && library.isInReadingList(tab!!.url)
+            MenuRow(if (inReading) "Remove from Reading List" else "Add to Reading List", Icons.Rounded.Bookmarks, enabled = hasPage) {
+                onDismiss(); tab?.let { library.toggleReadingList(it.url, it.title) }
+            }
+            MenuRow("Site Settings", Icons.Rounded.Tune, enabled = hasPage) { onSiteSettings() }
+            MenuRow("Recently Closed Tabs", Icons.Rounded.History, enabled = model.recentlyClosed.isNotEmpty()) { onRecent() }
+            MenuRow(
+                if (com.example.liquidsurf.web.PageSpeaker.speaking) "Stop Listening" else "Listen to Page",
+                Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasPage,
+            ) {
+                onDismiss()
+                tab?.let { com.example.liquidsurf.web.PageSpeaker.toggle(it, context, speakLang) }
+            }
+            MenuRow("Send to My Devices", Icons.Rounded.Devices, enabled = hasPage && tab?.incognito == false) {
+                onDismiss(); tab?.let { LocalSyncSend(sync, it) }
+            }
+            MenuRow("Print / Save as PDF", Icons.Rounded.Print, enabled = hasPage) {
+                onDismiss()
+                tab?.let {
+                    runCatching {
+                        val pm = context.getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+                        val name = it.title.ifBlank { "page" }
+                        pm.print(name, it.webView.createPrintDocumentAdapter(name), android.print.PrintAttributes.Builder().build())
+                    }
+                }
+            }
+            MenuRow("Add to Home Screen", Icons.Rounded.AddToHomeScreen, enabled = hasPage) {
+                onDismiss(); tab?.let { addToHomeScreen(context, it.url, it.title, it.favicon) }
+            }
+            MenuRow("Reload", Icons.Rounded.Refresh, enabled = hasPage) {
+                onDismiss(); tab?.webView?.reload()
+            }
+            MenuRow("Copy Link", Icons.Rounded.ContentCopy, enabled = hasPage) {
+                onDismiss()
+                tab?.let {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url)))
+                }
+            }
+            MenuRow("Share…", Icons.Rounded.IosShare, enabled = hasPage) {
+                onDismiss(); tab?.let { shareUrl(it) }
+            }
+            MenuDivider()
+            MenuRow("Bookmarks & History", Icons.Rounded.Bookmarks) {
+                onLibrary()
+            }
+            MenuRow("Downloads", Icons.Rounded.Download) {
+                onDownloads()
+            }
+            MenuRow("Settings", Icons.Rounded.Settings) {
+                onSettings()
+            }
+            MenuDivider()
+            MenuRow("Close Tab", Icons.Rounded.Close, destructive = true) {
+                onDismiss(); tab?.let { model.closeTab(it) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MenuDivider() {
+    androidx.compose.material3.HorizontalDivider(
+        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        thickness = 0.5.dp,
+        color = AppTheme.colors.separator.copy(alpha = 0.5f),
+    )
+}
+
+@Composable
+internal fun MenuRow(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val tint = when {
+        !enabled -> c.tertiaryLabel
+        destructive -> Color(0xFFFF453A)
+        else -> c.label
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = AppTheme.type.callout, color = tint, modifier = Modifier.weight(1f))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
