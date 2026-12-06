@@ -178,7 +178,13 @@ internal fun BottomChrome(
     onMenu: () -> Unit,
     onHide: () -> Unit = {},
     modifier: Modifier = Modifier,
+    slim: Boolean = false,
 ) {
+    // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
+    val low = slim && minimized
+    val pillHeight by animateDpAsState(if (low) 36.dp else 44.dp, label = "pillHeight")
+    val capsulePad by animateDpAsState(if (low) 3.dp else 7.dp, label = "capsulePad")
+    val circle by animateDpAsState(if (low) 42.dp else TabsCircleSize, label = "circle")
     val c = AppTheme.colors
     val corner by animateDpAsState(if (minimized) 26.dp else 30.dp, spring(dampingRatio = 1f, stiffness = 380f), label = "corner")
     val base = chromeGlass(c.isDark)
@@ -189,7 +195,7 @@ internal fun BottomChrome(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = BarMargin),
+            .padding(horizontal = if (low) 10.dp else 14.dp, vertical = BarMargin),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -226,7 +232,7 @@ internal fun BottomChrome(
                 ) {
                     Box(
                         Modifier
-                            .size(TabsCircleSize)
+                            .size(circle)
                             .graphicsLayer {
                                 shadowElevation = 20.dp.toPx(); shape = CircleShape; clip = false
                                 ambientShadowColor = Color.Black.copy(alpha = 0.3f)
@@ -255,7 +261,7 @@ internal fun BottomChrome(
                     }
                     .clip(RoundedCornerShape(corner))
                     .liquidGlass(backdrop, style, corner = corner)
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                    .padding(horizontal = if (low) 4.dp else 8.dp, vertical = capsulePad),
             ) {
                 // Which neighbours exist for an address-bar swipe (within the group if grouped).
                 val swipeList = tab.groupId?.let { gid -> model.tabsInGroup(gid) } ?: model.tabs.toList()
@@ -280,6 +286,7 @@ internal fun BottomChrome(
                         onSwitch = onSwipeTab,
                         onClick = onOpenOmni,
                         onHide = onHide,
+                        height = pillHeight,
                     )
                 }
 
@@ -325,7 +332,7 @@ internal fun BottomChrome(
                 isPrivate = tab.incognito,
                 backdrop = backdrop,
                 style = style,
-                size = TabsCircleSize,
+                size = circle,
                 onClick = onOpenTabs,
                 onLongClick = onNewTab,
             )
@@ -689,13 +696,14 @@ internal fun AddressPill(
     onSwitch: (Int) -> Unit,
     onClick: () -> Unit,
     onHide: () -> Unit = {},
+    height: androidx.compose.ui.unit.Dp = 44.dp,
 ) {
     val c = AppTheme.colors
     val scope = swipe.scope
     Box(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(height)
             .clip(RoundedCornerShape(22.dp))
             .background(if (c.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f))
             // Swipe the address bar sideways to flip between tabs (within a group when grouped).

@@ -397,8 +397,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
     }
     val slim = pinnedBottom && !homeMode
-    val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 50.dp else 0.dp
-    val slimScale = animateFloatAsState(if (slim && minimized) 0.74f else 1f, spring(dampingRatio = 0.9f, stiffness = 380f), label = "slimBar")
+    val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
+    // Over such a page the bar doesn't sample the page live: it frosts the margin's own colour.
+    val solid = com.example.liquidsurf.ui.glass.rememberSolidBackdrop(pinnedColor)
 
     // Tab switches normally reset the bar to expanded — except a swipe-switch, which keeps the
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
@@ -519,7 +520,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 BottomChrome(
                     tab = tab,
                     model = model,
-                    backdrop = backdrop,
+                    backdrop = if (slim) solid else backdrop,
+                    slim = slim,
                     swipe = swipe,
                     minimized = minimized && !homeMode,
                     detach = detach,
@@ -537,10 +539,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onMenu = { menuOpen = true },
                     onHide = { chromeHidden = true },
                     modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                        // The slim pill shrinks toward its own bottom edge.
-                        val k = slimScale.value
-                        scaleX = k; scaleY = k
-                        transformOrigin = TransformOrigin(0.5f, 1f - (navInset + BarMargin).toPx() / size.height.coerceAtLeast(1f))
                         val h = hideP.value
                         translationY = h * (size.height + 40.dp.toPx())
                         alpha = (1f - h * 1.2f).coerceIn(0f, 1f)

@@ -144,6 +144,14 @@ fun rememberGlassBackdrop(): GlassBackdrop {
     return remember(layer) { GlassBackdrop(layer) }
 }
 
+/** A backdrop that is just one colour: glass over it frosts that colour instead of sampling the page. */
+@Composable
+fun rememberSolidBackdrop(color: Color): GlassBackdrop {
+    val backdrop = rememberGlassBackdrop()
+    backdrop.background = color
+    return backdrop
+}
+
 /**
  * Marks ordinary **Compose** content glass elements should see through. Records it into the
  * backdrop layer every frame, which is cheap and stable for Compose content.
