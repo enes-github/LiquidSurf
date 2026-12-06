@@ -60,6 +60,8 @@ import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.ui.theme.menuGlass
 import com.example.liquidsurf.web.WebPrefs
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.History
 import com.example.liquidsurf.data.LocalStore
 import com.example.liquidsurf.web.normalizeToUrl
@@ -153,9 +155,20 @@ fun OmniBar(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Nothing typed yet: your most visited and recent sites (they give way to results as you type).
+            val untouched = field.text.isBlank() || field.text == initialText
+            val visited = remember(library.history.size) { visitedSites(library) }
+            AnimatedVisibility(
+                visible = untouched && (visited.first.isNotEmpty() || visited.second.isNotEmpty()),
+                enter = fadeIn() + slideInVertically { it / 4 },
+                exit = fadeOut(),
+            ) {
+                ZeroSuggestions(visited.first, visited.second, backdrop) { go(it) }
+            }
+
             // Suggestions, closest to the field at the bottom.
             AnimatedVisibility(
-                visible = rows.isNotEmpty(),
+                visible = !untouched && rows.isNotEmpty(),
                 enter = fadeIn() + slideInVertically { it / 4 },
                 exit = fadeOut() + slideOutVertically { it / 4 },
             ) {
@@ -378,4 +391,68 @@ internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: Strin
         past.add(Suggest.Past(term)); if (past.size >= 3) break
     }
     return sites + past
+}
+
+/** (most visited sites, recently visited pages) from the history. */
+private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Suggest.Site>, List<Suggest.Site>> {
+    fun host(u: String) = runCatching { android.net.Uri.parse(u).host }.getOrNull()?.removePrefix("www.")
+    val history = lib.history.filter { it.url.startsWith("http") }
+    val most = history.groupBy { host(it.url) }.entries
+        .filter { it.key != null }
+        .sortedByDescending { it.value.size }
+        .take(5)
+        .map { (h, visits) -> Suggest.Site("https://" + android.net.Uri.parse(visits.first().url).host, h!!, h.substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }) }
+    val recent = history.distinctBy { it.url }.take(4)
+        .map { Suggest.Site(it.url, host(it.url).orEmpty(), it.title.ifBlank { host(it.url).orEmpty() }) }
+    return most to recent
+}
+
+@Composable
+private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>, backdrop: GlassBackdrop, onOpen: (String) -> Unit) {
+    val c = AppTheme.colors
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .liquidGlass(backdrop, menuGlass(c.isDark), corner = 24.dp)
+            // Scrolls if the keyboard leaves little room.
+            .heightIn(max = 380.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)
+            .padding(vertical = 8.dp),
+    ) {
+        if (recent.isNotEmpty()) {
+            ZeroHeader("Recently Visited")
+            recent.forEach { r ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpen(r.url) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SiteIcon(r.url, Modifier.size(26.dp), corner = 7.dp, iconPadding = 3.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(r.host, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (most.isNotEmpty()) {
+            ZeroHeader("Most Visited")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                most.forEach { m ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onOpen(m.url) }.padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        SiteIcon(m.url, Modifier.size(44.dp), corner = 13.dp, fetch = true)
+                        Spacer(Modifier.height(5.dp))
+                        Text(m.title, style = AppTheme.type.caption, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                repeat(5 - most.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZeroHeader(text: String) {
+    Text(text, style = AppTheme.type.caption, color = AppTheme.colors.secondaryLabel, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
 }

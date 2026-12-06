@@ -551,6 +551,8 @@ object I18n {
         e("No matching downloads", "Eşleşen indirme yok", "Keine passenden Downloads", "No hay descargas que coincidan"),
         e("Rename", "Yeniden Adlandır", "Umbenennen", "Renombrar"),
         e("Delete", "Sil", "Löschen", "Eliminar"),
+        e("Recently Visited", "Son Ziyaret Edilenler", "Zuletzt besucht", "Visitados recientemente"),
+        e("Most Visited", "En Çok Ziyaret Edilenler", "Meistbesucht", "Más visitados"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
