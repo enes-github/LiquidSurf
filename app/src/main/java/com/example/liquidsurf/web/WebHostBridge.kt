@@ -33,6 +33,9 @@ object WebHostBridge {
     /** Open the omnibar as soon as the UI is up (home-screen widget / shortcut "Search"). */
     var openOmniRequest: androidx.compose.runtime.MutableState<Boolean> = androidx.compose.runtime.mutableStateOf(false)
 
+    /** Start voice search as soon as the omnibar opens (home-screen widget's mic). */
+    var voiceRequest: Boolean = false
+
     /** Request Android runtime permissions; [result] gets true only if all were granted. */
     var requestPermissions: ((permissions: Array<String>, result: (Boolean) -> Unit) -> Unit)? = null
 }

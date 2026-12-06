@@ -25,6 +25,9 @@ import com.example.liquidsurf.data.FaviconCache
 import java.util.concurrent.atomic.AtomicLong
 
 /** One browser tab: its Chromium WebView plus the observable state the UI draws. */
+/** A site asking for a username and password. */
+class AuthPrompt(val host: String, val proceed: (String, String) -> Unit, val cancel: () -> Unit)
+
 class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false) {
     var url by mutableStateOf("")
         internal set
@@ -64,6 +67,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     /** Long-pressed link/image URL, awaiting a context menu. */
     var longPressedUrl by mutableStateOf<String?>(null)
     var sitePrompt by mutableStateOf<SitePrompt?>(null)
+    var authPrompt by mutableStateOf<AuthPrompt?>(null)
+    /** Why the page couldn't be loaded (shows our error page), or null. */
+    var loadError by mutableStateOf<String?>(null)
+    /** The engine's renderer for this tab died (usually out of memory): the model rebuilds the tab. */
+    var onRendererGone: (() -> Unit)? = null
     /** Find-on-page: number of matches and the active one (1-based for display). */
     var findMatches by mutableStateOf(0)
         internal set
@@ -174,7 +182,18 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     upgraded = null
                     Toast.makeText(view.context, "This site doesn't support HTTPS — opening it unsecured", Toast.LENGTH_SHORT).show()
                     view.loadUrl(up.second)
+                } else if (request.isForMainFrame && request.url.scheme?.startsWith("http") == true) {
+                    loadError = error.description?.toString()?.removePrefix("net::").orEmpty()
                 }
+            }
+
+            override fun onReceivedHttpAuthRequest(view: WebView, handler: android.webkit.HttpAuthHandler, host: String, realm: String) {
+                authPrompt = AuthPrompt(host, { u, p -> handler.proceed(u, p) }, { handler.cancel() })
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                view.post { onRendererGone?.invoke() }
+                return true          // handled: without this the whole app is closed
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
@@ -185,6 +204,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) {
                 if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
                 loading = true
+                loadError = null
                 // Treat about:blank as "no page", so the Start Page shows (Home button).
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
                 if (u != null) {
@@ -365,7 +385,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun applyPrefs() {
         webView.settings.apply {
             javaScriptEnabled = WebPrefs.javaScript
-            textZoom = WebPrefs.textZoom
+            textZoom = zoomFor(pageHost)
             javaScriptCanOpenWindowsAutomatically = !WebPrefs.blockPopups
             loadsImagesAutomatically = WebPrefs.loadImages
             blockNetworkImage = !WebPrefs.loadImages
@@ -399,8 +419,15 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     private var autoDesktop = false
 
     /** Apply this site's own switches (JavaScript, Desktop site) before its page loads. */
+    /** This site's remembered text size, else the global one. */
+    private fun zoomFor(host: String?): Int =
+        host?.removePrefix("www.")?.let { SitePrefs.get(it, SitePrefs.ZOOM) }?.takeIf { it > 0 } ?: WebPrefs.textZoom
+
+    fun applyZoom() { webView.settings.textZoom = zoomFor(pageHost) }
+
     private fun applySiteRules(host: String?) {
         if (host.isNullOrEmpty()) return
+        webView.settings.textZoom = zoomFor(host)
         val js = SitePrefs.get(host, SitePrefs.JS)
         webView.settings.javaScriptEnabled = when (js) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
         val wantsDesktop = SitePrefs.get(host, SitePrefs.DESKTOP) == SitePrefs.ON
@@ -488,6 +515,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     fun goHome() {
+        loadError = null
         if (WebPrefs.homepage.isNotBlank()) { load(WebPrefs.homepage); return }
         pendingUrl = null
         wantsBlank = true
@@ -751,7 +779,26 @@ class BrowserModel(
         }
     }
 
+    /** Replace a tab whose renderer died with a fresh one in the same place. */
+    private fun rebuild(dead: BrowserTab) {
+        if (lastClosed?.tab === dead) { lastClosed = null; dead.destroy(); return }
+        val i = tabs.indexOf(dead)
+        if (i < 0) return
+        val fresh = BrowserTab(ids.incrementAndGet(), appContext, dead.incognito)
+        wire(fresh)
+        fresh.groupId = dead.groupId
+        fresh.pinned = dead.pinned
+        fresh.openerId = dead.openerId
+        val address = dead.url
+        val title = dead.title
+        tabs[i] = fresh
+        dead.destroy()
+        if (address.isNotBlank()) { if (i == currentIndex) fresh.load(address) else fresh.prime(address, title) }
+        persist()
+    }
+
     private fun wire(tab: BrowserTab) {
+        tab.onRendererGone = { rebuild(tab) }
         tab.onPageCommitted = { u, t ->
             if (!tab.incognito && WebPrefs.saveHistory) onHistory?.invoke(u, t)
             persist()

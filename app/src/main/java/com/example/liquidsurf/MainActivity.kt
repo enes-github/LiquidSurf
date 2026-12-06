@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_NEW_TAB = "com.example.liquidsurf.NEW_TAB"
         const val ACTION_NEW_PRIVATE = "com.example.liquidsurf.NEW_PRIVATE_TAB"
         const val ACTION_SEARCH = "com.example.liquidsurf.SEARCH"
+        const val ACTION_VOICE = "com.example.liquidsurf.VOICE_SEARCH"
     }
     private lateinit var store: BrowserStore
     // A launcher shortcut / widget request (new tab, private tab, search) to carry out once the UI is up.
@@ -47,6 +48,12 @@ class MainActivity : ComponentActivity() {
     private val pendingUrl = androidx.compose.runtime.mutableStateOf<String?>(null)
 
     private fun urlFrom(intent: Intent?): String? {
+        // "Share → LiquidSurf": open the link in the shared text, or search for the text itself.
+        if (intent?.action == Intent.ACTION_SEND) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (shared.isEmpty()) return null
+            return Regex("https?://[^ \\t\\r\\n]+").find(shared)?.value ?: com.example.liquidsurf.web.normalizeToUrl(shared.take(500))
+        }
         val u = intent?.dataString ?: intent?.getStringExtra("open_url")
         return if (u != null && (u.startsWith("http://") || u.startsWith("https://"))) u else null
     }
@@ -58,7 +65,7 @@ class MainActivity : ComponentActivity() {
         actionFrom(intent)?.let { pendingAction.value = it }
     }
 
-    private fun actionFrom(intent: Intent?): String? = intent?.action?.takeIf { it == ACTION_NEW_TAB || it == ACTION_NEW_PRIVATE || it == ACTION_SEARCH }
+    private fun actionFrom(intent: Intent?): String? = intent?.action?.takeIf { it == ACTION_NEW_TAB || it == ACTION_NEW_PRIVATE || it == ACTION_SEARCH || it == ACTION_VOICE }
 
     // Leaving the app while a video is fullscreen: keep it playing in a floating picture-in-picture window.
     override fun onUserLeaveHint() {
@@ -249,6 +256,7 @@ class MainActivity : ComponentActivity() {
                             ACTION_NEW_TAB -> model.newTab(select = true)
                             ACTION_NEW_PRIVATE -> model.newTab(select = true, incognito = true)
                             ACTION_SEARCH -> { model.newTab(select = true); WebHostBridge.openOmniRequest.value = true }
+                            ACTION_VOICE -> { model.newTab(select = true); WebHostBridge.voiceRequest = true; WebHostBridge.openOmniRequest.value = true }
                         }
                         pendingAction.value = null
                     }

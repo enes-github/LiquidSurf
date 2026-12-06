@@ -190,6 +190,7 @@ fun TabSwitcher(
     var filter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var pillOpen by remember { mutableStateOf(false) }
     var recentOpen by remember { mutableStateOf(false) }
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
     androidx.activity.compose.BackHandler(enabled = recentOpen) { recentOpen = false }
     androidx.activity.compose.BackHandler(enabled = pillOpen) { pillOpen = false }
     var renameTarget by remember { mutableStateOf<TabGroup?>(null) }
@@ -413,6 +414,12 @@ fun TabSwitcher(
                         .clickable(enabled = !pillOpen, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
+                                SwitcherMenuRow("Copy All Links", Icons.Rounded.ContentCopy) {
+                                    dismiss()
+                                    // Private tabs are left out on purpose.
+                                    (linkContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                        .setPrimaryClip(android.content.ClipData.newPlainText("links", tabLinks(model.tabs.toList())))
+                                }
                                 SwitcherMenuRow(I18n.closeAll(model.tabs.size, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
                             }
                         }
@@ -1056,6 +1063,14 @@ private fun TabCard(
 /** Group actions: shared by the group card's ⋮, press-and-hold, and the group page's ⋮. */
 @Composable
 private fun ColumnScope.GroupMenuContent(model: BrowserModel, group: TabGroup, dismiss: () -> Unit, onDone: () -> Unit, onRename: () -> Unit) {
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    SwitcherMenuRow("Share Links", Icons.Rounded.IosShare, true) {
+        dismiss()
+        val text = tabLinks(model.tabsInGroup(group.id))
+        if (text.isNotEmpty()) shareContext.startActivity(android.content.Intent.createChooser(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), "Share",
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
     val c = AppTheme.colors
     val library = com.example.liquidsurf.data.LocalStore.current.library
     var colorsOpen by remember { mutableStateOf(false) }
@@ -1320,3 +1335,8 @@ private fun FilterPill(selected: Int, backdrop: GlassBackdrop, privateCount: Int
         }
     }
 }
+
+/** The addresses of these tabs, one per line (private tabs and the Start Page are skipped). */
+private fun tabLinks(tabs: List<com.example.liquidsurf.web.BrowserTab>): String =
+    tabs.filter { !it.incognito && it.url.isNotBlank() }
+        .joinToString("\n") { com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url) }

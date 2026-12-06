@@ -170,6 +170,19 @@ fun SiteSettingsDialog(host: String, backdrop: GlassBackdrop, onDismiss: () -> U
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            run {
+                val global = com.example.liquidsurf.web.WebPrefs.textZoom
+                var zoom by remember(host) { mutableIntStateOf(SitePrefs.get(host, SitePrefs.ZOOM)) }
+                fun set(v: Int) { zoom = v; SitePrefs.set(host, SitePrefs.ZOOM, v) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Text Size", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label, modifier = Modifier.weight(1f))
+                    PillButton("−", false, Modifier.width(48.dp)) { set(((if (zoom > 0) zoom else global) - 10).coerceAtLeast(50)) }
+                    Text("${if (zoom > 0) zoom else global}%", style = AppTheme.type.subhead, color = if (zoom > 0) c.accent else c.secondaryLabel,
+                        modifier = Modifier.clickable { set(0) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    PillButton("+", false, Modifier.width(48.dp)) { set(((if (zoom > 0) zoom else global) + 10).coerceAtMost(200)) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Text("Changes apply the next time the page loads.", style = AppTheme.type.caption, color = c.secondaryLabel)
             Spacer(Modifier.height(12.dp))
             PillButton("Done", true, Modifier.fillMaxWidth()) { onDismiss() }

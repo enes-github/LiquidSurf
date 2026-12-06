@@ -473,6 +473,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Start below the status bar so the top of a page is never hidden under it.
                             modifier = Modifier.fillMaxSize().padding(top = statusInset, bottom = pageBottom),
                         )
+                        val failure = tab.loadError
+                        if (failure != null && !tab.isBlank) {
+                            ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = statusInset))
+                        }
+                        tab.authPrompt?.let { AuthDialog(it) { tab.authPrompt = null } }
                         // The start page sits over a blank tab.
                         if (tab.isBlank) {
                             StartPage(
@@ -622,7 +627,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             RecentlyClosedDialog(model.recentlyClosed.toList(), backdrop, onOpen = { model.reopenClosed(it) }) { recentOpen = false }
         }
         AnimatedVisibility(siteSettingsOpen, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
-            SiteSettingsDialog(host = displayHost(tab?.url ?: ""), backdrop = backdrop) { siteSettingsOpen = false }
+            SiteSettingsDialog(host = displayHost(tab?.url ?: ""), backdrop = backdrop) { siteSettingsOpen = false; tab?.applyZoom() }
         }
 
         // Downloads — in-app list backed by the system download manager.

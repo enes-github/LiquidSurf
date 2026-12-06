@@ -60,6 +60,7 @@ import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.ui.theme.menuGlass
 import com.example.liquidsurf.web.WebPrefs
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.History
@@ -133,6 +134,21 @@ fun OmniBar(
         focusManager.clearFocus()
         keyboard?.hide()
         onSubmit(text)
+    }
+
+    // Voice search uses the phone's speech recogniser (no microphone permission of our own).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { go(it) }
+    }
+    fun listen() {
+        runCatching {
+            voice.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+        }.onFailure { android.widget.Toast.makeText(context, "Voice search isn't available on this device", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    LaunchedEffect(Unit) {
+        if (com.example.liquidsurf.web.WebHostBridge.voiceRequest) { com.example.liquidsurf.web.WebHostBridge.voiceRequest = false; listen() }
     }
 
     Box(
@@ -236,6 +252,10 @@ fun OmniBar(
                         inner()
                     },
                 )
+                if (field.text.isEmpty() || field.text == initialText) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Rounded.Mic, "Voice search", tint = c.accent, modifier = Modifier.size(22.dp).clickable { listen() })
+                }
                 if (field.text.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Icon(

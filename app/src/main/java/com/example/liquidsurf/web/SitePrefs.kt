@@ -22,7 +22,8 @@ object SitePrefs {
     const val ON = 1
     const val OFF = 2
     const val COOKIES = 6      // clear this site's cookies when the app is closed
-    private const val SLOTS = 7
+    const val ZOOM = 7         // text size in percent for this site; 0 = the global setting
+    private const val SLOTS = 8
 
     val kindNames = listOf("Camera", "Microphone", "Location")
 

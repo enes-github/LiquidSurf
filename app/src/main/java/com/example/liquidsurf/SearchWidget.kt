@@ -18,6 +18,7 @@ class SearchWidget : AppWidgetProvider() {
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget_search)
             views.setOnClickPendingIntent(R.id.widget_root, pending(MainActivity.ACTION_SEARCH, 1))
+            views.setOnClickPendingIntent(R.id.widget_voice, pending(MainActivity.ACTION_VOICE, 3))
             views.setOnClickPendingIntent(R.id.widget_private, pending(MainActivity.ACTION_NEW_PRIVATE, 2))
             manager.updateAppWidget(id, views)
         }
