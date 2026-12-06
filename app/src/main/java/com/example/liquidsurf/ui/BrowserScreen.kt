@@ -371,6 +371,31 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         model.current?.injectInset()
     }
 
+    // The bar folds into a single line a second after it opens (longer when you opened it yourself).
+    var openedByTap by remember { mutableStateOf(false) }
+    LaunchedEffect(minimized, tab?.id, tab?.url, tab?.loading, homeMode, overlayActive, model.switcherOpen) {
+        if (minimized) { openedByTap = false; return@LaunchedEffect }
+        if (homeMode || overlayActive || model.switcherOpen || tab == null || tab.loading || !store.settings.hideBarOnScroll) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (openedByTap) 3500L else 1000L)
+        minimized = true
+    }
+
+    // Pages with controls pinned to the bottom (video players, web apps) can't be scrolled out from under the
+    // bar, so for those the page itself is made shorter and ends above it.
+    var pinnedBottom by remember(tab?.id, tab?.url) { mutableStateOf(false) }
+    LaunchedEffect(tab?.id, tab?.url) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.isBlank) return@LaunchedEffect
+        repeat(20) {
+            kotlinx.coroutines.delay(if (it == 0) 500L else 1200L)
+            if (!t.loading) t.webView.evaluateJavascript(pinnedBottomJs(com.example.liquidsurf.web.WebPrefs.bottomInsetDp.toInt())) { r ->
+                if (r == "true") pinnedBottom = true
+            }
+            if (pinnedBottom) return@LaunchedEffect
+        }
+    }
+    val pageBottom = if (pinnedBottom && !chromeHidden && !homeMode) navInset + BarMargin * 2 + 56.dp else 0.dp
+
     // Tab switches normally reset the bar to expanded — except a swipe-switch, which keeps the
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
     var keepBarOnSwitch by remember { mutableStateOf(false) }
@@ -441,7 +466,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 }
                             },
                             // Start below the status bar so the top of a page is never hidden under it.
-                            modifier = Modifier.fillMaxSize().padding(top = statusInset),
+                            modifier = Modifier.fillMaxSize().padding(top = statusInset, bottom = pageBottom),
                         )
                         // The start page sits over a blank tab.
                         if (tab.isBlank) {
@@ -492,7 +517,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     minimized = minimized && !homeMode,
                     detach = detach,
                     chromeTint = tab.themeColor?.let { Color(it) },
-                    onOpenOmni = { omniOpen = true },
+                    // Tapping the single-line bar opens it up; tapping the open bar's address starts typing.
+                    onOpenOmni = { if (minimized && !homeMode && store.settings.hideBarOnScroll) { openedByTap = true; minimized = false } else omniOpen = true },
                     onOpenTabs = {
                         snapper[0]?.invoke()
                         tab.capture()
@@ -1057,7 +1083,29 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onShow),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = 64.dp, height = 7.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark))
-            .background(c.label.copy(alpha = 0.28f)))
+        // A plain, crisp grab bar (glass on something this small turned muddy and misshapen).
+        Box(
+            Modifier.size(width = 40.dp, height = 5.dp)
+                .background(if (c.isDark) Color.White.copy(alpha = 0.75f) else Color.Black.copy(alpha = 0.55f), CircleShape)
+                .border(0.5.dp, if (c.isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.6f), CircleShape),
+        )
     }
 }
+
+/**
+ * True when the page keeps something pinned where the bar sits: it doesn't scroll at all, or a video or a
+ * fixed element is at the bottom edge. [inset] is the scroll room we added ourselves.
+ */
+private fun pinnedBottomJs(inset: Int) = """
+(function(){try{
+ var d=document.documentElement,b=document.body;if(!b)return false;var h=window.innerHeight,w=window.innerWidth;
+ var extra=document.getElementById('ls-inset')?$inset:0;
+ if(Math.max(d.scrollHeight,b.scrollHeight)-extra<=h+4)return true;
+ var xs=[0.12,0.5,0.88],ys=[h-12,h-48];
+ for(var i=0;i<xs.length;i++)for(var j=0;j<ys.length;j++){
+  var e=document.elementFromPoint(w*xs[i],ys[j]);
+  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO'||getComputedStyle(e).position==='fixed')return true;e=e.parentElement;}
+ }
+ return false;
+}catch(e){return false}})()
+"""
