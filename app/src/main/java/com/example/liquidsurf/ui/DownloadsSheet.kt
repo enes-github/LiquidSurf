@@ -1,7 +1,5 @@
 package com.example.liquidsurf.ui
 
-import android.app.DownloadManager
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,25 +45,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.liquidsurf.ui.theme.AppTheme
-
-private data class DownloadItem(
-    val id: Long, val title: String, val status: Int,
-    val total: Long, val done: Long, val mime: String?, val uri: String,
-)
+import com.example.liquidsurf.data.Download
+import com.example.liquidsurf.data.DownloadStatus
+import com.example.liquidsurf.data.Downloader
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.PlayArrow
 
 @Composable
 fun DownloadsSheet(onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
-    var items by remember { mutableStateOf<List<DownloadItem>>(emptyList()) }
-    // Live: refresh quickly while something is downloading, slowly otherwise.
-    LaunchedEffect(Unit) {
-        while (true) {
-            items = queryDownloads(context)
-            val active = items.any { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING || it.status == DownloadManager.STATUS_PAUSED }
-            kotlinx.coroutines.delay(if (active) 600L else 2500L)
-        }
-    }
+    LaunchedEffect(Unit) { Downloader.init(context) }
+    var query by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<Download?>(null) }
+    androidx.activity.compose.BackHandler(enabled = renaming != null) { renaming = null }
+    val items = Downloader.items
+    val shown = if (query.isBlank()) items.toList() else items.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
     Box(Modifier.fillMaxSize().background(c.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -79,7 +78,10 @@ fun DownloadsSheet(onDismiss: () -> Unit) {
                     modifier = Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
-            if (items.isEmpty()) {
+            if (items.isNotEmpty()) SearchField(query) { query = it }
+            if (items.isNotEmpty() && shown.isEmpty()) {
+                Text("No matching downloads", style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = Gutter + 4.dp, vertical = 20.dp))
+            } else if (items.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize().padding(horizontal = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -93,38 +95,32 @@ fun DownloadsSheet(onDismiss: () -> Unit) {
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(items, key = { it.id }) { d ->
-                        DownloadRow(
-                            d,
-                            onOpen = { openDownload(context, d.id, d.mime) },
-                            onShare = { shareDownload(context, d.id, d.mime) },
-                            onRemove = { removeDownload(context, d.id); items = items.filter { it.id != d.id } },
-                            onRetry = { retryDownload(context, d.uri, d.title); items = queryDownloads(context) },
-                        )
-                    }
+                    items(shown, key = { it.id }) { d -> DownloadRow(d, onRename = { renaming = d }) }
                     item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
                 }
             }
         }
+        renaming?.let { d -> RenameDialog(d) { renaming = null } }
     }
 }
 
 @Composable
-private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onShare: () -> Unit, onRemove: () -> Unit, onRetry: () -> Unit) {
+private fun DownloadRow(d: Download, onRename: () -> Unit) {
     val c = AppTheme.colors
+    val context = LocalContext.current
     val (icon, tint) = when (d.status) {
-        DownloadManager.STATUS_SUCCESSFUL -> Icons.Rounded.CheckCircle to Color(0xFF34C759)
-        DownloadManager.STATUS_FAILED -> Icons.Rounded.ErrorOutline to Color(0xFFFF453A)
+        DownloadStatus.DONE -> Icons.Rounded.CheckCircle to Color(0xFF34C759)
+        DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline to Color(0xFFFF453A)
         else -> Icons.Rounded.Downloading to c.accent
     }
     val sub = when (d.status) {
-        DownloadManager.STATUS_SUCCESSFUL -> formatSize(d.total.coerceAtLeast(d.done))
-        DownloadManager.STATUS_FAILED -> "Failed"
-        DownloadManager.STATUS_PAUSED -> "Paused"
-        else -> if (d.total > 0) "${formatSize(d.done)} / ${formatSize(d.total)}" else "Downloading…"
+        DownloadStatus.DONE -> formatSize(d.total.coerceAtLeast(d.done))
+        DownloadStatus.FAILED -> "Failed"
+        DownloadStatus.PAUSED -> "Paused"
+        else -> if (d.total > 0) "${formatSize(d.done)} / ${formatSize(d.total)} · ${d.percent}%" else "Downloading…"
     }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = d.status == DownloadManager.STATUS_SUCCESSFUL, onClick = onOpen)
+        Modifier.fillMaxWidth().clickable(enabled = d.status == DownloadStatus.DONE) { runCatching { context.startActivity(Downloader.openIntent(d)) } }
             .padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -134,29 +130,114 @@ private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onShare: () -> Unit
         ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(d.title.ifBlank { "File" }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.name.ifBlank { "File" }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium), color = c.secondaryLabel)
-            if (d.status == DownloadManager.STATUS_RUNNING || d.status == DownloadManager.STATUS_PENDING || d.status == DownloadManager.STATUS_PAUSED) {
+            if (d.status == DownloadStatus.RUNNING || d.status == DownloadStatus.PAUSED) {
                 Spacer(Modifier.height(6.dp))
-                if (d.total > 0) {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { (d.done.toFloat() / d.total).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                        color = c.accent, trackColor = c.accent.copy(alpha = 0.18f),
-                    )
-                } else {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                        color = c.accent, trackColor = c.accent.copy(alpha = 0.18f),
-                    )
-                }
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { d.percent / 100f },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                    color = c.accent, trackColor = c.accent.copy(alpha = 0.18f),
+                )
             }
         }
         Spacer(Modifier.width(6.dp))
-        if (d.status == DownloadManager.STATUS_SUCCESSFUL) RowButton(Icons.Rounded.IosShare, "Share", onShare)
-        if (d.status == DownloadManager.STATUS_FAILED) RowButton(Icons.Rounded.Refresh, "Retry", onRetry)
-        RowButton(Icons.Rounded.Close, if (d.status == DownloadManager.STATUS_SUCCESSFUL) "Delete" else "Cancel", onRemove)
+        if (d.status == DownloadStatus.DONE) {
+            CompletedMenu(d, onRename)
+        } else {
+            when (d.status) {
+                DownloadStatus.RUNNING -> RowButton(Icons.Rounded.Pause, "Pause") { Downloader.pause(context, d.id) }
+                DownloadStatus.PAUSED -> RowButton(Icons.Rounded.PlayArrow, "Resume") { Downloader.resume(context, d.id) }
+                else -> RowButton(Icons.Rounded.Refresh, "Retry") { Downloader.resume(context, d.id) }
+            }
+            RowButton(Icons.Rounded.Close, "Cancel") { Downloader.remove(context, d.id) }
+        }
     }
+}
+
+/** ••• for a finished download: Share, Rename, Delete. */
+@Composable
+private fun CompletedMenu(d: Download, onRename: () -> Unit) {
+    val c = AppTheme.colors
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        RowButton(Icons.Rounded.MoreVert, "More") { open = true }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            shape = RoundedCornerShape(18.dp), containerColor = c.elevated,
+        ) {
+            MenuEntry("Share…", Icons.Rounded.IosShare, c.label) {
+                open = false
+                runCatching {
+                    val send = Intent(Intent.ACTION_SEND).setType(d.mime).putExtra(Intent.EXTRA_STREAM, d.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            MenuEntry("Rename", Icons.Rounded.Edit, c.label) { open = false; onRename() }
+            MenuEntry("Delete", Icons.Rounded.Delete, Color(0xFFFF453A)) { open = false; Downloader.remove(context, d.id) }
+        }
+    }
+}
+
+@Composable
+private fun MenuEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, onClick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label, style = AppTheme.type.callout, color = tint) },
+        trailingIcon = { Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp)) },
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.padding(horizontal = Gutter, vertical = 4.dp).fillMaxWidth().height(42.dp).clip(CircleShape)
+            .background(if (c.isDark) Color.White.copy(0.08f) else Color.Black.copy(0.05f)).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = c.tertiaryLabel, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(9.dp))
+        androidx.compose.foundation.text.BasicTextField(
+            value = query, onValueChange = onChange, singleLine = true, modifier = Modifier.weight(1f),
+            textStyle = AppTheme.type.callout.copy(color = c.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+            decorationBox = { inner ->
+                if (query.isEmpty()) Text("Search downloads", style = AppTheme.type.callout, color = c.tertiaryLabel, maxLines = 1)
+                inner()
+            },
+        )
+        if (query.isNotEmpty()) {
+            Icon(Icons.Rounded.Close, "Clear", tint = c.tertiaryLabel, modifier = Modifier.size(19.dp).clickable { onChange("") })
+        }
+    }
+}
+
+@Composable
+private fun RenameDialog(d: Download, onDone: () -> Unit) {
+    val c = AppTheme.colors
+    val context = LocalContext.current
+    var name by remember(d.id) { mutableStateOf(d.name) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        containerColor = c.elevated,
+        title = { Text("Rename", style = AppTheme.type.headline, color = c.label) },
+        text = {
+            androidx.compose.foundation.text.BasicTextField(
+                value = name, onValueChange = { name = it }, singleLine = true,
+                textStyle = AppTheme.type.callout.copy(color = c.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (c.isDark) Color.White.copy(0.08f) else Color.Black.copy(0.05f)).padding(12.dp),
+            )
+        },
+        confirmButton = {
+            Text("Save", style = AppTheme.type.headline, color = c.accent, modifier = Modifier.clickable {
+                if (Downloader.rename(context, d.id, name)) onDone()
+                else android.widget.Toast.makeText(context, "Couldn't rename the file", android.widget.Toast.LENGTH_SHORT).show()
+            }.padding(8.dp))
+        },
+        dismissButton = { Text("Cancel", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clickable(onClick = onDone).padding(8.dp)) },
+    )
 }
 
 @Composable
@@ -173,72 +254,4 @@ private fun formatSize(bytes: Long): String {
     var v = bytes.toDouble(); var i = 0
     while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
     return (if (v >= 100 || i == 0) "%.0f".format(v) else "%.1f".format(v)) + " " + units[i]
-}
-
-private fun queryDownloads(context: Context): List<DownloadItem> = runCatching {
-    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val out = ArrayList<DownloadItem>()
-    dm.query(DownloadManager.Query()).use { cur ->
-        val iId = cur.getColumnIndex(DownloadManager.COLUMN_ID)
-        val iTitle = cur.getColumnIndex(DownloadManager.COLUMN_TITLE)
-        val iStatus = cur.getColumnIndex(DownloadManager.COLUMN_STATUS)
-        val iTotal = cur.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-        val iDone = cur.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-        val iMime = cur.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE)
-        val iUri = cur.getColumnIndex(DownloadManager.COLUMN_URI)
-        while (cur.moveToNext()) {
-            out.add(
-                DownloadItem(
-                    id = cur.getLong(iId),
-                    title = cur.getString(iTitle) ?: "",
-                    status = cur.getInt(iStatus),
-                    total = if (iTotal >= 0) cur.getLong(iTotal) else 0,
-                    done = if (iDone >= 0) cur.getLong(iDone) else 0,
-                    mime = if (iMime >= 0) cur.getString(iMime) else null,
-                    uri = if (iUri >= 0) cur.getString(iUri) ?: "" else "",
-                ),
-            )
-        }
-    }
-    out.reversed()   // most recent first
-}.getOrDefault(emptyList())
-
-private fun openDownload(context: Context, id: Long, mime: String?) {
-    runCatching {
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val uri = dm.getUriForDownloadedFile(id) ?: return
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, mime ?: "*/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}
-
-
-private fun shareDownload(context: Context, id: Long, mime: String?) {
-    runCatching {
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val uri = dm.getUriForDownloadedFile(id) ?: return
-        val send = Intent(Intent.ACTION_SEND).setType(mime ?: "*/*").putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}
-
-/** Cancels a running download or deletes a finished one (and its file). */
-private fun removeDownload(context: Context, id: Long) {
-    runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id) }
-}
-
-private fun retryDownload(context: Context, uri: String, title: String) {
-    if (uri.isBlank()) return
-    runCatching {
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        dm.enqueue(
-            DownloadManager.Request(android.net.Uri.parse(uri)).setTitle(title)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, title.ifBlank { "download" }),
-        )
-    }
 }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
 import com.example.liquidsurf.data.BrowserStore
 import com.example.liquidsurf.data.LocalStore
 import com.example.liquidsurf.ui.BrowserScreen
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.liquidsurf.data.CrashLog.install(this)
+        com.example.liquidsurf.data.Downloader.init(this)
         // Keep the system splash (icon on cream) up until our launch screen has drawn: no empty frame between them.
         if (savedInstanceState == null) {
             val decor = window.decorView
@@ -209,6 +211,7 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             val accent = AccentPalette[settings.accentIndex.coerceIn(0, AccentPalette.lastIndex)].second
+            androidx.compose.runtime.SideEffect { com.example.liquidsurf.data.Downloader.updateAccent(accent.toArgb()) }
 
             CompositionLocalProvider(
                 LocalStore provides store,

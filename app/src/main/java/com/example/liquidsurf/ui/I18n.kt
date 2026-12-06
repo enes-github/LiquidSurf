@@ -547,6 +547,10 @@ object I18n {
         e("Allow LiquidSurf to install apps, come back, and tap again.", "LiquidSurf'ün uygulama yüklemesine izin verin, geri dönüp tekrar dokunun.", "Erlaube LiquidSurf, Apps zu installieren, komm zurück und tippe erneut.", "Permite que LiquidSurf instale apps, vuelve y toca otra vez."),
         e("Choose a time range and what to remove.", "Zaman aralığını ve silinecekleri seçin.", "Wähle Zeitraum und Inhalte.", "Elige el intervalo y qué borrar."),
         e("Group name", "Grup adı", "Gruppenname", "Nombre del grupo"),
+        e("Search downloads", "İndirilenlerde ara", "Downloads durchsuchen", "Buscar descargas"),
+        e("No matching downloads", "Eşleşen indirme yok", "Keine passenden Downloads", "No hay descargas que coincidan"),
+        e("Rename", "Yeniden Adlandır", "Umbenennen", "Renombrar"),
+        e("Delete", "Sil", "Löschen", "Eliminar"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),

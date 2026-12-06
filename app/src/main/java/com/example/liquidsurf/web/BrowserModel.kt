@@ -1,15 +1,12 @@
 package com.example.liquidsurf.web
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -429,28 +426,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
-        val context = webView.context
-        runCatching {
-            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
-                setMimeType(mimeType)
-                addRequestHeader("User-Agent", userAgent)
-                addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
-                setTitle(fileName)
-                setDescription("Downloading…")
-                setNotificationVisibility(
-                    if (WebPrefs.downloadNotify) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                    else DownloadManager.Request.VISIBILITY_VISIBLE,
-                )
-                if (WebPrefs.downloadWifiOnly) setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            }
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
-            Toast.makeText(context, "Downloading $fileName", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Toast.makeText(context, "Couldn't start download", Toast.LENGTH_SHORT).show()
-        }
+        com.example.liquidsurf.data.Downloader.start(webView.context, url, userAgent, contentDisposition, mimeType, webView.url)
     }
 
     /** Switch between the desktop and mobile user-agent, then reload. */
