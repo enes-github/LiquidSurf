@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.material.icons.rounded.PushPin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -177,6 +178,8 @@ internal fun MenuSheet(
     val speakLang = com.example.liquidsurf.ui.Languages.effective(LocalStore.current.settings.appLanguage)
     val hasPage = tab?.isBlank == false
     val bookmarked = hasPage && library.isBookmarked(tab!!.url)
+    val favorites = LocalStore.current.favorites
+    val pinned = if (hasPage) favorites.items.indexOfFirst { it.url.trimEnd('/') == tab!!.url.trimEnd('/') } else -1
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val appear by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.74f, stiffness = 500f), label = "menuCard")
@@ -221,6 +224,21 @@ internal fun MenuSheet(
                 enabled = hasPage,
             ) {
                 onDismiss(); tab?.let { library.toggleBookmark(it.url, it.title) }
+            }
+            MenuRow(
+                if (pinned >= 0) "Unpin from Start Page" else "Pin to Start Page",
+                Icons.Rounded.PushPin, enabled = hasPage,
+            ) {
+                onDismiss()
+                tab?.let {
+                    if (pinned >= 0) favorites.remove(pinned) else {
+                        // A front page is named after the site; a deeper page after its own title.
+                        val uri = android.net.Uri.parse(it.url)
+                        val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
+                        favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
+                    }
+                    android.widget.Toast.makeText(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             MenuRow("Find on Page", Icons.Rounded.FindInPage, enabled = hasPage) {
                 onDismiss(); onFind()

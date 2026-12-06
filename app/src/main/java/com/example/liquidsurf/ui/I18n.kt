@@ -553,6 +553,8 @@ object I18n {
         e("Delete", "Sil", "Löschen", "Eliminar"),
         e("Recently Visited", "Son Ziyaret Edilenler", "Zuletzt besucht", "Visitados recientemente"),
         e("Most Visited", "En Çok Ziyaret Edilenler", "Meistbesucht", "Más visitados"),
+        e("Pin to Start Page", "Başlangıç Sayfasına Sabitle", "An Startseite anheften", "Fijar en la página de inicio"),
+        e("Unpin from Start Page", "Başlangıç Sayfasından Kaldır", "Von Startseite lösen", "Quitar de la página de inicio"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
