@@ -382,14 +382,25 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // Pages with controls pinned to the bottom (video players, web apps) can't be scrolled out from under the
     // bar, so for those the page itself is made shorter and ends above it.
+    // A video player filling the screen is different: shrinking it would leave an empty strip, so the bar
+    // tucks itself away instead (the little handle brings it back).
     var pinnedBottom by remember(tab?.id, tab?.url) { mutableStateOf(false) }
+    var playerPage by remember(tab?.id, tab?.url) { mutableStateOf(false) }
+    var autoHid by remember { mutableStateOf(false) }
+    LaunchedEffect(playerPage) {
+        if (playerPage) {
+            kotlinx.coroutines.delay(1000L)
+            if (!chromeHidden && !overlayActive) { chromeHidden = true; autoHid = true }
+        }
+    }
     LaunchedEffect(tab?.id, tab?.url) {
+        if (autoHid) { autoHid = false; chromeHidden = false }   // left the video: the bar comes back
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
-        while (!pinnedBottom) {
+        while (!pinnedBottom && !playerPage) {
             kotlinx.coroutines.delay(800L)
-            t.webView.evaluateJavascript(pinnedBottomJs(com.example.liquidsurf.web.WebPrefs.bottomInsetDp.toInt())) { r ->
-                if (r == "true") pinnedBottom = true
+            t.webView.evaluateJavascript(pinnedBottomJs()) { r ->
+                if (r == "\"player\"") playerPage = true else if (r == "\"pinned\"") pinnedBottom = true
             }
         }
     }
@@ -540,7 +551,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     ChromeHandle(
                         visible = chromeHidden,
                         backdrop = backdrop,
-                        onShow = { chromeHidden = false },
+                        onShow = { chromeHidden = false; autoHid = false },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -1094,21 +1105,19 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
 }
 
 /**
- * True when the page keeps something pinned where the bar sits: it doesn't scroll at all, or a video or a
- * fixed element is at the bottom edge. [inset] is the scroll room we added ourselves.
+ * "player" when a video (or an embedded player) fills the screen down to the bottom, "pinned" when a fixed
+ * element sits where the bar is, "" otherwise.
  */
-private fun pinnedBottomJs(inset: Int) = """
+private fun pinnedBottomJs() = """
 (function(){try{
- var d=document.documentElement,b=document.body;if(!b)return false;var h=window.innerHeight,w=window.innerWidth;
- var extra=document.getElementById('ls-inset')?$inset:0;
- if(Math.max(d.scrollHeight,b.scrollHeight)-extra<=h+4)return true;
+ var d=document.documentElement,b=document.body;if(!b)return '';var h=window.innerHeight,w=window.innerWidth;
  var big=document.querySelectorAll('video,iframe');
- for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return true;}
+ for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return 'player';}
  var xs=[0.12,0.5,0.88],ys=[h-12,h-48];
  for(var i=0;i<xs.length;i++)for(var j=0;j<ys.length;j++){
   var e=document.elementFromPoint(w*xs[i],ys[j]);
-  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO'||e.tagName==='IFRAME'||getComputedStyle(e).position==='fixed')return true;e=e.parentElement;}
+  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO')return 'player';if(getComputedStyle(e).position==='fixed')return 'pinned';e=e.parentElement;}
  }
- return false;
-}catch(e){return false}})()
+ return '';
+}catch(e){return ''}})()
 """
