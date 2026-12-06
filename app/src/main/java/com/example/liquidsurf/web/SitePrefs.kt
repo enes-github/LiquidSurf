@@ -37,7 +37,7 @@ object SitePrefs {
             val o = JSONObject(p.getString("site_perms", "{}"))
             o.keys().forEach { host ->
                 val a = o.getJSONArray(host)
-                map[host] = IntArray(SLOTS) { a.optInt(it) }
+                map[key(host)] = IntArray(SLOTS) { a.optInt(it) }
             }
         }
     }
@@ -45,7 +45,10 @@ object SitePrefs {
     /** What happens for sites with no decision of their own: [ASK] or [BLOCK]. Set in Site Settings. */
     val defaults = IntArray(3)
 
-    fun get(host: String, kind: Int): Int = map[host]?.getOrNull(kind) ?: ASK
+    /** One entry per site: "www.example.com" and "example.com" share their settings. */
+    private fun key(host: String) = host.lowercase().removePrefix("www.")
+
+    fun get(host: String, kind: Int): Int = map[key(host)]?.getOrNull(kind) ?: ASK
 
     /** The decision that actually applies: the site's own, else the global default. */
     fun effective(host: String, kind: Int): Int = get(host, kind).let { if (it == ASK) defaults[kind] else it }
@@ -55,14 +58,14 @@ object SitePrefs {
         prefs?.edit()?.putString("site_defaults", defaults.joinToString(","))?.apply()
     }
 
-    fun reset(host: String) { map.remove(host); save() }
+    fun reset(host: String) { map.remove(key(host)); save() }
     fun resetAll() { map.clear(); save() }
 
     fun set(host: String, kind: Int, value: Int) {
         if (host.isBlank()) return
-        val arr = map.getOrPut(host) { IntArray(SLOTS) }
+        val arr = map.getOrPut(key(host)) { IntArray(SLOTS) }
         arr[kind] = value
-        if (arr.all { it == ASK }) map.remove(host)
+        if (arr.all { it == ASK }) map.remove(key(host))
         save()
     }
 

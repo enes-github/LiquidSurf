@@ -627,7 +627,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             RecentlyClosedDialog(model.recentlyClosed.toList(), backdrop, onOpen = { model.reopenClosed(it) }) { recentOpen = false }
         }
         AnimatedVisibility(siteSettingsOpen, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
-            SiteSettingsDialog(host = displayHost(tab?.url ?: ""), backdrop = backdrop) { siteSettingsOpen = false; tab?.applyZoom() }
+            val siteHost = displayHost(tab?.url ?: "")
+            val adsBefore = remember { com.example.liquidsurf.web.SitePrefs.get(siteHost, com.example.liquidsurf.web.SitePrefs.ADS) }
+            SiteSettingsDialog(host = siteHost, backdrop = backdrop) {
+                siteSettingsOpen = false; tab?.applyZoom()
+                // Ads switched on or off for this site: reload so it shows.
+                if (com.example.liquidsurf.web.SitePrefs.get(siteHost, com.example.liquidsurf.web.SitePrefs.ADS) != adsBefore) tab?.webView?.reload()
+            }
         }
 
         // Downloads — in-app list backed by the system download manager.
