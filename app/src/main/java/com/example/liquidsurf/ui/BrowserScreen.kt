@@ -373,9 +373,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // The bar folds into a single line a second after it opens (longer when you opened it yourself).
     var openedByTap by remember { mutableStateOf(false) }
-    LaunchedEffect(minimized, tab?.id, tab?.url, tab?.loading, homeMode, overlayActive, model.switcherOpen) {
+    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen) {
         if (minimized) { openedByTap = false; return@LaunchedEffect }
-        if (homeMode || overlayActive || model.switcherOpen || tab == null || tab.loading || !store.settings.hideBarOnScroll) return@LaunchedEffect
+        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.hideBarOnScroll) return@LaunchedEffect
         kotlinx.coroutines.delay(if (openedByTap) 3500L else 1000L)
         minimized = true
     }
@@ -386,15 +386,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(tab?.id, tab?.url) {
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
-        repeat(20) {
-            kotlinx.coroutines.delay(if (it == 0) 500L else 1200L)
-            if (!t.loading) t.webView.evaluateJavascript(pinnedBottomJs(com.example.liquidsurf.web.WebPrefs.bottomInsetDp.toInt())) { r ->
+        while (!pinnedBottom) {
+            kotlinx.coroutines.delay(800L)
+            t.webView.evaluateJavascript(pinnedBottomJs(com.example.liquidsurf.web.WebPrefs.bottomInsetDp.toInt())) { r ->
                 if (r == "true") pinnedBottom = true
             }
-            if (pinnedBottom) return@LaunchedEffect
         }
     }
-    val pageBottom = if (pinnedBottom && !chromeHidden && !homeMode) navInset + BarMargin * 2 + 56.dp else 0.dp
+    val pageBottom = if (pinnedBottom && !chromeHidden && !homeMode) {
+        navInset + BarMargin * 2 + (if (minimized) 56.dp else ExpandedBarHeight + 10.dp)   // clear of the bar, folded or open
+    } else 0.dp
 
     // Tab switches normally reset the bar to expanded — except a swipe-switch, which keeps the
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
@@ -1101,10 +1102,12 @@ private fun pinnedBottomJs(inset: Int) = """
  var d=document.documentElement,b=document.body;if(!b)return false;var h=window.innerHeight,w=window.innerWidth;
  var extra=document.getElementById('ls-inset')?$inset:0;
  if(Math.max(d.scrollHeight,b.scrollHeight)-extra<=h+4)return true;
+ var big=document.querySelectorAll('video,iframe');
+ for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return true;}
  var xs=[0.12,0.5,0.88],ys=[h-12,h-48];
  for(var i=0;i<xs.length;i++)for(var j=0;j<ys.length;j++){
   var e=document.elementFromPoint(w*xs[i],ys[j]);
-  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO'||getComputedStyle(e).position==='fixed')return true;e=e.parentElement;}
+  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO'||e.tagName==='IFRAME'||getComputedStyle(e).position==='fixed')return true;e=e.parentElement;}
  }
  return false;
 }catch(e){return false}})()
