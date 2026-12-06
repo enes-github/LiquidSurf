@@ -1245,11 +1245,11 @@ private fun ColumnScope.TabMenuContent(model: BrowserModel, tab: BrowserTab, dis
     SwitcherMenuRow("Copy Link", Icons.Rounded.ContentCopy, hasPage) {
         dismiss()
         val cb = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cb.setPrimaryClip(android.content.ClipData.newPlainText("url", tab.url))
+        cb.setPrimaryClip(android.content.ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(tab.url)))
     }
     SwitcherMenuRow("Share…", Icons.Rounded.IosShare, hasPage) {
         dismiss()
-        val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, tab.url) }
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(tab.url)) }
         context.startActivity(android.content.Intent.createChooser(i, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     SwitcherMenuRow("Send to My Devices", Icons.Rounded.Devices, hasPage && !tab.incognito) { dismiss(); sync?.sendPage(tab.url, tab.title) }

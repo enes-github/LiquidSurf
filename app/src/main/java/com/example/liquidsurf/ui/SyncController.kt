@@ -70,7 +70,7 @@ class SyncController(
     private fun explain(e: Throwable?, resultCode: Int): String {
         val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
         return when {
-            code == 10 -> "Google rejected this build: the OAuth client for com.example.liquidsurf and this app's SHA-1 isn't set up (see the README's Drive sync setup)."
+            code == 10 -> "Google rejected this build: the OAuth client for this package and this app's SHA-1 isn't set up (see the README's Drive sync setup)."
             code == 7 -> "No network connection."
             code == 12501 || code == 16 || resultCode == android.app.Activity.RESULT_CANCELED ->
                 "Sign-in didn't complete. If you didn't cancel it, Google blocked it: add your account as a test user on the OAuth consent screen and check the Android OAuth client (package + SHA-1)."

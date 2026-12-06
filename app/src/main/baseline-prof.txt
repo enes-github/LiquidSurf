@@ -1,0 +1,9 @@
+# Compile the app's own code and the Compose runtime ahead of time, for a faster first launch and smoother first frames.
+HSPLcom/example/liquidsurf/**->**(**)**
+Lcom/example/liquidsurf/**;
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;

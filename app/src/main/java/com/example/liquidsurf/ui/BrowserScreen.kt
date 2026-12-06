@@ -231,6 +231,15 @@ private fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(Unit) {
         snapshotFlow { (settingsBack.value <= 0.001f) to (settingsPage == null) }.collect { (idle, home) -> if (idle) settingsBackLeaves = home }
     }
+    // Signed in to Google from Settings: close that tab and come back to Settings → Sync.
+    LaunchedEffect(tab?.id, tab?.url) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.id == model.signInTabId && t.url.startsWith("https://myaccount.google.com")) {
+            model.signInTabId = null
+            model.closeTab(t); model.finalizeClose()
+            settingsPage = "sync"; settingsOpen = true
+        }
+    }
     val libraryBack = PredictiveBack(libraryOpen) { libraryOpen = false }
     val downloadsBack = PredictiveBack(downloadsOpen) { downloadsOpen = false }
     val switcherBack = PredictiveBack(model.switcherOpen) { model.switcherOpen = false }
@@ -639,12 +648,12 @@ private fun BrowserScreenContent(model: BrowserModel) {
                     onOpenIncognito = { model.newTab(url = linkUrl, select = !com.example.liquidsurf.web.WebPrefs.openInBackground, incognito = true) },
                     onCopy = {
                         val cb = tab?.webView?.context?.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        cb?.setPrimaryClip(android.content.ClipData.newPlainText("url", linkUrl))
+                        cb?.setPrimaryClip(android.content.ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(linkUrl ?: "")))
                     },
                     onShare = {
                         tab?.webView?.context?.let { ctx ->
                             val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, linkUrl)
+                                type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(linkUrl ?: ""))
                             }
                             ctx.startActivity(android.content.Intent.createChooser(i, "Share").apply {
                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1708,7 +1717,7 @@ private fun MenuSheet(
                 onDismiss()
                 tab?.let {
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("url", it.url))
+                    cb.setPrimaryClip(ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url)))
                 }
             }
             MenuRow("Share…", Icons.Rounded.IosShare, enabled = hasPage) {
@@ -1918,7 +1927,7 @@ private fun shareUrl(tab: BrowserTab) {
     val context = tab.webView.context
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, tab.url)
+        putExtra(Intent.EXTRA_TEXT, com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(tab.url))
         putExtra(Intent.EXTRA_SUBJECT, tab.title)
     }
     context.startActivity(Intent.createChooser(intent, "Share").apply {

@@ -19,7 +19,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.liquidsurf"
+        applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
         versionCode = 7
@@ -73,6 +73,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.play.auth)
+    // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded copies too.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

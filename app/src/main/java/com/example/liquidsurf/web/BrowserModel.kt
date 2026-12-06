@@ -155,6 +155,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val scheme = request.url.scheme ?: return false
                 if (request.isForMainFrame && (scheme == "http" || scheme == "https")) { pageHost = request.url.host; applySiteRules(pageHost) }
+                if (WebPrefs.stripTracking && request.isForMainFrame && (scheme == "http" || scheme == "https") && request.hasGesture()) {
+                    val clean = LinkCleaner.clean(request.url.toString())
+                    if (clean != request.url.toString()) { view.loadUrl(clean); return true }
+                }
                 if (scheme == "http" && WebPrefs.httpsOnly && request.isForMainFrame) {
                     val up = upgradeToHttps(request.url.toString())
                     if (up != request.url.toString()) { view.loadUrl(up); return true }
@@ -815,6 +819,9 @@ class BrowserModel(
     }
 
     fun selectTab(tab: BrowserTab) = selectTab(tabs.indexOf(tab))
+
+    /** The tab opened to sign in to Google from Settings: once it reaches the account page we return to Settings. */
+    var signInTabId: Long? = null
 
     fun closeTab(tab: BrowserTab) {
         val idx = tabs.indexOf(tab)

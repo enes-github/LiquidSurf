@@ -22,6 +22,7 @@ object WebPrefs {
     @Volatile var safeBrowsing: Boolean = true
     @Volatile var doNotTrack: Boolean = false
     @Volatile var adBlock: Boolean = true
+    @Volatile var stripTracking: Boolean = true
     @Volatile var httpsOnly: Boolean = false
     @Volatile var externalApps: Boolean = true
     @Volatile var globalPrivacyControl: Boolean = false
@@ -72,6 +73,7 @@ fun syncWebPrefs(settings: com.example.liquidsurf.data.AppSettings) {
     WebPrefs.safeBrowsing = settings.safeBrowsing
     WebPrefs.doNotTrack = settings.doNotTrack
     WebPrefs.adBlock = settings.adBlock
+    WebPrefs.stripTracking = settings.stripTracking
     WebPrefs.httpsOnly = settings.httpsOnly
     WebPrefs.externalApps = settings.externalApps
     WebPrefs.globalPrivacyControl = settings.globalPrivacyControl

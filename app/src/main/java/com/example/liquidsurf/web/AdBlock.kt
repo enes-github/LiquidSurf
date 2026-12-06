@@ -17,7 +17,7 @@ object AdBlock {
     var blockedCount: Long = 0L
         private set
 
-    private val hosts = HashSet<String>(8192)
+    private val hosts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     @Volatile private var loaded = false
 
     private val builtIn = listOf(
@@ -47,8 +47,51 @@ object AdBlock {
                     lines.forEach { l -> val h = l.trim().lowercase(); if (h.isNotEmpty() && !h.startsWith("#")) hosts.add(h) }
                 }
             }
+            loadUpdated(context)
             loaded = true
         }
+    }
+
+    private fun updatedFile(context: Context) = java.io.File(context.filesDir, "adhosts-updated.txt")
+
+    private fun loadUpdated(context: Context) {
+        runCatching {
+            val f = updatedFile(context)
+            if (f.exists()) f.bufferedReader().useLines { lines -> lines.forEach { h -> if (h.isNotBlank()) hosts.add(h.trim()) } }
+        }
+    }
+
+    private val SOURCES = listOf(
+        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+        "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+    )
+
+    /**
+     * Download fresh ad / tracker lists (Peter Lowe's and Steven Black's hosts files), keep them on the device and
+     * add them to the live list. Returns how many hosts the lists hold, or -1 if nothing could be fetched.
+     */
+    fun update(context: Context): Int {
+        val fresh = HashSet<String>()
+        for (src in SOURCES) {
+            runCatching {
+                val c = java.net.URL(src).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 15000
+                c.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val l = raw.substringBefore('#').trim()
+                        if (l.startsWith("0.0.0.0 ") || l.startsWith("127.0.0.1 ")) {
+                            val h = l.substringAfter(' ').trim().lowercase()
+                            if (h.contains('.') && !h.contains(' ') && h != "localhost" && !h.endsWith(".localdomain")) fresh.add(h)
+                        }
+                    }
+                }
+                c.disconnect()
+            }
+        }
+        if (fresh.size < 1000) return -1
+        runCatching { updatedFile(context).writeText(fresh.joinToString("\n")) }
+        hosts.addAll(fresh)
+        return fresh.size
     }
 
     /** True when ad blocking is on for the page whose host is [pageHost]. */

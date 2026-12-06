@@ -52,6 +52,11 @@ class AppSettings(private val prefs: SharedPreferences) {
     var doNotTrack by mutableStateOf(prefs.getBoolean("doNotTrack", false)); private set
     var clearOnExit by mutableStateOf(prefs.getBoolean("clearOnExit", false)); private set
     var adBlock by mutableStateOf(prefs.getBoolean("adBlock", true)); private set
+    var stripTracking by mutableStateOf(prefs.getBoolean("stripTracking", true)); private set
+    var blocklistUpdates by mutableStateOf(prefs.getBoolean("blocklistUpdates", true)); private set
+    var blocklistUpdated by mutableStateOf(prefs.getLong("blocklistUpdated", 0L)); private set
+    /** 0 = Clear (more see-through), 1 = Balanced, 2 = Frosted (most readable). */
+    var glassClarity by mutableStateOf(prefs.getInt("glassClarity", 1)); private set
 
     var forceDarkPages by mutableStateOf(prefs.getBoolean("forceDarkPages", false)); private set
     var hapticFeedback by mutableStateOf(prefs.getBoolean("hapticFeedback", true)); private set
@@ -163,6 +168,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateDoNotTrack(v: Boolean) { doNotTrack = v; putBool("doNotTrack", v) }
     fun updateClearOnExit(v: Boolean) { clearOnExit = v; putBool("clearOnExit", v) }
     fun updateAdBlock(v: Boolean) { adBlock = v; putBool("adBlock", v) }
+    fun updateStripTracking(v: Boolean) { stripTracking = v; putBool("stripTracking", v) }
+    fun updateBlocklistUpdates(v: Boolean) { blocklistUpdates = v; putBool("blocklistUpdates", v) }
+    fun updateBlocklistUpdated(v: Long) { blocklistUpdated = v; prefs.edit().putLong("blocklistUpdated", v).apply() }
+    fun updateGlassClarity(v: Int) { glassClarity = v; putInt("glassClarity", v) }
     fun updateForceDarkPages(v: Boolean) { forceDarkPages = v; putBool("forceDarkPages", v) }
     fun updateHapticFeedback(v: Boolean) { hapticFeedback = v; putBool("hapticFeedback", v) }
     fun updateHideBarOnScroll(v: Boolean) { hideBarOnScroll = v; putBool("hideBarOnScroll", v) }

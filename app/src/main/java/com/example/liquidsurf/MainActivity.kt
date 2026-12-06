@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.liquidsurf.data.CrashLog.install(this)
         // Keep the system splash (icon on cream) up until our launch screen has drawn: no empty frame between them.
         if (savedInstanceState == null) {
             val decor = window.decorView
@@ -104,6 +105,15 @@ class MainActivity : ComponentActivity() {
             })
         }
         store = BrowserStore(applicationContext)
+        // Refresh the ad / tracker lists in the background once a week.
+        val st = store.settings
+        if (st.adBlock && st.blocklistUpdates && System.currentTimeMillis() - st.blocklistUpdated > 7L * 24 * 3600 * 1000) {
+            Thread {
+                if (com.example.liquidsurf.web.AdBlock.update(applicationContext) > 0) {
+                    android.os.Handler(mainLooper).post { st.updateBlocklistUpdated(System.currentTimeMillis()) }
+                }
+            }.start()
+        }
         WebView.setWebContentsDebuggingEnabled(store.settings.devTools)
         pendingUrl.value = urlFrom(intent)
         pendingAction.value = actionFrom(intent)
@@ -204,6 +214,7 @@ class MainActivity : ComponentActivity() {
                 LocalStore provides store,
                 com.example.liquidsurf.ui.LocalLang provides com.example.liquidsurf.ui.Languages.effective(settings.appLanguage),
             ) {
+                com.example.liquidsurf.ui.theme.GlassTuning.level = settings.glassClarity
                 LiquidSurfTheme(
                     darkTheme = dark,
                     accent = accent,

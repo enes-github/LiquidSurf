@@ -143,7 +143,7 @@ publishing the app does this once:
    **Google Drive API**.
 2. Configure the **OAuth consent screen** (add the scope `…/auth/drive.appdata`) and add your account as a
    **test user**.
-3. Create an **OAuth client ID → Android** with package `com.example.liquidsurf` and the SHA-1 of the key
+3. Create an **OAuth client ID → Android** with package `io.github.enesgithub.liquidsurf` and the SHA-1 of the key
    the APK is signed with. Official releases are signed with the LiquidSurf release key:
    `66:02:8F:C9:63:EC:3C:F9:3D:34:31:C9:E8:B9:C6:3E:30:F0:CE:CA` (Settings → Sync shows the SHA-1 of the build you are running).
 

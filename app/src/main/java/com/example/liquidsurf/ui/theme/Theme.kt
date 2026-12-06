@@ -159,8 +159,25 @@ fun LiquidSurfTheme(
     }
 }
 
+/** Settings → Glass Clarity, applied to the floating chrome's glass. */
+object GlassTuning {
+    private val state = androidx.compose.runtime.mutableIntStateOf(1)
+    var level: Int
+        get() = state.intValue
+        set(v) { state.intValue = v }
+}
+
+/** Clear: more see-through and crisp; Balanced: the default; Frosted: denser and blurrier, easiest to read. */
+private fun GlassStyle.tuned(): GlassStyle = when (GlassTuning.level) {
+    0 -> copy(tint = tint.copy(alpha = tint.alpha * 0.6f), blur = 3.dp)
+    2 -> copy(tint = tint.copy(alpha = (tint.alpha * 1.25f).coerceAtMost(0.96f)), blur = 22.dp, refraction = refraction * 0.6f)
+    else -> this
+}
+
 /** Liquid Glass material for floating chrome (tab bar, address bar, buttons). */
-fun chromeGlass(dark: Boolean) = if (dark) {
+fun chromeGlass(dark: Boolean) = chromeGlassBase(dark).tuned()
+
+private fun chromeGlassBase(dark: Boolean) = if (dark) {
     // iOS dark glass is a lifted, luminous grey — translucent, not a dark slab. Keep the
     // tint light and let more of the (brighter) blurred page show through, with a crisper
     // sheen and rim so it still reads as glass over dark pages.
@@ -189,7 +206,9 @@ fun menuGlass(dark: Boolean) = if (dark) {
 }
 
 /** Glass for small buttons that float over page content. */
-fun buttonGlass(dark: Boolean) = if (dark) {
+fun buttonGlass(dark: Boolean) = buttonGlassBase(dark).tuned()
+
+private fun buttonGlassBase(dark: Boolean) = if (dark) {
     GlassStyle(
         tint = Color(0x90262629), blur = 7.dp, refraction = 26.dp, band = 22.dp, chroma = 0.14f,
         sheen = 0.05f, rim = 0.45f, edge = Color.White.copy(alpha = 0.05f),

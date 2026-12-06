@@ -3,6 +3,7 @@ package com.example.liquidsurf.ui
 import android.content.Intent
 import androidx.compose.material.icons.rounded.ContentCopy
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.Close
 import com.example.liquidsurf.data.UpdateState
 import com.example.liquidsurf.data.UpdateManager
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -386,7 +387,11 @@ private fun ColumnScope.SyncPage(model: BrowserModel, signedIn: Boolean, onSigne
     val syncState = store.sync
     GroupLabel("Google Account")
     Group {
-        AccountCard(signedIn = signedIn, onClick = { onDismiss(); model.newTab(url = "https://accounts.google.com/", select = true) })
+        AccountCard(signedIn = signedIn, onClick = {
+            onDismiss()
+            if (signedIn) model.newTab(url = "https://myaccount.google.com/", select = true)
+            else model.signInTabId = model.newTab(url = "https://accounts.google.com/ServiceLogin?continue=" + Uri.encode("https://myaccount.google.com/"), select = true).id
+        })
         if (signedIn) {
             RowDivider()
             ActionRow("Sign Out of Google", Icons.AutoMirrored.Rounded.Logout, destructive = true) { model.clearCookies(); onSignedIn(false) }
@@ -514,6 +519,12 @@ private fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
     Group {
         ToggleRow("Block Ads & Trackers", "Hide banner ads and block tracking networks", st.adBlock) { st.updateAdBlock(it); apply() }
         RowDivider()
+        ToggleRow("Remove Tracking from Links", "Strip utm_, fbclid, gclid… when you open or copy a link", st.stripTracking) { st.updateStripTracking(it); apply() }
+        RowDivider()
+        ToggleRow("Keep Blocklists Updated", "Refresh the ad and tracker lists weekly", st.blocklistUpdates, enabled = st.adBlock) { st.updateBlocklistUpdates(it) }
+        RowDivider()
+        BlocklistRow()
+        RowDivider()
         ToggleRow("Send \"Do Not Track\"", "Ask sites not to track you", st.doNotTrack) { st.updateDoNotTrack(it); apply() }
         RowDivider()
         ToggleRow("Global Privacy Control", "Tell sites not to sell or share your data", st.globalPrivacyControl) { st.updateGlobalPrivacyControl(it); apply() }
@@ -638,7 +649,14 @@ private fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String)
     GroupLabel("Liquid Glass")
     Group {
         ToggleRow("Glass Refraction", "Bend light at the edges of glass", st.glassRefraction) { st.updateGlassRefraction(it) }
+        RowDivider()
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Glass Clarity", style = AppTheme.type.callout, color = AppTheme.colors.label)
+            Spacer(Modifier.height(8.dp))
+            SegmentedControl(listOf("Clear", "Balanced", "Frosted"), st.glassClarity.coerceIn(0, 2)) { st.updateGlassClarity(it) }
+        }
     }
+    Note("Frosted is the easiest to read; Clear shows more of the page behind the bars.")
     GroupLabel("Web Content")
     Group {
         ToggleRow("Dark Mode for Pages", "Darken light websites (works when the device is in dark mode)", st.forceDarkPages) { st.updateForceDarkPages(it); applyAll(model, st) }
@@ -1036,6 +1054,34 @@ private val FeedbackBody = """
 ---
 """
 
+/** "Update Now" for the ad / tracker lists, with when they were last refreshed. */
+@Composable
+private fun BlocklistRow() {
+    val context = LocalContext.current
+    val settings = LocalStore.current.settings
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val last = settings.blocklistUpdated
+    val sub = result ?: if (last == 0L) "Using the built-in list" else "Updated " + android.text.format.DateUtils.getRelativeTimeSpanString(last).toString()
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !busy) {
+            busy = true; result = "Updating…"
+            scope.launch {
+                val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.liquidsurf.web.AdBlock.update(context) }
+                if (n > 0) { settings.updateBlocklistUpdated(System.currentTimeMillis()); result = "Updated — %,d hosts".format(n) } else result = "Couldn't download the lists"
+                busy = false
+            }
+        }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Update Blocklists Now", style = AppTheme.type.callout, color = AppTheme.colors.accent)
+            Text(sub, style = AppTheme.type.footnote, color = AppTheme.colors.secondaryLabel)
+        }
+    }
+}
+
 @Composable
 private fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, onOpenPage: (String) -> Unit) {
     val context = LocalContext.current
@@ -1054,6 +1100,22 @@ private fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, onO
         ActionRow("Welcome Tour", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { settings.updateOnboarded(false); onDismiss() }
     }
     Note("Short looping demos of every swipe, hold and drag in LiquidSurf.")
+    val crash = remember { com.example.liquidsurf.data.CrashLog.last(context) }
+    var crashShown by remember { mutableStateOf(crash) }
+    if (crashShown != null) {
+        GroupLabel("Last Crash")
+        Group {
+            ActionRow("Report This Crash", Icons.AutoMirrored.Rounded.OpenInNew) {
+                val trace = crashShown!!.take(2500)
+                val url = UpdateManager.ISSUES_URL + "/new?title=" + Uri.encode("Crash: ") + "&labels=bug&body=" +
+                    Uri.encode(FeedbackBody + "App: LiquidSurf $version\nAndroid: ${android.os.Build.VERSION.RELEASE}\n\n```\n$trace\n```\n")
+                open(url)
+            }
+            RowDivider()
+            ActionRow("Clear Crash Log", Icons.Rounded.Close, destructive = true) { com.example.liquidsurf.data.CrashLog.clear(context); crashShown = null }
+        }
+        Note("LiquidSurf kept a note of its last crash on this device. It is only shared if you tap Report — you see the text before you submit.")
+    }
     GroupLabel("Feedback")
     Group {
         ActionRow("Report a Problem", Icons.AutoMirrored.Rounded.OpenInNew) { open(issue("Bug: ", "bug")) }
