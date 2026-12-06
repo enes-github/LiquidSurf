@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Release signing: keystore.properties locally, or SIGNING_* environment variables on GitHub Actions.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signing(key: String, env: String): String? = keystoreProps.getProperty(key) ?: System.getenv(env)
 
 android {
     namespace = "com.example.liquidsurf"
@@ -19,6 +28,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val file = signing("storeFile", "SIGNING_STORE_FILE")
+        if (file != null && rootProject.file(file).exists()) {
+            create("release") {
+                storeFile = rootProject.file(file)
+                storePassword = signing("storePassword", "SIGNING_STORE_PASSWORD")
+                keyAlias = signing("keyAlias", "SIGNING_KEY_ALIAS")
+                keyPassword = signing("keyPassword", "SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -27,7 +48,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // Falls back to the debug key when no release key is configured (e.g. a fresh clone).
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

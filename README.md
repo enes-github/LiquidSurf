@@ -130,6 +130,10 @@ Android 12 or newer. After that, LiquidSurf can update itself from *Settings →
 ./gradlew :app:assembleRelease    # smaller, minified build
 ```
 
+Releases are built and signed by GitHub Actions: push a tag such as `v1.0.7` and the workflow in
+`.github/workflows/release.yml` attaches `LiquidSurf-1.0.7.apk` to a release. A local release build uses
+`keystore.properties` (not in the repo) if it exists, otherwise the debug key.
+
 ## ☁️ Drive sync setup
 
 Drive sync uses a private app-data folder, so it needs a Google Cloud OAuth client. Only the person
@@ -140,8 +144,8 @@ publishing the app does this once:
 2. Configure the **OAuth consent screen** (add the scope `…/auth/drive.appdata`) and add your account as a
    **test user**.
 3. Create an **OAuth client ID → Android** with package `com.example.liquidsurf` and the SHA-1 of the key
-   the APK is signed with (`./gradlew signingReport`). The release APK in this repo is signed with the
-   standard debug key: `F8:12:B4:7E:5C:AB:8B:46:8E:27:10:6E:0C:CC:3A:8A:C8:55:C9:CA`.
+   the APK is signed with. Official releases are signed with the LiquidSurf release key:
+   `66:02:8F:C9:63:EC:3C:F9:3D:34:31:C9:E8:B9:C6:3E:30:F0:CE:CA` (Settings → Sync shows the SHA-1 of the build you are running).
 
 If sign-in fails, the Sync row in Settings tells you which of these is missing.
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -91,6 +92,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep the system splash (icon on cream) up until our launch screen has drawn: no empty frame between them.
+        if (savedInstanceState == null) {
+            val decor = window.decorView
+            decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (!com.example.liquidsurf.ui.Startup.overlayDrawn) return false
+                    decor.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+            })
+        }
         store = BrowserStore(applicationContext)
         WebView.setWebContentsDebuggingEnabled(store.settings.devTools)
         pendingUrl.value = urlFrom(intent)
@@ -242,8 +254,14 @@ class MainActivity : ComponentActivity() {
                         if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    var splashDone by remember { androidx.compose.runtime.mutableStateOf(savedInstanceState != null) }
                     Box(Modifier.fillMaxSize()) {
                         BrowserScreen(model)
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            com.example.liquidsurf.ui.Startup.browserReady = true
+                        }
+                        if (!splashDone) com.example.liquidsurf.ui.LaunchOverlay { splashDone = true }
                     }
                 }
             }

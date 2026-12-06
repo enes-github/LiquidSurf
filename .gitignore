@@ -30,3 +30,7 @@ captures/
 .DS_Store
 Thumbs.db
 *.log
+keystore/
+keystore.properties
+*.jks
+*.keystore
