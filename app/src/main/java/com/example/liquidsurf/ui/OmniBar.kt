@@ -283,7 +283,7 @@ private fun String.looksLikeUrl(): Boolean =
     startsWith("http") || (contains(".") && !contains(" "))
 
 /** Firefox-style Google suggest endpoint returns ["q", ["s1","s2",...]]. Best-effort. */
-private suspend fun fetchSuggestions(query: String): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+internal suspend fun fetchSuggestions(query: String): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
     runCatching {
         val url = URL(
             "https://suggestqueries.google.com/complete/search?client=chrome&q=" +
@@ -328,7 +328,7 @@ private val POPULAR = ("google.com youtube.com facebook.com instagram.com twitte
     "lemonde.fr lefigaro.fr orange.fr amazon.fr amazon.co.uk amazon.es amazon.it").split(" ")
 
 /** Well-known sites whose name starts with [q] (most popular first), so any common site is one tap away. */
-private fun popularSites(q: String): List<Suggest.Site> {
+internal fun popularSites(q: String): List<Suggest.Site> {
     val n = q.lowercase().removePrefix("www.").trim()
     if (n.length < 2 || n.contains(" ") || n.startsWith("http")) return emptyList()
     return POPULAR.filter { d -> d.startsWith(n) || d.substringBefore('.').startsWith(n) }
@@ -340,7 +340,7 @@ private fun popularSites(q: String): List<Suggest.Site> {
 internal fun submitText(text: String): String = normalizeToUrl(text)
 
 /** What can show in the address-bar list: a site from your history, a past search, or a web suggestion. */
-private sealed class Suggest {
+internal sealed class Suggest {
     data class Site(val url: String, val host: String, val title: String) : Suggest()
     data class Past(val query: String) : Suggest()
     data class Web(val query: String) : Suggest()
@@ -348,7 +348,7 @@ private sealed class Suggest {
 
 private val SEARCH_PARAMS = listOf("q", "query", "text", "p", "search_query", "k")
 
-private fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: String): List<Suggest> {
+internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: String): List<Suggest> {
     if (q.length < 2 || q.startsWith("http")) return emptyList()
     val n = q.lowercase().removePrefix("www.")
     // Sites: group history + bookmarks by host; prefer hosts that start with what you typed, then by visits.

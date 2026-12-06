@@ -989,6 +989,11 @@ private fun FavoriteDialog(
             DialogField("Name", draft.name, "Optional", fieldBg, KeyboardType.Text) { draft.name = it }
             Spacer(Modifier.height(10.dp))
             DialogField("Address", draft.url, "example.com", fieldBg, KeyboardType.Uri) { draft.url = it }
+            // Helper: type "github enes-github" or "youtube linus", or just part of a site's name.
+            FavSuggestions(typed = draft.url) { h ->
+                draft.url = h.url
+                if (draft.name.isBlank()) draft.name = h.title.substringBefore(" · ")
+            }
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (draft.index >= 0) {
