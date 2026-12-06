@@ -1,0 +1,132 @@
+package com.example.liquidsurf.data
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Where the update checker currently is. */
+sealed class UpdateState {
+    data object Idle : UpdateState()
+    data object Checking : UpdateState()
+    data object UpToDate : UpdateState()
+    data class Available(val version: String, val notes: String, val apkUrl: String, val size: Long) : UpdateState()
+    data class Downloading(val progress: Float) : UpdateState()
+    data object NeedsPermission : UpdateState()
+    data object Installing : UpdateState()
+    data class Error(val message: String) : UpdateState()
+}
+
+/**
+ * Checks GitHub Releases for a newer version and installs it in place (a download, then Android's own
+ * install prompt). Releases must be signed with the same key as the installed app.
+ */
+object UpdateManager {
+    const val REPO = "enes-github/LiquidSurf"
+    const val RELEASES_URL = "https://github.com/$REPO/releases"
+    const val ISSUES_URL = "https://github.com/$REPO/issues"
+
+    var state by mutableStateOf<UpdateState>(UpdateState.Idle)
+
+    fun currentVersion(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
+
+    /** True when [remote] (e.g. "v1.2.0") is a higher version than [local] ("1.1.0"). */
+    fun isNewer(remote: String, local: String): Boolean {
+        fun parts(v: String) = Regex("\\d+").findAll(v).map { it.value.toInt() }.toList()
+        val a = parts(remote); val b = parts(local)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    suspend fun check(context: Context) {
+        state = UpdateState.Checking
+        state = withContext(Dispatchers.IO) {
+            runCatching {
+                val c = (URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000; readTimeout = 15000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "LiquidSurf-updater")
+                }
+                if (c.responseCode == 404) return@runCatching UpdateState.Error("No release has been published yet.")
+                if (c.responseCode !in 200..299) return@runCatching UpdateState.Error("GitHub answered ${c.responseCode}. Try again in a moment.")
+                val o = JSONObject(c.inputStream.bufferedReader().readText())
+                val tag = o.optString("tag_name")
+                val assets = o.optJSONArray("assets")
+                var apk = ""; var size = 0L
+                if (assets != null) for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); size = a.optLong("size"); break }
+                }
+                when {
+                    !isNewer(tag, currentVersion(context)) -> UpdateState.UpToDate
+                    apk.isBlank() -> UpdateState.Error("Version $tag has no APK attached.")
+                    else -> UpdateState.Available(tag.removePrefix("v"), o.optString("body").trim(), apk, size)
+                }
+            }.getOrElse { UpdateState.Error("Couldn't reach GitHub: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    /** Download the APK and hand it to Android's installer. */
+    suspend fun downloadAndInstall(context: Context) {
+        val a = state as? UpdateState.Available ?: return
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            state = UpdateState.NeedsPermission
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            return
+        }
+        state = UpdateState.Downloading(0f)
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                val file = File(dir, "update.apk")
+                val c = (URL(a.apkUrl).openConnection() as HttpURLConnection).apply { connectTimeout = 15000; readTimeout = 30000; instanceFollowRedirects = true }
+                val total = c.contentLengthLong.takeIf { it > 0 } ?: a.size
+                c.inputStream.use { ins ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024); var done = 0L; var n: Int
+                        while (ins.read(buf).also { n = it } >= 0) {
+                            out.write(buf, 0, n); done += n
+                            if (total > 0) state = UpdateState.Downloading((done.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                file
+            }
+        }
+        val file = result.getOrNull()
+        if (file == null) { state = UpdateState.Error("Download failed: ${result.exceptionOrNull()?.message}"); return }
+        state = UpdateState.Installing
+        runCatching {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            val id = installer.createSession(params)
+            installer.openSession(id).use { s ->
+                file.inputStream().use { ins -> s.openWrite("update", 0, file.length()).use { out -> ins.copyTo(out); s.fsync(out) } }
+                val pi = PendingIntent.getBroadcast(
+                    context, id, Intent(context, UpdateInstallReceiver::class.java).setPackage(context.packageName),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                s.commit(pi.intentSender)
+            }
+        }.onFailure { state = UpdateState.Error("Couldn't start the install: ${it.message}") }
+    }
+}

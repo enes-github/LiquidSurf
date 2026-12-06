@@ -1,0 +1,10 @@
+<resources>
+    <string name="shortcut_new_tab">Yeni sekme</string>
+    <string name="shortcut_new_private">Yeni gizli sekme</string>
+    <string name="shortcut_search">Ara</string>
+    <string name="widget_hint">Ara veya web sitesi gir</string>
+    <string name="media_playing">Medya oynatılıyor</string>
+    <string name="media_pause">Duraklat</string>
+    <string name="media_channel">Medya oynatma</string>
+    <string name="media_tap">LiquidSurf\'e dönmek için dokun</string>
+</resources>

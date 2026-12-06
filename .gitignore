@@ -1,0 +1,32 @@
+# Built output
+*.apk
+*.aar
+*.ap_
+*.aab
+*.dex
+*.class
+/build
+/app/build
+**/build/
+bin/
+gen/
+out/
+
+# Gradle
+.gradle/
+local.properties
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin
+.kotlin/
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.log

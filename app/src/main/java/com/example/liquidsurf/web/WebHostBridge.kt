@@ -1,0 +1,38 @@
+package com.example.liquidsurf.web
+
+import android.net.Uri
+import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+
+/**
+ * Activity-level hooks the WebView engine needs but a plain [android.content.Context] can't do:
+ * picking files for `<input type=file>`, going fullscreen for video, and asking for runtime
+ * Android permissions (camera / mic / location) on behalf of a web page. [MainActivity] fills
+ * these in; the per-tab [WebChromeClient] calls them. Null when no Activity is attached.
+ */
+object WebHostBridge {
+    /** Launch a file picker for `<input type=file>`; deliver the chosen URIs to [callback]. */
+    var fileChooser: ((callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) -> Boolean)? = null
+
+    /** Show [view] fullscreen (e.g. a <video> going fullscreen). */
+    var enterFullscreen: ((view: View, onExit: WebChromeClient.CustomViewCallback) -> Unit)? = null
+
+    /** Leave fullscreen. */
+    var exitFullscreen: (() -> Unit)? = null
+
+    /** Ask for the user's fingerprint / screen lock; [result] gets true on success (or if no lock is set up). */
+    var authenticate: ((result: (Boolean) -> Unit) -> Unit)? = null
+
+    /** Pause every playing <audio>/<video> in all tabs (the media notification's Pause button). */
+    var pauseMedia: (() -> Unit)? = null
+
+    /** True while a page video is fullscreen (so leaving the app can drop it into picture-in-picture). */
+    @Volatile var videoFullscreen: Boolean = false
+
+    /** Open the omnibar as soon as the UI is up (home-screen widget / shortcut "Search"). */
+    var openOmniRequest: androidx.compose.runtime.MutableState<Boolean> = androidx.compose.runtime.mutableStateOf(false)
+
+    /** Request Android runtime permissions; [result] gets true only if all were granted. */
+    var requestPermissions: ((permissions: Array<String>, result: (Boolean) -> Unit) -> Unit)? = null
+}

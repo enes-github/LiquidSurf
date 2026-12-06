@@ -1,0 +1,1038 @@
+package com.example.liquidsurf.web
+
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Environment
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.core.graphics.createBitmap
+import com.example.liquidsurf.data.FaviconCache
+import java.util.concurrent.atomic.AtomicLong
+
+/** One browser tab: its Chromium WebView plus the observable state the UI draws. */
+class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false) {
+    var url by mutableStateOf("")
+        internal set
+    var title by mutableStateOf("")
+        internal set
+    var progress by mutableStateOf(0f)
+        internal set
+    var loading by mutableStateOf(false)
+        internal set
+    var canGoBack by mutableStateOf(false)
+        internal set
+    var canGoForward by mutableStateOf(false)
+        internal set
+    var favicon by mutableStateOf<Bitmap?>(null)
+        internal set
+    /** The page's declared theme-color (ARGB), used to tint the chrome. */
+    var themeColor by mutableStateOf<Int?>(null)
+        internal set
+    /** Snapshot of the page for the tab switcher. */
+    var thumbnail by mutableStateOf<Bitmap?>(null)
+    /** Last low-res copy of what the glass chrome saw over this page, so it can be shown instantly on return. */
+    var glassShot: Bitmap? = null
+        internal set
+
+    /** The tab group this tab belongs to, or null if it stands alone. */
+    var groupId by mutableStateOf<Long?>(null)
+    /** The tab this one was opened from (link / pop-up), so Back with no history can return to it. */
+    var openerId: Long? = null
+    /** This tab started on the Start Page and then loaded a page — so Back (with no history left) returns to the Start Page. */
+    var cameFromHome = false
+        internal set
+
+    /** Whether the user pinned this tab (pinned tabs/groups sort to the front of the switcher). */
+    var pinned by mutableStateOf(false)
+        internal set
+
+    /** Long-pressed link/image URL, awaiting a context menu. */
+    var longPressedUrl by mutableStateOf<String?>(null)
+    var sitePrompt by mutableStateOf<SitePrompt?>(null)
+    /** Find-on-page: number of matches and the active one (1-based for display). */
+    var findMatches by mutableStateOf(0)
+        internal set
+    var findActive by mutableStateOf(0)
+        internal set
+
+    /** Whether this tab is currently requesting the desktop version of sites. */
+    var desktopSite by mutableStateOf(false)
+        internal set
+    /** Whether the simplified reader view is showing. */
+    var readerMode by mutableStateOf(false)
+        internal set
+
+    /** Called when a page commits, for history + session persistence. Set by the model. */
+    var onPageCommitted: ((String, String) -> Unit)? = null
+
+    /** Called when the page opens a new window (target=_blank / window.open). Set by the model. */
+    var onOpenWindow: ((android.os.Message) -> Unit)? = null
+
+    /** A restored URL not yet loaded (lazy session restore); loaded when the tab is shown. */
+    internal var pendingUrl: String? = null
+
+    /** The site's own mobile user-agent, captured so we can restore it after Desktop mode. */
+    private val mobileUa: String
+
+    /** True while the tab has never navigated anywhere: show the start page. */
+    /** True only when the user asked for the Start Page (Home / new tab) — not for transient about:blank hops. */
+    private var wantsBlank = false
+    /** A popup / target=_blank tab whose page hasn't started loading yet: show nothing, not the Start Page. */
+    var awaitingPopup by mutableStateOf(false)
+    val isBlank: Boolean get() = url.isBlank() && !awaitingPopup
+
+    @SuppressLint("SetJavaScriptEnabled")
+    val webView: WebView = WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        settings.apply {
+            domStorageEnabled = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = false
+            setSupportMultipleWindows(true)          // target=_blank / window.open -> new tab
+            setGeolocationEnabled(true)
+            allowFileAccess = true
+            // Look like Chrome, not an embedded WebView: Google refuses to sign in inside "; wv" / "Version/4.0" agents.
+            userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
+            if (incognito) cacheMode = WebSettings.LOAD_NO_CACHE
+        }
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        // Let the system autofill service (e.g. Google Password Manager) save & fill logins.
+        importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
+    }
+
+    /**
+     * Each tab owns its own SwipeRefreshLayout, with the WebView as its permanent child.
+     * (Swapping one WebView through a single shared SwipeRefreshLayout left the newly added
+     * child unmeasured, so every tab after the first painted blank.)
+     */
+    val refreshLayout: SwipeRefreshLayout = SwipeRefreshLayout(context).apply {
+        addView(
+            webView,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        setOnRefreshListener { webView.reload() }
+        // Only let pull-to-refresh engage at the very top of the page. Otherwise the
+        // SwipeRefreshLayout keeps trying to intercept the WebView's own scroll, which
+        // makes pages jitter/flash while scrolling. (scrollY > 0 => the page can still
+        // scroll up, so don't start the pull gesture.)
+        setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+    }
+
+    init {
+        mobileUa = webView.settings.userAgentString
+        applyPrefs()
+        if (WebPrefs.desktopByDefault) {
+            desktopSite = true
+            webView.settings.apply { userAgentString = DESKTOP_UA; useWideViewPort = true; loadWithOverviewMode = true }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val scheme = request.url.scheme ?: return false
+                if (request.isForMainFrame && (scheme == "http" || scheme == "https")) { pageHost = request.url.host; applySiteRules(pageHost) }
+                if (scheme == "http" && WebPrefs.httpsOnly && request.isForMainFrame) {
+                    val up = upgradeToHttps(request.url.toString())
+                    if (up != request.url.toString()) { view.loadUrl(up); return true }
+                }
+                if (scheme != "http" && scheme != "https") {
+                    if (WebPrefs.externalApps && request.isForMainFrame) openExternally(view.context, request.url.toString())
+                    return true
+                }
+                return false
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                // HTTPS-only: if the upgraded page can't load, fall back to the original http:// once.
+                val up = upgraded
+                if (request.isForMainFrame && up != null && request.url.toString() == up.first) {
+                    upgraded = null
+                    Toast.makeText(view.context, "This site doesn't support HTTPS — opening it unsecured", Toast.LENGTH_SHORT).show()
+                    view.loadUrl(up.second)
+                }
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) return AdBlock.blockedResponse()
+                return null
+            }
+
+            override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) {
+                if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
+                loading = true
+                // Treat about:blank as "no page", so the Start Page shows (Home button).
+                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+                if (u != null) {
+                    if (u == "about:blank") { if (wantsBlank) url = "" /* else: a redirect hop — keep showing the page */ }
+                    else { wantsBlank = false; awaitingPopup = false; url = u }
+                }
+                themeColor = null
+                readerMode = false
+            }
+
+            override fun onPageCommitVisible(view: WebView, u: String?) {
+                injectInset()
+                if (AdBlock.enabledFor(pageHost)) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
+                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+            }
+
+            // Fires for every history change — redirects, link hops, pushState — unlike onPageFinished.
+            override fun doUpdateVisitedHistory(view: WebView, u: String?, isReload: Boolean) {
+                if (u != null && u != "about:blank") pageHost = Uri.parse(u).host
+                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+                if (u != null && u != "about:blank" && !isReload) url = u
+            }
+
+            override fun onPageFinished(view: WebView, u: String?) {
+                injectInset()
+                loading = false
+                progress = 0f
+                refreshLayout.isRefreshing = false
+                if (u != null && u != "about:blank") url = u
+                title = if (url.isBlank()) "" else view.title ?: title
+                canGoBack = view.canGoBack()
+                canGoForward = view.canGoForward()
+                if (url.isNotBlank()) onPageCommitted?.invoke(url, title)
+                readThemeColor(view)
+            }
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress = newProgress / 100f
+                loading = newProgress < 100
+            }
+
+            override fun onReceivedTitle(view: WebView, t: String?) {
+                if (!t.isNullOrBlank()) title = t
+            }
+
+            override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                favicon = icon
+                if (!incognito) FaviconCache.save(webView.context, url, icon)
+            }
+
+            // <input type=file> — hand off to the Activity's document picker.
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean = WebHostBridge.fileChooser?.invoke(filePathCallback, fileChooserParams) ?: false
+
+            // Fullscreen <video> etc.
+            override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
+                val enter = WebHostBridge.enterFullscreen
+                if (enter != null) enter(view, callback) else callback.onCustomViewHidden()
+            }
+
+            override fun onHideCustomView() {
+                WebHostBridge.exitFullscreen?.invoke()
+            }
+
+            // Popups / target=_blank -> open as a new tab.
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message,
+            ): Boolean {
+                val handler = onOpenWindow ?: return false
+                handler(resultMsg)
+                return true
+            }
+
+            // Camera / microphone requests from the page (getUserMedia). Per-site decisions first
+            // (Site Settings); undecided sites get an Allow / Block prompt that is remembered.
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                val host = request.origin.host ?: ""
+                val kinds = buildList {
+                    if (request.resources.contains(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE)) add(SitePrefs.CAMERA)
+                    if (request.resources.contains(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE)) add(SitePrefs.MIC)
+                }
+                if (kinds.any { SitePrefs.effective(host, it) == SitePrefs.BLOCK }) { request.deny(); return }
+                if (kinds.isNotEmpty() && kinds.any { SitePrefs.get(host, it) != SitePrefs.ALLOW }) {
+                    webView.post {
+                        sitePrompt = SitePrompt(host, kinds) { allow ->
+                            kinds.forEach { SitePrefs.set(host, it, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK) }
+                            if (allow) androidPermissionFlow(request) else request.deny()
+                        }
+                    }
+                    return
+                }
+                androidPermissionFlow(request)
+            }
+
+            private fun androidPermissionFlow(request: android.webkit.PermissionRequest) {
+                val wanted = buildList {
+                    if (request.resources.contains(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE)) add(android.Manifest.permission.CAMERA)
+                    if (request.resources.contains(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE)) add(android.Manifest.permission.RECORD_AUDIO)
+                }
+                val ask = WebHostBridge.requestPermissions
+                if (wanted.isEmpty() || ask == null) { request.deny(); return }
+                ask(wanted.toTypedArray()) { granted ->
+                    webView.post { if (granted) request.grant(request.resources) else request.deny() }
+                }
+            }
+
+            // HTML5 geolocation.
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) {
+                val host = Uri.parse(origin).host ?: origin
+                fun proceed() {
+                    val ask = WebHostBridge.requestPermissions
+                    if (ask == null) { callback.invoke(origin, false, false); return }
+                    ask(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)) { granted -> callback.invoke(origin, granted, false) }
+                }
+                when (SitePrefs.effective(host, SitePrefs.LOCATION)) {
+                    SitePrefs.BLOCK -> callback.invoke(origin, false, false)
+                    SitePrefs.ALLOW -> proceed()
+                    else -> webView.post {
+                        sitePrompt = SitePrompt(host, listOf(SitePrefs.LOCATION)) { allow ->
+                            SitePrefs.set(host, SitePrefs.LOCATION, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK)
+                            if (allow) proceed() else callback.invoke(origin, false, false)
+                        }
+                    }
+                }
+            }
+        }
+
+        webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(downloadUrl, userAgent, contentDisposition, mimeType)
+        }
+
+        webView.setOnLongClickListener {
+            val result = webView.hitTestResult
+            val extra = result.extra
+            when (result.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+                WebView.HitTestResult.IMAGE_TYPE,
+                -> {
+                    if (!extra.isNullOrBlank() && extra.startsWith("http")) {
+                        longPressedUrl = extra
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            findMatches = numberOfMatches
+            findActive = if (numberOfMatches == 0) 0 else activeMatchOrdinal + 1
+        }
+    }
+
+    /**
+     * The bottom bar floats over the page, so add scroll room after the page's last line (as a
+     * trailing block on <html>) — the very bottom of every page can then be scrolled clear of the bar.
+     */
+    fun injectInset() {
+        val px = WebPrefs.bottomInsetDp.toInt()
+        if (px <= 0 || url.isBlank()) return
+        webView.evaluateJavascript(
+            "(function(){try{var s=document.getElementById('ls-inset');if(!s){s=document.createElement('style');" +
+                "s.id='ls-inset';(document.head||document.documentElement).appendChild(s);}" +
+                "s.textContent='html::after{content:\"\";display:block;height:${px}px;pointer-events:none}';}catch(e){}})();",
+            null,
+        )
+    }
+
+    /** Push the current global [WebPrefs] (JS, zoom, images, media, cookies…) onto this WebView. */
+    fun applyPrefs() {
+        webView.settings.apply {
+            javaScriptEnabled = WebPrefs.javaScript
+            textZoom = WebPrefs.textZoom
+            javaScriptCanOpenWindowsAutomatically = !WebPrefs.blockPopups
+            loadsImagesAutomatically = WebPrefs.loadImages
+            blockNetworkImage = !WebPrefs.loadImages
+            mediaPlaybackRequiresUserGesture = !WebPrefs.autoplay
+            runCatching { safeBrowsingEnabled = WebPrefs.safeBrowsing }
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = WebPrefs.forceDarkPages
+                else @Suppress("DEPRECATION") { forceDark = if (WebPrefs.forceDarkPages) WebSettings.FORCE_DARK_ON else WebSettings.FORCE_DARK_OFF }
+            }
+        }
+        refreshLayout.isEnabled = WebPrefs.pullToRefresh
+        val thirdParty = !incognito && !WebPrefs.blockThirdPartyCookies
+        runCatching {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, thirdParty)
+        }
+    }
+
+    private fun readThemeColor(view: WebView) {
+        view.evaluateJavascript(
+            "(function(){try{var m=document.querySelector('meta[name=\"theme-color\"]');" +
+                "return m?m.content:'';}catch(e){return '';}})();",
+        ) { raw -> themeColor = parseCssColor(raw) }
+        if (WebPrefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_JS, null)
+    }
+
+    /** (https url we tried, original http url) for the HTTPS-only fallback. */
+    private var upgraded: Pair<String, String>? = null
+
+    /** Host of the page being shown (read from the network thread for per-site ad blocking). */
+    @Volatile var pageHost: String? = null
+    private var autoDesktop = false
+
+    /** Apply this site's own switches (JavaScript, Desktop site) before its page loads. */
+    private fun applySiteRules(host: String?) {
+        if (host.isNullOrEmpty()) return
+        val js = SitePrefs.get(host, SitePrefs.JS)
+        webView.settings.javaScriptEnabled = when (js) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
+        val wantsDesktop = SitePrefs.get(host, SitePrefs.DESKTOP) == SitePrefs.ON
+        if (wantsDesktop && !desktopSite) { autoDesktop = true; toggleDesktopSite() }
+        else if (!wantsDesktop && autoDesktop && desktopSite) { autoDesktop = false; toggleDesktopSite() }
+    }
+
+    private fun upgradeToHttps(u: String): String {
+        if (!u.startsWith("http://")) return u
+        val host = Uri.parse(u).host ?: return u
+        if (host == "localhost" || host.endsWith(".local") || Regex("""^(\d{1,3}\.){3}\d{1,3}$""").matches(host)) return u
+        val up = "https://" + u.removePrefix("http://")
+        upgraded = up to u
+        return up
+    }
+
+    private fun loadInternal(target: String) {
+        val t = if (WebPrefs.httpsOnly) upgradeToHttps(target) else target
+        val headers = HashMap<String, String>()
+        if (WebPrefs.doNotTrack) headers["DNT"] = "1"
+        if (WebPrefs.globalPrivacyControl) headers["Sec-GPC"] = "1"
+        if (headers.isEmpty()) webView.loadUrl(t) else webView.loadUrl(t, headers)
+    }
+
+    private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        val context = webView.context
+        runCatching {
+            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url)).apply {
+                setMimeType(mimeType)
+                addRequestHeader("User-Agent", userAgent)
+                addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
+                setTitle(fileName)
+                setDescription("Downloading…")
+                setNotificationVisibility(
+                    if (WebPrefs.downloadNotify) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    else DownloadManager.Request.VISIBILITY_VISIBLE,
+                )
+                if (WebPrefs.downloadWifiOnly) setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(request)
+            Toast.makeText(context, "Downloading $fileName", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, "Couldn't start download", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Switch between the desktop and mobile user-agent, then reload. */
+    fun toggleDesktopSite() {
+        desktopSite = !desktopSite
+        webView.settings.apply {
+            userAgentString = if (desktopSite) DESKTOP_UA else mobileUa
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+        webView.reload()
+    }
+
+    /** Toggle a simplified, readable view of the current article. */
+    fun toggleReader() {
+        if (readerMode) {
+            readerMode = false
+            webView.reload()
+        } else {
+            webView.evaluateJavascript(READER_JS, null)
+            readerMode = true
+        }
+    }
+
+    fun find(query: String) {
+        if (query.isBlank()) {
+            webView.clearMatches(); findMatches = 0; findActive = 0
+        } else {
+            webView.findAllAsync(query)
+        }
+    }
+
+    fun findNext(forward: Boolean) { webView.findNext(forward) }
+
+    fun clearFind() { webView.clearMatches(); findMatches = 0; findActive = 0 }
+
+    fun load(raw: String) {
+        if (url.isBlank()) cameFromHome = true
+        val target = normalizeToUrl(raw)
+        Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
+        pendingUrl = null
+        url = target
+        loadInternal(target)
+    }
+
+    fun reloadOrStop() {
+        if (loading) webView.stopLoading() else webView.reload()
+    }
+
+    /** Go to the Start Page in this tab: clear the WebView and show the blank-tab UI. */
+    /** Show the Start Page in this tab (without loading the homepage setting). */
+    fun showStartPage() {
+        cameFromHome = false
+        pendingUrl = null
+        wantsBlank = true
+        url = ""
+        title = ""
+        webView.loadUrl("about:blank")
+    }
+
+    fun goHome() {
+        if (WebPrefs.homepage.isNotBlank()) { load(WebPrefs.homepage); return }
+        pendingUrl = null
+        wantsBlank = true
+        url = ""
+        title = ""
+        webView.loadUrl("about:blank")
+    }
+
+    /** Restore a tab's identity from the saved session without loading it yet. */
+    internal fun prime(savedUrl: String, savedTitle: String) {
+        url = savedUrl
+        title = savedTitle
+        pendingUrl = savedUrl
+    }
+
+    /** Load the pending (restored) URL the first time the tab is shown. */
+    internal fun wake() {
+        val p = pendingUrl ?: return
+        pendingUrl = null
+        loadInternal(normalizeToUrl(p))
+    }
+
+    /**
+     * The page at the screen's own pixel size (exactly the WebView's width x height), so the swipe
+     * pager can show it 1:1 with no scaling. Only the few most recent tabs keep one (memory).
+     */
+    var pageShot: Bitmap? = null
+
+    /**
+     * A copy of what is actually on screen for this page (taken with PixelCopy, so GPU-composited
+     * content like YouTube's thumbnails and video frames is exact). Used by the tab-swipe pager and
+     * the tab grid. Never stretched: callers draw it at its own aspect.
+     */
+    fun adoptScreenShot(bmp: Bitmap) {
+        pageShot = bmp
+        ShotBudget.touch(this)
+        val scale = (900f / bmp.width).coerceAtMost(1f)
+        thumbnail = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+    }
+
+    /** Fallback grid thumbnail via a software draw (used when a screen copy isn't possible). */
+    fun capture() {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return
+        runCatching {
+            val scale = (900f / w).coerceAtMost(1f)
+            val bmp = createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            webView.draw(canvas)
+            thumbnail = bmp
+        }
+    }
+
+    fun destroy() {
+        runCatching {
+            (refreshLayout.parent as? ViewGroup)?.removeView(refreshLayout)
+            refreshLayout.removeView(webView)
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+}
+
+/** A pending "site wants to use your camera/mic/location" question. */
+class SitePrompt(val host: String, val kinds: List<Int>, val decide: (Boolean) -> Unit)
+
+/** Keeps full-resolution page shots for only the most recently captured tabs. */
+private object ShotBudget {
+    private val order = ArrayDeque<BrowserTab>()
+    fun touch(tab: BrowserTab) {
+        order.remove(tab)
+        order.addLast(tab)
+        while (order.size > 4) order.removeFirst().pageShot = null
+    }
+}
+
+/** A closed tab held briefly so the user can undo the close. */
+class ClosedTab(val tab: BrowserTab, val index: Int)
+
+/** A named folder of tabs. [colorIndex] indexes the UI's group color palette. */
+class TabGroup(val id: Long, name: String, colorIndex: Int) {
+    var name by mutableStateOf(name)
+    var colorIndex by mutableStateOf(colorIndex)
+    var pinned by mutableStateOf(false)
+}
+
+/** Owns every open tab and which one is in front. */
+class BrowserModel(
+    private val appContext: Context,
+    restored: List<com.example.liquidsurf.data.SavedTab> = emptyList(),
+    restoredIndex: Int = 0,
+    private val onHistory: ((String, String) -> Unit)? = null,
+    private val onPersist: ((List<com.example.liquidsurf.data.SavedTab>, Int) -> Unit)? = null,
+) {
+    val tabs: SnapshotStateList<BrowserTab> = mutableStateListOf()
+    var currentIndex by mutableStateOf(0)
+        private set
+    var switcherOpen by mutableStateOf(false)
+
+    /** The most recently closed tab, kept briefly so it can be undone. */
+    var lastClosed by mutableStateOf<ClosedTab?>(null)
+        private set
+
+    private val ids = AtomicLong(0)
+    private val groupIds = AtomicLong(0)
+
+    /** Tab groups (folders). A tab references one by [BrowserTab.groupId]. */
+    val groups: SnapshotStateList<TabGroup> = mutableStateListOf()
+
+    val current: BrowserTab? get() = tabs.getOrNull(currentIndex)
+
+    fun groupOf(tab: BrowserTab?): TabGroup? =
+        tab?.groupId?.let { id -> groups.firstOrNull { it.id == id } }
+
+    fun tabsInGroup(groupId: Long): List<BrowserTab> = tabs.filter { it.groupId == groupId }
+
+    /** Put two tabs into a brand-new group (used by drag-a-tab-onto-another). */
+    fun createGroup(a: BrowserTab, b: BrowserTab): TabGroup? {
+        if (a === b) return null
+        val g = TabGroup(groupIds.incrementAndGet(), "New Group", groups.size)
+        groups.add(g)
+        a.groupId = g.id
+        b.groupId = g.id
+        persist()
+        return g
+    }
+
+    /** Start a new group holding the current tab (or a fresh tab) and return it. */
+    fun newGroup(): TabGroup {
+        val g = TabGroup(groupIds.incrementAndGet(), "New Group", groups.size)
+        groups.add(g)
+        val t = current
+        if (t != null && t.groupId == null) t.groupId = g.id
+        else newTab(select = true).groupId = g.id
+        persist()
+        return g
+    }
+
+    fun addToGroup(tab: BrowserTab, groupId: Long) {
+        tab.groupId = groupId
+        persist()
+    }
+
+    fun ungroup(groupId: Long) {
+        tabs.filter { it.groupId == groupId }.forEach { it.groupId = null }
+        groups.removeAll { it.id == groupId }
+        persist()
+    }
+
+    fun renameGroup(groupId: Long, name: String) {
+        groups.firstOrNull { it.id == groupId }?.name = name.ifBlank { "Group" }
+    }
+
+    fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned }
+
+    fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex }
+
+    /** Close every tab in a group and remove the group. */
+    fun closeGroup(groupId: Long) {
+        finalizeClose()
+        val members = tabs.filter { it.groupId == groupId }
+        val wasCurrent = current
+        tabs.removeAll(members)
+        members.forEach { rememberClosed(it); it.destroy() }
+        groups.removeAll { it.id == groupId }
+        if (tabs.isEmpty()) newTab(select = true)
+        else currentIndex = (if (wasCurrent != null && wasCurrent in tabs) tabs.indexOf(wasCurrent) else currentIndex).coerceIn(0, tabs.lastIndex)
+        cleanupGroups()
+        current?.wake()
+        persist()
+    }
+
+    /** A copy of [tab] placed right after it (same group), like Chrome's "Duplicate tab". */
+    fun duplicateTab(tab: BrowserTab): BrowserTab {
+        val t = BrowserTab(ids.incrementAndGet(), appContext, tab.incognito)
+        wire(t)
+        tabs.add((tabs.indexOf(tab) + 1).coerceAtLeast(0), t)
+        t.groupId = tab.groupId
+        if (tab.url.isNotBlank()) t.load(tab.url)
+        persist()
+        return t
+    }
+
+    /** Close every tab except [keep]. */
+    fun closeOthers(keep: BrowserTab) {
+        finalizeClose()
+        val others = tabs.filter { it !== keep }
+        tabs.removeAll(others)
+        others.forEach { rememberClosed(it); it.destroy() }
+        currentIndex = tabs.indexOf(keep).coerceAtLeast(0)
+        cleanupGroups()
+        persist()
+    }
+
+    /** Start a new group containing only [tab]. */
+    fun newGroupWith(tab: BrowserTab): TabGroup {
+        val g = TabGroup(groupIds.incrementAndGet(), "New Group", groups.size)
+        groups.add(g)
+        tab.groupId = g.id
+        persist()
+        return g
+    }
+
+    fun removeFromGroup(tab: BrowserTab) {
+        tab.groupId = null
+        cleanupGroups()
+        persist()
+    }
+
+    fun togglePinGroup(groupId: Long) {
+        groups.firstOrNull { it.id == groupId }?.let { it.pinned = !it.pinned }
+    }
+
+    /** Dissolve any group that has fallen to fewer than two tabs. */
+    private fun cleanupGroups() {
+        val dead = groups.filter { g -> tabs.count { it.groupId == g.id } < 2 }
+        dead.forEach { g -> tabs.filter { it.groupId == g.id }.forEach { it.groupId = null } }
+        groups.removeAll(dead)
+    }
+
+    /**
+     * Switch to the tab [delta] steps from the current one. When [withinGroup] and the
+     * current tab is grouped, moves only among that group's tabs; otherwise across all tabs.
+     */
+    fun switchRelative(delta: Int, withinGroup: Boolean) {
+        val cur = current ?: return
+        val list = if (withinGroup && cur.groupId != null) tabsInGroup(cur.groupId!!) else tabs.toList()
+        val i = list.indexOf(cur)
+        if (i < 0) return
+        val ni = (i + delta).coerceIn(0, list.lastIndex)
+        if (ni != i) selectTab(tabs.indexOf(list[ni]), snapshot = false)
+    }
+
+    /**
+     * The tab [delta] steps from the current one, or null if there's none that way.
+     * Mirrors [switchRelative]'s ordering so swipe previews line up with what a swipe does.
+     */
+    fun neighbor(delta: Int, withinGroup: Boolean): BrowserTab? {
+        val cur = current ?: return null
+        val list = if (withinGroup && cur.groupId != null) tabsInGroup(cur.groupId!!) else tabs.toList()
+        val i = list.indexOf(cur)
+        if (i < 0) return null
+        return list.getOrNull(i + delta)
+    }
+
+    init {
+        runCatching { CookieManager.getInstance().setAcceptCookie(WebPrefs.acceptCookies) }
+        if (restored.isNotEmpty()) {
+            restored.forEach { saved ->
+                val tab = BrowserTab(ids.incrementAndGet(), appContext)
+                wire(tab)
+                tab.prime(saved.url, saved.title)
+                tabs.add(tab)
+            }
+            currentIndex = restoredIndex.coerceIn(0, tabs.lastIndex)
+            current?.wake()
+        } else {
+            newTab(select = true)
+        }
+    }
+
+    private fun wire(tab: BrowserTab) {
+        tab.onPageCommitted = { u, t ->
+            if (!tab.incognito && WebPrefs.saveHistory) onHistory?.invoke(u, t)
+            persist()
+        }
+        tab.onOpenWindow = { msg ->
+            // Give the engine a fresh tab's WebView to load the popup into.
+            val popup = BrowserTab(ids.incrementAndGet(), appContext, tab.incognito)
+            popup.awaitingPopup = true
+            popup.openerId = tab.id
+            wire(popup)
+            tabs.add(popup)
+            if (!WebPrefs.openInBackground) currentIndex = tabs.lastIndex
+            val transport = msg.obj as WebView.WebViewTransport
+            transport.webView = popup.webView
+            msg.sendToTarget()
+            persist()
+        }
+    }
+
+    fun newTab(url: String? = null, select: Boolean = true, incognito: Boolean = false, opener: BrowserTab? = null): BrowserTab {
+        val tab = BrowserTab(ids.incrementAndGet(), appContext, incognito)
+        tab.openerId = opener?.id
+        wire(tab)
+        tabs.add(tab)
+        if (select) currentIndex = tabs.lastIndex
+        if (!url.isNullOrBlank()) { tab.load(url); tab.cameFromHome = false }   // opened with a page already: nothing to go "home" to
+        else if (!incognito && WebPrefs.newTabMode == 1 && WebPrefs.homepage.isNotBlank()) tab.load(WebPrefs.homepage)
+        persist()
+        return tab
+    }
+
+    fun selectTab(index: Int, snapshot: Boolean = true) {
+        if (index in tabs.indices) {
+            // Snapshot the tab we're leaving so it has a fresh preview for the swipe pager.
+            // (Skipped for swipe switches: drawing the WebView to a bitmap mid-gesture would hitch the frame.)
+            if (snapshot && index != currentIndex) current?.capture()
+            currentIndex = index
+            current?.wake()
+            persist()
+        }
+    }
+
+    fun selectTab(tab: BrowserTab) = selectTab(tabs.indexOf(tab))
+
+    fun closeTab(tab: BrowserTab) {
+        val idx = tabs.indexOf(tab)
+        if (idx < 0) return
+        finalizeClose()                 // commit any earlier pending close first
+        tabs.removeAt(idx)
+        lastClosed = ClosedTab(tab, idx)
+        cleanupGroups()
+        if (tabs.isEmpty()) {
+            newTab(select = true)
+        } else {
+            currentIndex = currentIndex.coerceAtMost(tabs.lastIndex)
+            current?.wake()
+        }
+        persist()
+    }
+
+    /** Bring back the most recently closed tab (its WebView was kept alive). */
+    fun undoClose() {
+        val cl = lastClosed ?: return
+        lastClosed = null
+        val i = cl.index.coerceIn(0, tabs.size)
+        tabs.add(i, cl.tab)
+        currentIndex = i
+        cl.tab.wake()
+        persist()
+    }
+
+    /** Permanently discard the pending closed tab (undo window elapsed). */
+    /** The last tabs you closed for good (newest first), so they can be reopened. Private tabs are never kept. */
+    val recentlyClosed = mutableStateListOf<com.example.liquidsurf.data.SavedTab>()
+
+    private fun rememberClosed(t: BrowserTab) {
+        if (t.incognito || t.url.isBlank()) return
+        recentlyClosed.removeAll { it.url == t.url }
+        recentlyClosed.add(0, com.example.liquidsurf.data.SavedTab(t.url, t.title))
+        while (recentlyClosed.size > 20) recentlyClosed.removeAt(recentlyClosed.lastIndex)
+    }
+
+    /** Reopen a recently closed tab in a new tab. */
+    fun reopenClosed(item: com.example.liquidsurf.data.SavedTab) {
+        recentlyClosed.remove(item)
+        newTab(url = item.url, select = true)
+    }
+
+    fun finalizeClose() {
+        lastClosed?.tab?.let { rememberClosed(it); it.destroy() }
+        lastClosed = null
+    }
+
+    fun closeAll() {
+        finalizeClose()
+        tabs.toList().forEach { rememberClosed(it); it.destroy() }
+        tabs.clear()
+        newTab(select = true)
+    }
+
+    /** Re-apply the global [WebPrefs] to every open tab, and the cookie policy. */
+    fun reapplyPrefs() {
+        runCatching { CookieManager.getInstance().setAcceptCookie(WebPrefs.acceptCookies) }
+        tabs.forEach { it.applyPrefs() }
+    }
+
+    /** Clear the selected kinds of browsing data across the engine. */
+    fun clearCookies() {
+        runCatching {
+            CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+
+    fun clearCache() {
+        tabs.forEach { runCatching { it.webView.clearCache(true) } }
+    }
+
+    private fun persist() {
+        val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
+            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title) }
+        val curIdx = current?.let { c -> tabs.filter { !it.incognito && it.url.isNotBlank() }.indexOf(c) }
+            ?.coerceAtLeast(0) ?: 0
+        onPersist?.invoke(saved, curIdx)
+    }
+}
+
+/**
+ * Turn whatever the user typed into either a URL or a web search (via the chosen engine).
+ * A single token with a dot (and no spaces) is treated as a domain.
+ */
+fun normalizeToUrl(raw: String): String {
+    val q = raw.trim()
+    if (q.isEmpty()) return q
+    if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:")) return q
+    val looksLikeDomain = !q.contains(" ") && q.contains(".") &&
+        !q.startsWith(".") && !q.endsWith(".")
+    return if (looksLikeDomain) {
+        "https://$q"
+    } else {
+        currentSearchEngine().query + Uri.encode(q)
+    }
+}
+
+/** A short, friendly label for the address bar: the host without the leading www. */
+fun displayHost(url: String): String {
+    if (url.isBlank()) return ""
+    return runCatching {
+        val host = Uri.parse(url).host ?: return url
+        host.removePrefix("www.")
+    }.getOrDefault(url)
+}
+
+/** Parse a CSS color (#rgb, #rrggbb or rgb()/rgba()) from an evaluateJavascript result. */
+private fun parseCssColor(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    var s = raw.trim().trim('"').trim()
+    if (s.isEmpty() || s == "null") return null
+    return runCatching {
+        when {
+            s.startsWith("#") -> {
+                s = s.substring(1)
+                if (s.length == 3) s = s.map { "$it$it" }.joinToString("")
+                if (s.length < 6) return null
+                val r = s.substring(0, 2).toInt(16)
+                val g = s.substring(2, 4).toInt(16)
+                val b = s.substring(4, 6).toInt(16)
+                0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
+            }
+            s.startsWith("rgb") -> {
+                val nums = s.substringAfter('(').substringBefore(')')
+                    .split(',').map { it.trim().toFloat() }
+                if (nums.size < 3) return null
+                val r = nums[0].toInt().coerceIn(0, 255)
+                val g = nums[1].toInt().coerceIn(0, 255)
+                val b = nums[2].toInt().coerceIn(0, 255)
+                0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
+            }
+            else -> null
+        }
+    }.getOrNull()
+}
+
+/** Heuristic: is there a live Google sign-in cookie? Used for the Settings account card. */
+fun isGoogleSignedIn(): Boolean = runCatching {
+    val cookie = CookieManager.getInstance().getCookie("https://www.google.com") ?: ""
+    cookie.contains("SAPISID=") || cookie.contains("__Secure-1PSID") || cookie.contains("SSID=")
+}.getOrDefault(false)
+
+/** Rewrites the viewport meta so pinch-zoom works even where a site disabled it. */
+private const val FORCE_ZOOM_JS = """
+(function(){try{var m=document.querySelector('meta[name=viewport]');
+if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
+m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=10, user-scalable=yes');}catch(e){}})();
+"""
+
+/** A desktop Chrome user-agent for the "Request Desktop Site" option. */
+private const val DESKTOP_UA =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/128.0.0.0 Safari/537.36"
+
+/**
+ * A compact reader-view script: find the densest article container, then replace the
+ * page with a clean, centered column that respects the system dark mode.
+ */
+private const val READER_JS = """
+(function(){
+  try {
+    // Score candidates by the length of their *paragraph* text, so link-heavy
+    // reference lists and navigation don't win over the actual article body.
+    function paraText(el){
+      var ps=el.querySelectorAll('p'); var n=0;
+      for(var k=0;k<ps.length;k++){ n+=(ps[k].innerText||'').trim().length; }
+      return n;
+    }
+    var nodes=document.querySelectorAll('article, main, [role=main], .mw-parser-output, #mw-content-text, .post, .article, .entry-content, .content, #content, section, div');
+    var max=0;
+    for(var i=0;i<nodes.length;i++){ var s=paraText(nodes[i]); if(s>max)max=s; }
+    if(max<140){ var a=document.querySelector('article'); if(!a){return;} }
+    // Among the containers holding most of the prose, take the tightest one — it holds
+    // the article but not the site header, footer or sidebar wrapped around it.
+    var best=null, bestLen=1e9;
+    for(var j=0;j<nodes.length;j++){
+      var el=nodes[j]; var sc=paraText(el);
+      if(sc>=max*0.9 && sc>140){
+        var len=(el.textContent||'').length;
+        if(len<bestLen){bestLen=len;best=el;}
+      }
+    }
+    best=best||document.querySelector('article')||document.body;
+    if(!best){return;}
+    var title=(document.querySelector('h1')||{}).innerText||document.title||'';
+    var clone=best.cloneNode(true);
+    var strip=clone.querySelectorAll('header, nav, footer, aside, script, style, form, .navbox, .vector-header, .mw-editsection');
+    for(var s2=0;s2<strip.length;s2++){ strip[s2].remove(); }
+    var html=clone.innerHTML;
+    var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var bg=dark?'#000':'#fff', fg=dark?'#e6e6e6':'#1a1a1a', muted=dark?'#9a9a9a':'#666';
+    document.documentElement.style.background=bg;
+    document.body.innerHTML=
+      '<div id="ls-reader" style="max-width:40rem;margin:0 auto;padding:28px 20px 80px;'
+      +'font:17px/1.65 -apple-system,system-ui,sans-serif;color:'+fg+';background:'+bg+';">'
+      +'<h1 style="font:700 28px/1.25 -apple-system,system-ui,sans-serif;margin:0 0 6px;">'+title+'</h1>'
+      +'<div style="color:'+muted+';font-size:13px;margin-bottom:22px;">'+location.host+'</div>'
+      +'<div class="ls-body">'+html+'</div></div>';
+    document.body.style.background=bg;
+    var imgs=document.querySelectorAll('#ls-reader img');
+    for(var j=0;j<imgs.length;j++){imgs[j].style.maxWidth='100%';imgs[j].style.height='auto';imgs[j].style.borderRadius='10px';}
+  } catch(e){}
+})();
+"""
+
+
+/** Hand a non-web link (mailto:, tel:, intent://, market:, …) to whichever app handles it. */
+private fun openExternally(context: Context, url: String) {
+    runCatching {
+        val intent = if (url.startsWith("intent:")) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
+        else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+        intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        intent.component = null
+        intent.selector = null
+        context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}

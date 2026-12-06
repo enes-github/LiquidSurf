@@ -1,0 +1,1322 @@
+package com.example.liquidsurf.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.layout
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.FolderOff
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.liquidsurf.ui.glass.GlassBackdrop
+import com.example.liquidsurf.ui.glass.glassSource
+import com.example.liquidsurf.ui.glass.liquidGlass
+import com.example.liquidsurf.ui.theme.AppTheme
+import com.example.liquidsurf.ui.theme.chromeGlass
+import com.example.liquidsurf.web.BrowserModel
+import com.example.liquidsurf.web.BrowserTab
+import com.example.liquidsurf.web.TabGroup
+import com.example.liquidsurf.web.displayHost
+import kotlin.math.abs
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+
+private val GroupColors = listOf(
+    Color(0xFF0A84FF), Color(0xFFBF5AF2), Color(0xFFFF375F), Color(0xFFFF9F0A),
+    Color(0xFF30D158), Color(0xFF40C8E0), Color(0xFFFF9500),
+)
+
+private fun groupColor(i: Int): Color = GroupColors[((i % GroupColors.size) + GroupColors.size) % GroupColors.size]
+
+private sealed interface Entry {
+    data class Single(val tab: BrowserTab) : Entry
+    data class Group(val group: TabGroup) : Entry
+}
+
+@Composable
+fun TabSwitcher(
+    model: BrowserModel,
+    backdrop: GlassBackdrop,
+    onNewTab: () -> Unit,
+    onNewPrivateTab: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val c = AppTheme.colors
+    var openGroupId by remember { mutableStateOf<Long?>(null) }
+
+    // Drag-a-tab-onto-another state (all in root coordinates).
+    val density = LocalDensity.current
+    val tabBounds = remember { mutableStateMapOf<Long, Rect>() }
+    val groupBounds = remember { mutableStateMapOf<Long, Rect>() }
+    var gridBounds by remember { mutableStateOf(Rect.Zero) }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragPoint by remember { mutableStateOf(Offset.Zero) }
+    var dropTab by remember { mutableStateOf<Long?>(null) }
+    var dropGroup by remember { mutableStateOf<Long?>(null) }
+    // The hovered target becomes "confirmed" only after the finger dwells on it (>0.5s);
+    // the folder preview then shows, and releasing there is what actually groups.
+    var confirmTab by remember { mutableStateOf<Long?>(null) }
+    var confirmGroup by remember { mutableStateOf<Long?>(null) }
+    fun clearDrag() { dragId = null; dropTab = null; dropGroup = null; confirmTab = null; confirmGroup = null }
+    // Which tab / group does the floating card currently hover over?
+    fun updateDrops() {
+        val id = dragId ?: return
+        dropTab = tabBounds.entries.firstOrNull { it.key != id && it.value.contains(dragPoint) }?.key
+        dropGroup = if (dropTab == null) groupBounds.entries.firstOrNull { it.value.contains(dragPoint) }?.key else null
+    }
+    // Dwell timer: once the hovered target holds steady for 0.5s, confirm it (show the preview).
+    val haptic = rememberHaptics()
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    val lang = LocalLang.current
+    var menuState by remember { mutableStateOf<SwitcherMenu?>(null) }
+    // 0 = all tabs, 1 = private tabs only, 2 = tab groups only
+    var filter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var pillOpen by remember { mutableStateOf(false) }
+    var recentOpen by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = recentOpen) { recentOpen = false }
+    androidx.activity.compose.BackHandler(enabled = pillOpen) { pillOpen = false }
+    var renameTarget by remember { mutableStateOf<TabGroup?>(null) }
+    // Back peels off one layer at a time: a menu or dialog, then search, then an open group — and only then
+    // the switcher itself (handled by the screen). Later registrations win, so the topmost layer is last.
+    androidx.activity.compose.BackHandler(enabled = openGroupId != null) { openGroupId = null }
+    androidx.activity.compose.BackHandler(enabled = searching) { searching = false; query = "" }
+    androidx.activity.compose.BackHandler(enabled = renameTarget != null) { renameTarget = null }
+    androidx.activity.compose.BackHandler(enabled = menuState != null) { menuState = null }
+    var closeAllAnchor by remember { mutableStateOf(Rect.Zero) }
+    val dwell = remember { Animatable(0f) }
+    var tilt by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(dragId, dropTab, dropGroup) {
+        confirmTab = null
+        confirmGroup = null
+        dwell.snapTo(0f)
+        if (dragId == null || (dropTab == null && dropGroup == null)) return@LaunchedEffect
+        haptic(HapticFeedbackType.TextHandleMove)   // a light tick: "hovering a target"
+        dwell.animateTo(1f, tween(500, easing = LinearEasing))
+        confirmTab = dropTab
+        confirmGroup = dropGroup
+        haptic(HapticFeedbackType.LongPress)         // firm tick: "release to group"
+    }
+    // The floating card tilts with sideways motion and settles when the finger pauses.
+    LaunchedEffect(dragPoint) {
+        kotlinx.coroutines.delay(90)
+        tilt = 0f
+    }
+
+    Box(Modifier.fillMaxSize().background(c.elevated)) {
+        if (openGroupId != null) {
+            GroupDetail(
+                model = model,
+                groupId = openGroupId!!,
+                backdrop = backdrop,
+                onBack = { openGroupId = null },
+                onDone = onDone,
+                onTabMenu = { t, r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, t, dismiss, onDone) } },
+                onGroupMenu = { g, r -> menuState = SwitcherMenu(r) { dismiss -> GroupMenuContent(model, g, dismiss, onDone, onRename = { renameTarget = g }) } },
+            )
+        } else {
+            // Build the ordered list of top-level entries (ungrouped tabs + group folders).
+            val q = query.trim()
+            val allEntries = if (q.isNotEmpty()) {
+                // Searching: show matching tabs flat (grouped or not), Chrome-style.
+                model.tabs.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { Entry.Single(it) as Entry }
+            } else buildList {
+                val seen = HashSet<Long>()
+                for (t in model.tabs) {
+                    val gid = t.groupId
+                    if (gid == null) add(Entry.Single(t))
+                    else if (seen.add(gid)) {
+                        val g = model.groups.firstOrNull { it.id == gid }
+                        if (g != null) add(Entry.Group(g)) else add(Entry.Single(t))
+                    }
+                }
+            }.sortedByDescending { e ->  // pinned tabs/groups float to the top (stable order)
+                when (e) {
+                    is Entry.Single -> e.tab.pinned
+                    is Entry.Group -> e.group.pinned
+                }
+            }
+            val entries: List<Entry> = when (filter) {
+                1 -> model.tabs.filter { it.incognito && (q.isEmpty() || it.title.contains(q, true) || it.url.contains(q, true)) }
+                    .map { Entry.Single(it) }
+                2 -> model.groups.filter { g -> model.tabsInGroup(g.id).isNotEmpty() && (q.isEmpty() || g.name.contains(q, true)) }
+                    .sortedByDescending { it.pinned }.map { Entry.Group(it) }
+                else -> allEntries
+            }
+            val gridState = rememberLazyGridState()
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.fillMaxSize().glassSource(backdrop, c.elevated)
+                    .onGloballyPositioned { gridBounds = it.boundsInRoot() },
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 6.dp, top = 12.dp + 60.dp, bottom = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tabs", style = AppTheme.type.title1, color = c.label, modifier = Modifier.weight(1f))
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape)
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        searching = !searching; if (!searching) query = ""
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search tabs", tint = c.accent, modifier = Modifier.size(24.dp)) }
+                        }
+                        androidx.compose.animation.AnimatedVisibility(searching) {
+                            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                            Row(
+                                Modifier.padding(top = 8.dp, end = 6.dp).fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Search, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                BasicTextField(
+                                    value = query, onValueChange = { query = it },
+                                    modifier = Modifier.weight(1f).focusRequester(focus),
+                                    singleLine = true,
+                                    textStyle = AppTheme.type.callout.copy(color = c.label),
+                                    cursorBrush = SolidColor(c.accent),
+                                    decorationBox = { inner ->
+                                        if (query.isEmpty()) Text("Search tabs", style = AppTheme.type.callout, color = c.tertiaryLabel)
+                                        inner()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (entries.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            when (filter) { 1 -> Icons.Rounded.VisibilityOff; 2 -> Icons.Rounded.Folder; else -> Icons.Rounded.GridView },
+                            null, tint = c.tertiaryLabel, modifier = Modifier.size(46.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            when (filter) { 1 -> "No private tabs"; 2 -> "No tab groups"; else -> "No tabs" },
+                            style = AppTheme.type.headline, color = c.secondaryLabel,
+                        )
+                    }
+                }
+                items(entries, key = { e -> if (e is Entry.Single) e.tab.id else -(e as Entry.Group).group.id - 1 }) { entry ->
+                    when (entry) {
+                        is Entry.Single -> {
+                            val tab = entry.tab
+                            TabCard(
+                                tab = tab,
+                                selected = tab === model.current,
+                                dimmed = dragId == tab.id,
+                                dropHighlight = dropTab == tab.id,
+                                dropProgress = if (dropTab == tab.id && confirmTab != tab.id) dwell.value else 0f,
+                                confirmHighlight = confirmTab == tab.id,
+                                pinned = tab.pinned,
+                                onTogglePin = { model.togglePin(tab) },
+                                onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, tab, dismiss, onDone) } },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .zIndex(if (dragId == tab.id) 2f else 0f)
+                                    .onGloballyPositioned { tabBounds[tab.id] = it.boundsInRoot() },
+                                onGroupStart = { root ->
+                                    dragId = tab.id
+                                    dragPoint = root
+                                    updateDrops()
+                                },
+                                onGroupDrag = { amount ->
+                                    tilt = (amount.x * 1.1f).coerceIn(-9f, 9f)
+                                    dragPoint += amount
+                                    updateDrops()
+                                },
+                                onGroupEnd = {
+                                    // Only group if the finger dwelled long enough to confirm a target.
+                                    val src = model.tabs.firstOrNull { it.id == dragId }
+                                    val ct = confirmTab
+                                    val cg = confirmGroup
+                                    if (src != null) {
+                                        if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
+                                        else if (cg != null) model.addToGroup(src, cg)
+                                    }
+                                    clearDrag()
+                                },
+                                onClick = { model.selectTab(tab); onDone() },
+                                onClose = { model.closeTab(tab) },
+                            )
+                        }
+                        is Entry.Group -> {
+                            val g = entry.group
+                            GroupCard(
+                                group = g,
+                                tabs = model.tabsInGroup(g.id),
+                                dropHighlight = dropGroup == g.id || confirmGroup == g.id,
+                                onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> GroupMenuContent(model, g, dismiss, onDone, onRename = { renameTarget = g }) } },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .onGloballyPositioned { groupBounds[g.id] = it.boundsInRoot() },
+                                onClick = { openGroupId = g.id },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Filter: All · Private · Groups — a liquid-glass pill of icons.
+            FilterPill(
+                selected = filter,
+                backdrop = backdrop,
+                privateCount = model.tabs.count { it.incognito },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp),
+                onSelect = { filter = it },
+            )
+
+            // Bottom glass toolbar.
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // One "+" that opens into New tab · New private tab · New group.
+                ActionPill(
+                    backdrop = backdrop,
+                    expanded = pillOpen,
+                    onToggle = { pillOpen = !pillOpen },
+                    onNewTab = { pillOpen = false; onNewTab() },
+                    onPrivate = { pillOpen = false; onNewPrivateTab() },
+                    onGroup = { pillOpen = false; openGroupId = model.newGroup().id },
+                )
+                Spacer(Modifier.weight(1f))
+                val countAlpha by animateFloatAsState(if (pillOpen) 0f else 1f, tween(160), label = "countAlpha")
+                Row(
+                    Modifier.graphicsLayer { alpha = countAlpha }.clip(CircleShape)
+                        .onGloballyPositioned { closeAllAnchor = it.boundsInRoot() }
+                        .clickable(enabled = !pillOpen, interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
+                                SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
+                                SwitcherMenuRow(I18n.closeAll(model.tabs.size, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        I18n.tabs(model.tabs.size, LocalLang.current),
+                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
+                        color = c.secondaryLabel,
+                    )
+                    Icon(Icons.Rounded.MoreVert, "More", tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            // While a tab is being dragged to group it, auto-scroll the grid when the
+            // finger nears the top or bottom edge, so you can reach any tab on the page.
+            LaunchedEffect(dragId) {
+                if (dragId == null) return@LaunchedEffect
+                val edge = with(density) { 96.dp.toPx() }
+                val maxStep = with(density) { 15.dp.toPx() }
+                while (true) {
+                    val vp = gridBounds
+                    if (vp.height > 0f) {
+                        val y = dragPoint.y
+                        val speed = when {
+                            y < vp.top + edge -> -(1f - ((y - vp.top) / edge)).coerceIn(0f, 1f)
+                            y > vp.bottom - edge -> (1f - ((vp.bottom - y) / edge)).coerceIn(0f, 1f)
+                            else -> 0f
+                        }
+                        if (speed != 0f) {
+                            gridState.scrollBy(speed * maxStep)
+                            updateDrops()
+                        }
+                    }
+                    withFrameNanos { }
+                }
+            }
+        }
+
+        // Tab menus: the same glass card as the navbar's ••• menu.
+        val openMenu = menuState
+        androidx.compose.animation.AnimatedVisibility(
+            visible = openMenu != null,
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.zIndex(20f),
+        ) {
+            if (openMenu != null) SwitcherMenuCard(openMenu, backdrop) { menuState = null }
+        }
+
+        renameTarget?.let { g -> RenameGroupDialog(g, backdrop) { renameTarget = null } }
+        androidx.compose.animation.AnimatedVisibility(
+            recentOpen, enter = fadeIn(tween(140)), exit = fadeOut(tween(110)), modifier = Modifier.zIndex(30f),
+        ) {
+            RecentlyClosedDialog(model.recentlyClosed.toList(), backdrop, onOpen = { model.reopenClosed(it); recentOpen = false; onDone() }) { recentOpen = false }
+        }
+
+        val dragged = model.tabs.firstOrNull { it.id == dragId }
+
+        // Folder-forming preview over the confirmed target: appears once the finger has
+        // dwelled there for 0.5s, telling you a release will group them.
+        val confirmRect = confirmTab?.let { id -> tabBounds[id] } ?: confirmGroup?.let { id -> groupBounds[id] }
+        if (dragged != null && confirmRect != null) {
+            val density = LocalDensity.current
+            val shape = RoundedCornerShape(18.dp)
+            val confirmPop = remember(confirmTab, confirmGroup) { Animatable(0.88f) }
+            LaunchedEffect(confirmPop) { confirmPop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 420f)) }
+            Box(
+                Modifier
+                    .zIndex(9f)
+                    .graphicsLayer { scaleX = confirmPop.value; scaleY = confirmPop.value; alpha = ((confirmPop.value - 0.88f) / 0.12f).coerceIn(0f, 1f) }
+                    .offset { IntOffset(confirmRect.left.toInt(), confirmRect.top.toInt()) }
+                    .size(with(density) { confirmRect.width.toDp() }, with(density) { confirmRect.height.toDp() })
+                    .clip(shape)
+                    .background(c.accent.copy(alpha = 0.16f))
+                    .border(2.5.dp, c.accent, shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.CreateNewFolder, null, tint = c.accent, modifier = Modifier.size(34.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (confirmGroup != null) "Add to Group" else "New Group",
+                        style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accent,
+                    )
+                }
+            }
+        }
+
+        // Floating card that detaches and follows the finger while grouping. It lifts (scales
+        // up with a shadow) when a dwell is confirmed, as a tactile "ready to drop" cue.
+        if (dragged != null) {
+            val rect = tabBounds[dragged.id]
+            val density = LocalDensity.current
+            val wPx = rect?.width ?: with(density) { 160.dp.toPx() }
+            val hPx = rect?.height ?: with(density) { 220.dp.toPx() }
+            val lifted = confirmTab != null || confirmGroup != null
+            val scale by animateFloatAsState(if (lifted) 1.14f else 1.06f, spring(dampingRatio = 0.6f, stiffness = 420f), label = "lift")
+            val tiltA by animateFloatAsState(tilt, spring(dampingRatio = 0.55f, stiffness = 260f), label = "tilt")
+            // Pop: the card "unsticks" from the grid with a springy overshoot.
+            val pop = remember(dragged.id) { Animatable(0.9f) }
+            LaunchedEffect(dragged.id) { pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 380f)) }
+            Box(
+                Modifier
+                    .zIndex(10f)
+                    .offset { IntOffset((dragPoint.x - wPx / 2).toInt(), (dragPoint.y - hPx / 2).toInt()) }
+                    .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
+                    .graphicsLayer {
+                        scaleX = scale * pop.value; scaleY = scale * pop.value; alpha = 0.96f
+                        rotationZ = tiltA
+                        shadowElevation = (14f + 140f * (pop.value - 0.9f).coerceIn(0f, 0.2f)).dp.toPx()
+                        shape = RoundedCornerShape(18.dp)
+                        clip = false
+                        ambientShadowColor = Color.Black.copy(alpha = 0.4f)
+                        spotShadowColor = Color.Black.copy(alpha = 0.45f)
+                    }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.background)
+                    .border(2.dp, c.accent, RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val thumb = dragged.thumbnail
+                if (thumb != null) Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                else Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(36.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupDetail(
+    model: BrowserModel,
+    groupId: Long,
+    backdrop: GlassBackdrop,
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    onTabMenu: (BrowserTab, Rect) -> Unit,
+    onGroupMenu: (TabGroup, Rect) -> Unit,
+) {
+    val c = AppTheme.colors
+    val group = model.groups.firstOrNull { it.id == groupId }
+    if (group == null) { onBack(); return }
+    val members = model.tabsInGroup(groupId)
+    val color = groupColor(group.colorIndex)
+    val focusManager = LocalFocusManager.current
+    var name by remember(group.id) { mutableStateOf(group.name) }
+
+    Box(Modifier.fillMaxSize().background(c.elevated)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize().glassSource(backdrop, c.elevated),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back",
+                        tint = c.accent,
+                        modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onBack),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+                    Spacer(Modifier.width(8.dp))
+                    // Tap the name to rename the group.
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it; model.renameGroup(groupId, it) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = AppTheme.type.title2.copy(color = c.label),
+                        cursorBrush = SolidColor(c.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        decorationBox = { inner ->
+                            if (name.isEmpty()) Text("Group name", style = AppTheme.type.title2, color = c.tertiaryLabel, maxLines = 1)
+                            inner()
+                        },
+                    )
+                    if (group.pinned) {
+                        Icon(Icons.Rounded.PushPin, "Pinned", tint = c.accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    var headerAnchor by remember { mutableStateOf(Rect.Zero) }
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .onGloballyPositioned { headerAnchor = it.boundsInRoot() }
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onGroupMenu(group, headerAnchor) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.MoreVert, "Group options", tint = c.accent, modifier = Modifier.size(24.dp)) }
+                }
+            }
+            items(members, key = { it.id }) { tab ->
+                TabCard(
+                    tab = tab,
+                    selected = tab === model.current,
+                    pinned = tab.pinned,
+                    onMenu = { r -> onTabMenu(tab, r) },
+                    modifier = Modifier.animateItem(),
+                    onClick = { model.selectTab(tab); onDone() },
+                    onClose = { model.closeTab(tab) },
+                )
+            }
+        }
+
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleGlassButton(backdrop, Icons.Rounded.Add, "Add tab to group") {
+                val t = model.newTab(select = true)
+                model.addToGroup(t, groupId)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${members.size} in ${group.name}",
+                style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
+                color = c.secondaryLabel,
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.height(52.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark))
+                    .bounceClick(pressedScale = 0.9f, onClick = onDone).padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Done", style = AppTheme.type.headline, color = c.accent)
+            }
+        }
+    }
+}
+
+/** A glass capsule: a "+" that opens sideways into New tab, New private tab and New group. */
+@Composable
+private fun ActionPill(
+    backdrop: GlassBackdrop,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onNewTab: () -> Unit,
+    onPrivate: () -> Unit,
+    onGroup: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val turn by animateFloatAsState(0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "pillTurn")
+    Row(
+        Modifier.height(52.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(52.dp).bounceClick(pressedScale = 0.88f, onClick = onToggle), contentAlignment = Alignment.Center) {
+            Icon(if (expanded) Icons.Rounded.Close else Icons.Rounded.Add, if (expanded) "Close" else "New", tint = c.accent, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = turn })
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
+            enter = androidx.compose.animation.expandHorizontally(spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeIn(tween(160)),
+            exit = androidx.compose.animation.shrinkHorizontally(spring(dampingRatio = 1f, stiffness = 480f)) + fadeOut(tween(100)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PillAction(Icons.Rounded.Add, "New tab", onNewTab)
+                PillAction(Icons.Rounded.VisibilityOff, "New private tab", onPrivate)
+                PillAction(Icons.Rounded.CreateNewFolder, "New group", onGroup)
+                Spacer(Modifier.width(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillAction(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Box(Modifier.size(width = 46.dp, height = 52.dp).bounceClick(pressedScale = 0.86f, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, description, tint = c.accent, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun CircleGlassButton(
+    backdrop: GlassBackdrop,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark))
+            .bounceClick(pressedScale = 0.88f, onLongClick = onLongClick, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = c.accent, modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+private fun PinButton(pinned: Boolean, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Box(
+        Modifier.size(22.dp).clip(CircleShape)
+            .then(if (pinned) Modifier.background(c.accent.copy(alpha = 0.16f)) else Modifier)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.PushPin,
+            if (pinned) "Unpin" else "Pin",
+            tint = if (pinned) c.accent else c.tertiaryLabel,
+            modifier = Modifier.size(13.dp),
+        )
+    }
+}
+
+@Composable
+private fun GroupCard(
+    group: TabGroup,
+    tabs: List<BrowserTab>,
+    dropHighlight: Boolean,
+    onMenu: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+    val color = groupColor(group.colorIndex)
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(11.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                group.name, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold),
+                color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (group.pinned) {
+                Icon(Icons.Rounded.PushPin, "Pinned", tint = c.accent, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text("${tabs.size}", style = AppTheme.type.caption, color = c.secondaryLabel)
+            Box(
+                Modifier.size(32.dp).clip(CircleShape)
+                    .onGloballyPositioned { menuAnchor = it.boundsInRoot() }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onMenu(menuAnchor) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.MoreVert, "Group options", tint = c.secondaryLabel, modifier = Modifier.size(22.dp)) }
+        }
+        // A 2x2 collage of member thumbnails over the group color.
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.74f).clip(shape)
+                .background(color.copy(alpha = 0.14f))
+                .then(if (dropHighlight) Modifier.border(2.5.dp, color, shape) else Modifier.border(1.dp, color.copy(alpha = 0.5f), shape))
+                .bounceClick(pressedScale = 0.96f, onLongClick = { onMenu(menuAnchor) }, onClick = onClick)
+                .padding(8.dp),
+        ) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (r in 0 until 2) {
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 0 until 2) {
+                            val idx = r * 2 + col
+                            val t = tabs.getOrNull(idx)
+                            val cellGray = if (c.isDark) Color(0xFF3A3A3C) else Color(0xFFE6E6EB)
+                            Box(
+                                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(11.dp)).background(cellGray),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val thumb = t?.thumbnail
+                                when {
+                                    thumb != null -> Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                                    t != null -> Icon(Icons.Rounded.Language, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                                    else -> {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabCard(
+    tab: BrowserTab,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    dimmed: Boolean = false,
+    dropHighlight: Boolean = false,
+    dropProgress: Float = 0f,
+    confirmHighlight: Boolean = false,
+    pinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null,
+    onGroupStart: ((Offset) -> Unit)? = null,
+    onGroupDrag: (Offset) -> Unit = {},
+    onGroupEnd: () -> Unit = {},
+    /** Items for the ⋮ / press-and-release menu (Chrome-style tab actions). */
+    onMenu: ((Rect) -> Unit)? = null,
+    onClick: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = AppTheme.colors
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
+    val shape = RoundedCornerShape(18.dp)
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    val dismissPx = with(LocalDensity.current) { 110.dp.toPx() }
+    var thumbOrigin by remember { mutableStateOf(Offset.Zero) }
+    val haptic = rememberHaptics()
+    // 0 -> 1 over the hold time while a finger rests on the card: the "about to detach" cue.
+    val hold = remember { Animatable(0f) }
+    Column(
+        modifier.graphicsLayer {
+            translationX = offsetX.value
+            alpha = (if (dimmed) 0.35f else 1f) * (1f - abs(offsetX.value) / (dismissPx * 2.4f)).coerceIn(0.25f, 1f)
+            // Pressing in while holding; a drop target swells as the dwell timer fills.
+            val sc = 1f - 0.06f * hold.value + 0.05f * dropProgress
+            scaleX = sc; scaleY = sc
+        },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 4.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val fav = tab.favicon
+            if (tab.incognito) {
+                // Private tab: a small dark eye-off badge instead of the site icon.
+                Box(Modifier.size(17.dp).clip(CircleShape).background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.VisibilityOff, "Private tab", tint = Color.White, modifier = Modifier.size(11.dp))
+                }
+            } else if (fav != null) {
+                Image(fav.asImageBitmap(), null, Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)))
+            } else {
+                Icon(Icons.Rounded.Language, null, tint = c.tertiaryLabel, modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                tab.title.ifBlank { if (tab.isBlank) "Start Page" else displayHost(tab.url) },
+                style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+                color = c.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onMenu != null) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape)
+                        .onGloballyPositioned { menuAnchor = it.boundsInRoot() }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onMenu(menuAnchor) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.MoreVert, "Tab options", tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.size(22.dp).clip(CircleShape).background(c.fill)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, "Close tab", tint = c.secondaryLabel, modifier = Modifier.size(14.dp))
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.74f).clip(shape).background(c.background)
+                .then(
+                    when {
+                        confirmHighlight -> Modifier.border(3.dp, c.accent, shape)
+                        dropHighlight -> Modifier.border((1.5f + 1.5f * dropProgress).dp, c.accent.copy(alpha = 0.6f + 0.4f * dropProgress), shape)
+                        hold.value > 0.02f -> Modifier.border((1f + 2f * hold.value).dp, c.accent.copy(alpha = 0.9f * hold.value), shape)
+                        selected -> Modifier.border(2.5.dp, c.accent, shape)
+                        else -> Modifier.border(0.5.dp, c.separator.copy(alpha = 0.4f), shape)
+                    }
+                )
+                .onGloballyPositioned { thumbOrigin = it.positionInRoot() }
+                .then(
+                    if (dimmed) Modifier.drawBehind {
+                        // Empty slot left behind by the detached card: a dashed accent outline.
+                        drawRoundRect(
+                            color = c.accent.copy(alpha = 0.7f),
+                            cornerRadius = CornerRadius(18.dp.toPx()),
+                            style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f))),
+                        )
+                    } else Modifier
+                )
+                // Tap selects · hold ~0.3s lifts the card to drag onto another (group) ·
+                // quick horizontal flick closes · vertical lets the grid scroll. The gesture
+                // lives here (not on the whole card) so it isn't swallowed by a child click,
+                // which is why press-and-hold never used to detach.
+                .pointerInput(tab.id, onGroupStart != null, onMenu != null) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    val liftSlop = 20.dp.toPx()
+                    val holdMs = 300L
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        try {
+                        var dx = 0f
+                        var dy = 0f
+                        var phase = 0   // 0 tap · 1 lift/group · 2 swipe-close · 3 vertical scroll
+                        if (onGroupStart != null || onMenu != null) {
+                            scope.launch { hold.snapTo(0f); hold.animateTo(1f, tween(holdMs.toInt(), easing = LinearEasing)) }
+                            // Exactly holdMs of stillness = a hold. A real timer, so a perfectly still finger
+                            // (no move events) still detaches right when the ring completes.
+                            val decided = (
+                                withTimeoutOrNull(holdMs) {
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                        val ch = e.changes.firstOrNull { it.id == down.id }
+                                        if (ch == null || !ch.pressed) { phase = 0; return@withTimeoutOrNull true }
+                                        dx = ch.position.x - down.position.x
+                                        dy = ch.position.y - down.position.y
+                                        if (abs(dx) > liftSlop || abs(dy) > liftSlop) {
+                                            phase = if (abs(dx) > abs(dy)) 2 else 3
+                                            return@withTimeoutOrNull true
+                                        }
+                                    }
+                                    @Suppress("UNREACHABLE_CODE")
+                                    true
+                                }
+                            )
+                            if (decided == null) phase = 1
+                        } else {
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                val ch = e.changes.firstOrNull { it.id == down.id }
+                                if (ch == null || !ch.pressed) { phase = 0; break }
+                                dx = ch.position.x - down.position.x
+                                dy = ch.position.y - down.position.y
+                                if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                                    phase = if (abs(dx) > abs(dy)) 2 else 3
+                                    break
+                                }
+                            }
+                        }
+                        if (phase != 1) scope.launch { hold.animateTo(0f, tween(140)) }
+                        when (phase) {
+                            0 -> onClick()
+                            1 -> {
+                                // Detach and follow the finger, in root coordinates.
+                                haptic(HapticFeedbackType.LongPress)
+                                scope.launch { hold.snapTo(0f) }
+                                onGroupStart?.invoke(thumbOrigin + down.position)
+                                var moved = 0f
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) break
+                                    // Read movement BEFORE consuming — a consumed change reports
+                                    // zero, which previously froze the drag.
+                                    val move = ch.positionChangeIgnoreConsumed()
+                                    ch.consume()
+                                    moved += abs(move.x) + abs(move.y)
+                                    if (onGroupStart != null) onGroupDrag(move)
+                                }
+                                if (onGroupStart != null) onGroupEnd()
+                                // Hold and release without dragging = the tab's options menu.
+                                if (moved < liftSlop * 1.5f && onMenu != null) onMenu(menuAnchor)
+                            }
+                            2 -> {
+                                var crossed = false
+                                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                scope.launch { offsetX.snapTo(dx) }
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) break
+                                    val move = ch.positionChangeIgnoreConsumed().x
+                                    ch.consume()
+                                    dx += move
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    scope.launch { offsetX.snapTo(dx) }
+                                    val past = abs(dx) > dismissPx
+                                    if (past != crossed) { crossed = past; haptic(HapticFeedbackType.TextHandleMove) }
+                                }
+                                val vx = tracker.calculateVelocity().x
+                                val reach = offsetX.value + vx * 0.14f               // where the swipe is heading
+                                if (abs(reach) > dismissPx) {
+                                    val target = if (reach > 0) size.width * 1.4f else -size.width * 1.4f
+                                    // a harder throw leaves faster
+                                    val ms = (220 - (abs(vx) / 40f)).toInt().coerceIn(110, 220)
+                                    scope.launch { offsetX.animateTo(target, tween(ms)); onClose() }
+                                } else {
+                                    scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f), initialVelocity = vx) }
+                                }
+                            }
+                            else -> { /* vertical: do nothing, the grid scrolls */ }
+                        }
+                        } finally {
+                            // However the gesture ends (even cancelled), the hold ring must go back to rest.
+                            scope.launch { hold.animateTo(0f, tween(140)) }
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            val thumb = tab.thumbnail
+            val locked = tab.incognito && com.example.liquidsurf.data.LocalStore.current.settings.lockPrivate && !com.example.liquidsurf.web.PrivateLock.unlocked
+            when {
+                locked -> Icon(Icons.Rounded.Lock, "Locked", tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
+                thumb != null -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                tab.isBlank -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Start Page", style = AppTheme.type.footnote, color = c.tertiaryLabel)
+                }
+                else -> Text(displayHost(tab.url), style = AppTheme.type.subhead, color = c.tertiaryLabel, modifier = Modifier.padding(16.dp))
+            }
+            if (pinned) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(8.dp).size(28.dp).clip(CircleShape).background(c.accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.PushPin, "Pinned", tint = Color.White, modifier = Modifier.size(16.dp)) }
+            }
+            // Swipe-to-close: the card reddens and shows a close mark as you approach the threshold.
+            val closeP = (abs(offsetX.value) / dismissPx).coerceIn(0f, 1f)
+            if (closeP > 0.05f) {
+                Box(Modifier.fillMaxSize().background(Color(0xFFFF453A).copy(alpha = 0.30f * closeP)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(44.dp).graphicsLayer { alpha = closeP; scaleX = 0.6f + 0.5f * closeP; scaleY = 0.6f + 0.5f * closeP })
+                }
+            }
+            // Drop target: a ring fills while the dwell timer runs, before "release to group" confirms.
+            if (dropProgress > 0.01f) {
+                Canvas(Modifier.size(52.dp)) {
+                    drawCircle(Color.Black.copy(alpha = 0.25f))
+                    drawArc(
+                        color = c.accent, startAngle = -90f, sweepAngle = 360f * dropProgress, useCenter = false,
+                        topLeft = Offset(5.dp.toPx(), 5.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width - 10.dp.toPx(), size.height - 10.dp.toPx()),
+                        style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+/** Group actions: shared by the group card's ⋮, press-and-hold, and the group page's ⋮. */
+@Composable
+private fun ColumnScope.GroupMenuContent(model: BrowserModel, group: TabGroup, dismiss: () -> Unit, onDone: () -> Unit, onRename: () -> Unit) {
+    val c = AppTheme.colors
+    val library = com.example.liquidsurf.data.LocalStore.current.library
+    var colorsOpen by remember { mutableStateOf(false) }
+
+    SwitcherMenuRow(if (group.pinned) "Unpin Group" else "Pin Group", Icons.Rounded.PushPin) { dismiss(); model.togglePinGroup(group.id) }
+    SwitcherMenuRow("Rename Group", Icons.Rounded.Edit) { dismiss(); onRename() }
+    SwitcherMenuRow(if (colorsOpen) "Hide Colors" else "Change Color", Icons.Rounded.Palette) { colorsOpen = !colorsOpen }
+    if (colorsOpen) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GroupColors.forEachIndexed { i, col ->
+                val selected = i == ((group.colorIndex % GroupColors.size) + GroupColors.size) % GroupColors.size
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape).background(col)
+                        .then(if (selected) Modifier.border(2.5.dp, c.label, CircleShape) else Modifier)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setGroupColor(group.id, i) },
+                )
+            }
+        }
+    }
+    SwitcherMenuDivider()
+    SwitcherMenuRow("New Tab in Group", Icons.Rounded.Add) {
+        dismiss()
+        val t = model.newTab(select = true)
+        model.addToGroup(t, group.id)
+        onDone()
+    }
+    SwitcherMenuRow("Bookmark All Tabs", Icons.Rounded.BookmarkBorder) {
+        dismiss()
+        model.tabsInGroup(group.id).forEach { if (it.url.isNotBlank() && !library.isBookmarked(it.url)) library.toggleBookmark(it.url, it.title) }
+    }
+    SwitcherMenuDivider()
+    SwitcherMenuRow("Ungroup", Icons.Rounded.FolderOff) { dismiss(); model.ungroup(group.id) }
+    SwitcherMenuRow("Close Group", Icons.Rounded.Close, danger = true) { dismiss(); model.closeGroup(group.id) }
+}
+
+@Composable
+private fun RenameGroupDialog(group: TabGroup, backdrop: GlassBackdrop, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    var text by remember { mutableStateOf(group.name) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        Modifier.fillMaxSize().zIndex(25f)
+            .background(Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.22f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+            .imePadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.menuGlass(c.isDark), corner = 28.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(20.dp),
+        ) {
+            Text("Rename Group", style = AppTheme.type.headline, color = c.label)
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (c.isDark) Color.White.copy(0.10f) else Color.Black.copy(0.06f))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            ) {
+                BasicTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    textStyle = AppTheme.type.callout.copy(color = c.label), cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { model_rename(group, text); onDismiss() }),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(CircleShape)
+                        .background(if (c.isDark) Color.White.copy(0.10f) else Color.Black.copy(0.07f))
+                        .bounceClick(pressedScale = 0.95f, onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Cancel", style = AppTheme.type.headline, color = c.label) }
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(CircleShape).background(c.accent)
+                        .bounceClick(pressedScale = 0.95f) { model_rename(group, text); onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Save", style = AppTheme.type.headline, color = Color.White) }
+            }
+        }
+    }
+}
+
+private fun model_rename(group: TabGroup, name: String) { group.name = name.ifBlank { "Group" } }
+
+/** A menu request: where to anchor it and what to show. */
+private class SwitcherMenu(val anchor: Rect, val content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit)
+
+@Composable
+private fun SwitcherMenuCard(menu: SwitcherMenu, backdrop: GlassBackdrop, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val density = LocalDensity.current
+    val edge = with(density) { 12.dp.roundToPx() }
+    val gap = with(density) { 6.dp.roundToPx() }
+    val topInset = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density)
+    val bottomInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val appear by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.74f, stiffness = 500f), label = "tabMenu")
+    Box(
+        Modifier.fillMaxSize()
+            .background(if (c.isDark) Color.Black.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.05f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    ) {
+        Column(
+            Modifier
+                .layout { measurable, constraints ->
+                    val minY = topInset + edge
+                    val maxBottom = constraints.maxHeight - bottomInset - edge
+                    // Never taller than the safe area; the card scrolls inside if it has to.
+                    val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = (maxBottom - minY).coerceAtLeast(0)))
+                    val a = menu.anchor
+                    val x = (a.right.toInt() - p.width).coerceIn(edge, (constraints.maxWidth - p.width - edge).coerceAtLeast(edge))
+                    val below = a.bottom.toInt() + gap
+                    val above = a.top.toInt() - gap - p.height
+                    val y = when {
+                        below + p.height <= maxBottom -> below
+                        above >= minY -> above
+                        else -> (maxBottom - p.height).coerceAtLeast(minY)
+                    }
+                    layout(constraints.maxWidth, constraints.maxHeight) { p.place(x, y) }
+                }
+                .graphicsLayer {
+                    alpha = appear
+                    val sc = 0.85f + 0.15f * appear
+                    scaleX = sc; scaleY = sc
+                    transformOrigin = TransformOrigin(1f, 0f)
+                }
+                .width(252.dp)
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.menuGlass(c.isDark), corner = 22.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+        ) { menu.content(this, onDismiss) }
+    }
+}
+
+@Composable
+private fun SwitcherMenuRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    indent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val tint = when { !enabled -> c.tertiaryLabel; danger -> Color(0xFFFF453A); else -> c.label }
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
+            .padding(start = if (indent) 30.dp else 16.dp, end = 16.dp, top = 13.dp, bottom = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = AppTheme.type.callout, color = tint, modifier = Modifier.weight(1f))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SwitcherMenuDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), thickness = 0.5.dp, color = AppTheme.colors.separator.copy(alpha = 0.5f))
+}
+
+/** Chrome-style tab actions, shared by the ⋮ button and press-and-hold. */
+@Composable
+private fun ColumnScope.TabMenuContent(model: BrowserModel, tab: BrowserTab, dismiss: () -> Unit, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val library = com.example.liquidsurf.data.LocalStore.current.library
+    val sync = LocalSync.current
+    var groupsOpen by remember { mutableStateOf(false) }
+    val hasPage = tab.url.isNotBlank()
+
+    SwitcherMenuRow(if (tab.pinned) "Unpin Tab" else "Pin Tab", Icons.Rounded.PushPin) { dismiss(); model.togglePin(tab) }
+    SwitcherMenuRow("Duplicate Tab", Icons.Rounded.ContentCopy) { dismiss(); model.duplicateTab(tab) }
+    SwitcherMenuRow("Reload", Icons.Rounded.Refresh, hasPage) { dismiss(); tab.webView.reload() }
+    SwitcherMenuDivider()
+    val bookmarked = hasPage && library.isBookmarked(tab.url)
+    SwitcherMenuRow(if (bookmarked) "Remove Bookmark" else "Bookmark Tab", if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, hasPage) {
+        dismiss(); library.toggleBookmark(tab.url, tab.title)
+    }
+    SwitcherMenuRow("Copy Link", Icons.Rounded.ContentCopy, hasPage) {
+        dismiss()
+        val cb = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cb.setPrimaryClip(android.content.ClipData.newPlainText("url", tab.url))
+    }
+    SwitcherMenuRow("Share…", Icons.Rounded.IosShare, hasPage) {
+        dismiss()
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, tab.url) }
+        context.startActivity(android.content.Intent.createChooser(i, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    SwitcherMenuRow("Send to My Devices", Icons.Rounded.Devices, hasPage && !tab.incognito) { dismiss(); sync?.sendPage(tab.url, tab.title) }
+    SwitcherMenuDivider()
+    if (tab.groupId != null) {
+        SwitcherMenuRow("Remove from Group", Icons.Rounded.FolderOff) { dismiss(); model.removeFromGroup(tab) }
+    }
+    SwitcherMenuRow(if (groupsOpen) "Hide Groups" else "Move to Group…", Icons.Rounded.Folder) { groupsOpen = !groupsOpen }
+    if (groupsOpen) {
+        model.groups.filter { it.id != tab.groupId }.forEach { g ->
+            SwitcherMenuRow(g.name, Icons.Rounded.Folder, indent = true) { dismiss(); model.addToGroup(tab, g.id) }
+        }
+        SwitcherMenuRow("New Group", Icons.Rounded.CreateNewFolder, indent = true) { dismiss(); model.newGroupWith(tab) }
+    }
+    SwitcherMenuDivider()
+    SwitcherMenuRow("Close Other Tabs", Icons.Rounded.Close, model.tabs.size > 1, danger = true) { dismiss(); model.closeOthers(tab) }
+    SwitcherMenuRow("Close Tab", Icons.Rounded.Close, danger = true) { dismiss(); model.closeTab(tab) }
+}
+
+/** Haptics that respect the "Haptic Feedback" setting. */
+@Composable
+private fun rememberHaptics(): (HapticFeedbackType) -> Unit {
+    val real = LocalHapticFeedback.current
+    val settings = com.example.liquidsurf.data.LocalStore.current.settings
+    return { t -> if (settings.hapticFeedback) real.performHapticFeedback(t) }
+}
+
+
+/** Three icon segments in one liquid-glass capsule; the accent highlight glides to the chosen one. */
+@Composable
+private fun FilterPill(selected: Int, backdrop: GlassBackdrop, privateCount: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    val c = AppTheme.colors
+    val segW = 58.dp
+    val segH = 42.dp
+    val x by animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.78f, stiffness = 520f), label = "filterX")
+    val icons = listOf(Icons.Rounded.GridView, Icons.Rounded.VisibilityOff, Icons.Rounded.Folder)
+    val labels = listOf("All tabs", "Private tabs", "Tab groups")
+    Box(
+        modifier
+            .graphicsLayer {
+                shadowElevation = 20.dp.toPx(); shape = CircleShape; clip = false
+                ambientShadowColor = Color.Black.copy(alpha = 0.25f); spotShadowColor = Color.Black.copy(alpha = 0.3f)
+            }
+            .clip(CircleShape)
+            .liquidGlass(backdrop, chromeGlass(c.isDark))
+            .padding(5.dp),
+    ) {
+        // The sliding highlight.
+        Box(
+            Modifier.size(segW, segH)
+                .graphicsLayer { translationX = x * segW.toPx() }
+                .clip(CircleShape)
+                .background(c.accent.copy(alpha = if (c.isDark) 0.30f else 0.20f)),
+        )
+        Row {
+            icons.forEachIndexed { i, icon ->
+                Box(
+                    Modifier.size(segW, segH).clip(CircleShape).bounceClick(pressedScale = 0.9f) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, labels[i], tint = if (selected == i) c.accent else c.secondaryLabel, modifier = Modifier.size(22.dp))
+                    // A small dot on the private segment while any private tab is open.
+                    if (i == 1 && privateCount > 0) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 13.dp).size(7.dp).clip(CircleShape).background(c.accent))
+                    }
+                }
+            }
+        }
+    }
+}

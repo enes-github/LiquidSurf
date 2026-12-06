@@ -1,0 +1,508 @@
+package com.example.liquidsurf.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.staticCompositionLocalOf
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Provided to the whole UI so any screen can read settings, bookmarks, history and session. */
+val LocalStore = staticCompositionLocalOf<BrowserStore> { error("No BrowserStore provided") }
+
+class BrowserStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("liquidsurf", Context.MODE_PRIVATE)
+    val settings = AppSettings(prefs).also { it.appContext = context.applicationContext }
+    val library = Library(prefs)
+    val session = Session(prefs)
+    val favorites = FavoritesStore(prefs)
+    val sync = SyncManager(context.applicationContext, library, prefs)
+    init {
+        com.example.liquidsurf.web.SitePrefs.init(prefs)
+        Thread { com.example.liquidsurf.web.AdBlock.init(context.applicationContext) }.apply { isDaemon = true }.start()
+    }
+}
+
+// ----------------------------------------------------------------- settings
+
+/** themeMode: 0 = follow system, 1 = light, 2 = dark. */
+class AppSettings(private val prefs: SharedPreferences) {
+    var themeMode by mutableStateOf(prefs.getInt("themeMode", 0)); private set
+    var accentIndex by mutableStateOf(prefs.getInt("accentIndex", 0)); private set
+    var glassRefraction by mutableStateOf(prefs.getBoolean("glassRefraction", true)); private set
+
+    var searchEngineIndex by mutableStateOf(prefs.getInt("searchEngine", 0)); private set
+    var javaScript by mutableStateOf(prefs.getBoolean("javaScript", true)); private set
+    var blockPopups by mutableStateOf(prefs.getBoolean("blockPopups", true)); private set
+    var acceptCookies by mutableStateOf(prefs.getBoolean("acceptCookies", true)); private set
+    var blockThirdPartyCookies by mutableStateOf(prefs.getBoolean("block3pCookies", true)); private set
+    var textZoom by mutableStateOf(prefs.getInt("textZoom", 100)); private set
+    var restoreTabs by mutableStateOf(prefs.getBoolean("restoreTabs", true)); private set
+
+    var searchSuggestions by mutableStateOf(prefs.getBoolean("searchSuggestions", true)); private set
+    var loadImages by mutableStateOf(prefs.getBoolean("loadImages", true)); private set
+    var autoplay by mutableStateOf(prefs.getBoolean("autoplay", true)); private set
+    var forceZoom by mutableStateOf(prefs.getBoolean("forceZoom", false)); private set
+    var safeBrowsing by mutableStateOf(prefs.getBoolean("safeBrowsing", true)); private set
+    var doNotTrack by mutableStateOf(prefs.getBoolean("doNotTrack", false)); private set
+    var clearOnExit by mutableStateOf(prefs.getBoolean("clearOnExit", false)); private set
+    var adBlock by mutableStateOf(prefs.getBoolean("adBlock", true)); private set
+
+    var forceDarkPages by mutableStateOf(prefs.getBoolean("forceDarkPages", false)); private set
+    var hapticFeedback by mutableStateOf(prefs.getBoolean("hapticFeedback", true)); private set
+    var hideBarOnScroll by mutableStateOf(prefs.getBoolean("hideBarOnScroll", true)); private set
+    var swipeAddressBar by mutableStateOf(prefs.getBoolean("swipeAddressBar", true)); private set
+    var pullToRefresh by mutableStateOf(prefs.getBoolean("pullToRefresh", true)); private set
+    var showFullUrl by mutableStateOf(prefs.getBoolean("showFullUrl", false)); private set
+    var httpsOnly by mutableStateOf(prefs.getBoolean("httpsOnly", false)); private set
+    var externalApps by mutableStateOf(prefs.getBoolean("externalApps", true)); private set
+    var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
+    var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
+    var desktopByDefault by mutableStateOf(prefs.getBoolean("desktopByDefault", false)); private set
+    var openInBackground by mutableStateOf(prefs.getBoolean("openInBackground", false)); private set
+    var downloadWifiOnly by mutableStateOf(prefs.getBoolean("downloadWifiOnly", false)); private set
+    var downloadNotify by mutableStateOf(prefs.getBoolean("downloadNotify", true)); private set
+    var devTools by mutableStateOf(prefs.getBoolean("devTools", true)); private set
+    var newTabMode by mutableStateOf(prefs.getInt("newTabMode", 0)); private set
+    var customSearch by mutableStateOf(prefs.getString("customSearch", "") ?: ""); private set
+    var homepage by mutableStateOf(prefs.getString("homepage", "") ?: ""); private set
+    var translateLang by mutableStateOf(prefs.getString("translateLang", "") ?: ""); private set
+
+    var startGreeting by mutableStateOf(prefs.getBoolean("startGreeting", true)); private set
+    var startDate by mutableStateOf(prefs.getBoolean("startDate", true)); private set
+    var startFavorites by mutableStateOf(prefs.getBoolean("startFavorites", true)); private set
+    var startAutoSuggest by mutableStateOf(prefs.getBoolean("startAutoSuggest", true)); private set
+    var startFrequent by mutableStateOf(prefs.getBoolean("startFrequent", true)); private set
+    var startReading by mutableStateOf(prefs.getBoolean("startReading", true)); private set
+    var startBookmarks by mutableStateOf(prefs.getBoolean("startBookmarks", true)); private set
+    var startNews by mutableStateOf(prefs.getBoolean("startNews", true)); private set
+    var startTileNames by mutableStateOf(prefs.getBoolean("startTileNames", true)); private set
+    var startWash by mutableStateOf(prefs.getBoolean("startWash", true)); private set
+    var startFavRows by mutableStateOf(prefs.getInt("startFavRows", 2)); private set
+    var startFrequentCount by mutableStateOf(prefs.getInt("startFrequentCount", 4)); private set
+    var startReadingCount by mutableStateOf(prefs.getInt("startReadingCount", 3)); private set
+    var startBookmarkCount by mutableStateOf(prefs.getInt("startBookmarkCount", 5)); private set
+    var startTileShape by mutableStateOf(prefs.getInt("startTileShape", 1)); private set
+
+
+    var newsHero by mutableStateOf(prefs.getBoolean("newsHero", true)); private set
+    var newsImages by mutableStateOf(prefs.getBoolean("newsImages", true)); private set
+    var newsShowSource by mutableStateOf(prefs.getBoolean("newsShowSource", true)); private set
+    var appLanguage by mutableStateOf(prefs.getInt("appLanguage", 0)); private set
+    var newsLanguage by mutableStateOf(prefs.getInt("newsLanguage", 0)); private set
+    var newsCount by mutableStateOf(prefs.getInt("newsCount", 20)); private set
+    var newsProvider by mutableStateOf(prefs.getString("newsProvider", "google") ?: "google"); private set
+    var newsTopics by mutableStateOf(prefs.getString("newsTopics", "TOP") ?: "TOP"); private set
+
+    var startWashStyle by mutableStateOf(prefs.getInt("startWashStyle", 0)); private set
+
+    var privateSecure by mutableStateOf(prefs.getBoolean("privateSecure", true)); private set
+    var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false)); private set
+
+    var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false)); private set
+
+    private fun putInt(k: String, v: Int) = prefs.edit().putInt(k, v).apply()
+    private fun putBool(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
+
+    fun updateStartGreeting(v: Boolean) { startGreeting = v; putBool("startGreeting", v) }
+    fun updateStartDate(v: Boolean) { startDate = v; putBool("startDate", v) }
+    fun updateStartFavorites(v: Boolean) { startFavorites = v; putBool("startFavorites", v) }
+    fun updateStartAutoSuggest(v: Boolean) { startAutoSuggest = v; putBool("startAutoSuggest", v) }
+    fun updateStartFrequent(v: Boolean) { startFrequent = v; putBool("startFrequent", v) }
+    fun updateStartReading(v: Boolean) { startReading = v; putBool("startReading", v) }
+    fun updateStartBookmarks(v: Boolean) { startBookmarks = v; putBool("startBookmarks", v) }
+    fun updateStartNews(v: Boolean) { startNews = v; putBool("startNews", v) }
+    fun updateStartTileNames(v: Boolean) { startTileNames = v; putBool("startTileNames", v) }
+    fun updateStartWash(v: Boolean) { startWash = v; putBool("startWash", v) }
+    fun updateStartFavRows(v: Int) { startFavRows = v; putInt("startFavRows", v) }
+    fun updateStartFrequentCount(v: Int) { startFrequentCount = v; putInt("startFrequentCount", v) }
+    fun updateStartReadingCount(v: Int) { startReadingCount = v; putInt("startReadingCount", v) }
+    fun updateStartBookmarkCount(v: Int) { startBookmarkCount = v; putInt("startBookmarkCount", v) }
+    fun updateStartTileShape(v: Int) { startTileShape = v; putInt("startTileShape", v) }
+    fun updateNewsHero(v: Boolean) { newsHero = v; putBool("newsHero", v) }
+    fun updateNewsImages(v: Boolean) { newsImages = v; putBool("newsImages", v) }
+    fun updateNewsShowSource(v: Boolean) { newsShowSource = v; putBool("newsShowSource", v) }
+    fun updateAppLanguage(v: Int) {
+        appLanguage = v; putInt("appLanguage", v)
+        // Also tell Android, so Settings → Apps → LiquidSurf → Language shows (and can change) the same choice.
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
+            val lm = appContext?.getSystemService(android.app.LocaleManager::class.java)
+            val code = listOf("", "en", "tr", "de", "es").getOrElse(v) { "" }
+            lm?.applicationLocales = if (code.isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(code)
+        }
+    }
+    var appContext: Context? = null
+    fun updateNewsLanguage(v: Int) { newsLanguage = v; putInt("newsLanguage", v) }
+    fun updateNewsCount(v: Int) { newsCount = v; putInt("newsCount", v) }
+    fun updateNewsProvider(v: String) { newsProvider = v; prefs.edit().putString("newsProvider", v).apply() }
+    fun updateNewsTopics(v: String) { newsTopics = v; prefs.edit().putString("newsTopics", v).apply() }
+    fun updateStartWashStyle(v: Int) { startWashStyle = v; putInt("startWashStyle", v) }
+    fun updatePrivateSecure(v: Boolean) { privateSecure = v; putBool("privateSecure", v) }
+    fun updateLockPrivate(v: Boolean) { lockPrivate = v; putBool("lockPrivate", v) }
+    fun updateOnboarded(v: Boolean) { onboarded = v; putBool("onboarded", v) }
+    fun updateThemeMode(v: Int) { themeMode = v; putInt("themeMode", v) }
+    fun updateAccentIndex(v: Int) { accentIndex = v; putInt("accentIndex", v) }
+    fun updateGlassRefraction(v: Boolean) { glassRefraction = v; putBool("glassRefraction", v) }
+    fun updateSearchEngine(v: Int) { searchEngineIndex = v; putInt("searchEngine", v) }
+    fun updateJavaScript(v: Boolean) { javaScript = v; putBool("javaScript", v) }
+    fun updateBlockPopups(v: Boolean) { blockPopups = v; putBool("blockPopups", v) }
+    fun updateAcceptCookies(v: Boolean) { acceptCookies = v; putBool("acceptCookies", v) }
+    fun updateBlockThirdPartyCookies(v: Boolean) { blockThirdPartyCookies = v; putBool("block3pCookies", v) }
+    fun updateTextZoom(v: Int) { textZoom = v; putInt("textZoom", v) }
+    fun updateRestoreTabs(v: Boolean) { restoreTabs = v; putBool("restoreTabs", v) }
+    fun updateSearchSuggestions(v: Boolean) { searchSuggestions = v; putBool("searchSuggestions", v) }
+    fun updateLoadImages(v: Boolean) { loadImages = v; putBool("loadImages", v) }
+    fun updateAutoplay(v: Boolean) { autoplay = v; putBool("autoplay", v) }
+    fun updateForceZoom(v: Boolean) { forceZoom = v; putBool("forceZoom", v) }
+    fun updateSafeBrowsing(v: Boolean) { safeBrowsing = v; putBool("safeBrowsing", v) }
+    fun updateDoNotTrack(v: Boolean) { doNotTrack = v; putBool("doNotTrack", v) }
+    fun updateClearOnExit(v: Boolean) { clearOnExit = v; putBool("clearOnExit", v) }
+    fun updateAdBlock(v: Boolean) { adBlock = v; putBool("adBlock", v) }
+    fun updateForceDarkPages(v: Boolean) { forceDarkPages = v; putBool("forceDarkPages", v) }
+    fun updateHapticFeedback(v: Boolean) { hapticFeedback = v; putBool("hapticFeedback", v) }
+    fun updateHideBarOnScroll(v: Boolean) { hideBarOnScroll = v; putBool("hideBarOnScroll", v) }
+    fun updateSwipeAddressBar(v: Boolean) { swipeAddressBar = v; putBool("swipeAddressBar", v) }
+    fun updatePullToRefresh(v: Boolean) { pullToRefresh = v; putBool("pullToRefresh", v) }
+    fun updateShowFullUrl(v: Boolean) { showFullUrl = v; putBool("showFullUrl", v) }
+    fun updateHttpsOnly(v: Boolean) { httpsOnly = v; putBool("httpsOnly", v) }
+    fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }
+    fun updateGlobalPrivacyControl(v: Boolean) { globalPrivacyControl = v; putBool("globalPrivacyControl", v) }
+    fun updateSaveHistory(v: Boolean) { saveHistory = v; putBool("saveHistory", v) }
+    fun updateDesktopByDefault(v: Boolean) { desktopByDefault = v; putBool("desktopByDefault", v) }
+    fun updateOpenInBackground(v: Boolean) { openInBackground = v; putBool("openInBackground", v) }
+    fun updateDownloadWifiOnly(v: Boolean) { downloadWifiOnly = v; putBool("downloadWifiOnly", v) }
+    fun updateDownloadNotify(v: Boolean) { downloadNotify = v; putBool("downloadNotify", v) }
+    fun updateDevTools(v: Boolean) { devTools = v; putBool("devTools", v) }
+    fun updateNewTabMode(v: Int) { newTabMode = v; putInt("newTabMode", v) }
+    fun updateCustomSearch(v: String) { customSearch = v; prefs.edit().putString("customSearch", v).apply() }
+    fun updateHomepage(v: String) { homepage = v; prefs.edit().putString("homepage", v).apply() }
+    fun updateTranslateLang(v: String) { translateLang = v; prefs.edit().putString("translateLang", v).apply() }
+
+    /** Put every preference back to its default (bookmarks, history and site permissions are untouched). */
+    fun resetAll() {
+        updateThemeMode(0); updateAccentIndex(0); updateGlassRefraction(true)
+        updateSearchEngine(0); updateJavaScript(true); updateBlockPopups(true); updateAcceptCookies(true)
+        updateBlockThirdPartyCookies(true); updateTextZoom(100); updateRestoreTabs(true); updateSearchSuggestions(true)
+        updateLoadImages(true); updateAutoplay(true); updateForceZoom(false); updateSafeBrowsing(true)
+        updateDoNotTrack(false); updateClearOnExit(false); updateAdBlock(true)
+        updateStartWashStyle(0)
+        updatePrivateSecure(true); updateLockPrivate(false)
+        updateNewsHero(true)
+        updateNewsImages(true)
+        updateNewsShowSource(true)
+        updateNewsLanguage(0)
+        updateNewsCount(20)
+        updateNewsProvider("google")
+        updateNewsTopics("TOP")
+        updateStartGreeting(true)
+        updateStartDate(true)
+        updateStartFavorites(true)
+        updateStartAutoSuggest(true)
+        updateStartFrequent(true)
+        updateStartReading(true)
+        updateStartBookmarks(true)
+        updateStartNews(true)
+        updateStartTileNames(true)
+        updateStartWash(true)
+        updateStartFavRows(2)
+        updateStartFrequentCount(4)
+        updateStartReadingCount(3)
+        updateStartBookmarkCount(5)
+        updateStartTileShape(1)
+        updateForceDarkPages(false)
+        updateHapticFeedback(true)
+        updateHideBarOnScroll(true)
+        updateSwipeAddressBar(true)
+        updatePullToRefresh(true)
+        updateShowFullUrl(false)
+        updateHttpsOnly(false)
+        updateExternalApps(true)
+        updateGlobalPrivacyControl(false)
+        updateSaveHistory(true)
+        updateDesktopByDefault(false)
+        updateOpenInBackground(false)
+        updateDownloadWifiOnly(false)
+        updateDownloadNotify(true)
+        updateDevTools(true)
+        updateNewTabMode(0)
+        updateCustomSearch("")
+        updateHomepage("")
+        updateTranslateLang("")
+    }
+}
+
+// --------------------------------------------------------- bookmarks & history
+
+data class HistoryEntry(val url: String, val title: String, val time: Long)
+data class Bookmark(val url: String, val title: String, val time: Long = 0L)
+
+const val HISTORY_CAP = 3000
+
+class Library(private val prefs: SharedPreferences) {
+    val history: SnapshotStateList<HistoryEntry> = mutableStateListOf()
+    val bookmarks: SnapshotStateList<Bookmark> = mutableStateListOf()
+    /** url -> when it was deleted. Lets a deletion on one device propagate through sync. */
+    val tombstones: MutableMap<String, Long> = HashMap()
+    /** "Read later" pages (newest first). */
+    val readingList: SnapshotStateList<Bookmark> = mutableStateListOf()
+
+    init {
+        runCatching {
+            val h = JSONArray(prefs.getString("history", "[]"))
+            for (i in 0 until h.length()) {
+                val o = h.getJSONObject(i)
+                history.add(HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("d")))
+            }
+            val b = JSONArray(prefs.getString("bookmarks", "[]"))
+            for (i in 0 until b.length()) {
+                val o = b.getJSONObject(i)
+                bookmarks.add(Bookmark(o.getString("u"), o.optString("t"), o.optLong("d")))
+            }
+            val r = JSONArray(prefs.getString("reading", "[]"))
+            for (i in 0 until r.length()) {
+                val o = r.getJSONObject(i)
+                readingList.add(Bookmark(o.getString("u"), o.optString("t"), o.optLong("d")))
+            }
+            val t = JSONObject(prefs.getString("bm_tomb", "{}"))
+            t.keys().forEach { k -> tombstones[k] = t.optLong(k) }
+        }
+    }
+
+    fun addHistory(url: String, title: String) {
+        if (url.isBlank() || url.startsWith("about:")) return
+        if (history.firstOrNull()?.url == url) return
+        // A redirect hop can report "about:blank" as the page title — don't keep that as a name.
+        val t = if (title.startsWith("about:")) "" else title
+        history.add(0, HistoryEntry(url, t, System.currentTimeMillis()))
+        while (history.size > HISTORY_CAP) history.removeAt(history.lastIndex)
+        saveHistory()
+    }
+
+    fun removeHistory(entry: HistoryEntry) { history.remove(entry); saveHistory() }
+
+    /** Clear history. With [since] > 0, only entries at or after that timestamp. */
+    fun clearHistory(since: Long = 0L) {
+        if (since <= 0L) history.clear() else history.removeAll { it.time >= since }
+        saveHistory()
+    }
+
+    fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
+
+    fun toggleBookmark(url: String, title: String): Boolean {
+        if (url.isBlank()) return false
+        val existing = bookmarks.firstOrNull { it.url == url }
+        return if (existing != null) {
+            bookmarks.remove(existing); tombstones[url] = System.currentTimeMillis(); saveBookmarks(); false
+        } else {
+            tombstones.remove(url)
+            bookmarks.add(0, Bookmark(url, title.ifBlank { url }, System.currentTimeMillis())); saveBookmarks(); true
+        }
+    }
+
+    fun isInReadingList(url: String) = readingList.any { it.url == url }
+
+    fun toggleReadingList(url: String, title: String): Boolean {
+        if (url.isBlank()) return false
+        val ex = readingList.firstOrNull { it.url == url }
+        val added = if (ex != null) { readingList.remove(ex); false } else {
+            readingList.add(0, Bookmark(url, title.ifBlank { url }, System.currentTimeMillis())); true
+        }
+        saveReading()
+        return added
+    }
+
+    fun removeReading(item: Bookmark) { readingList.remove(item); saveReading() }
+
+    private fun saveReading() {
+        val arr = JSONArray()
+        readingList.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
+        prefs.edit().putString("reading", arr.toString()).apply()
+    }
+
+    fun removeBookmark(bookmark: Bookmark) {
+        bookmarks.remove(bookmark); tombstones[bookmark.url] = System.currentTimeMillis(); saveBookmarks()
+    }
+
+    /** Add bookmarks that aren't already saved (e.g. from a Chrome export). Returns how many were new. */
+    fun importBookmarks(list: List<Bookmark>): Int {
+        val have = bookmarks.mapTo(HashSet()) { it.url }
+        val now = System.currentTimeMillis()
+        val fresh = list.filter { it.url.isNotBlank() && have.add(it.url) }
+            .map { it.copy(time = if (it.time > 0) it.time else now) }
+        fresh.forEach { tombstones.remove(it.url) }
+        bookmarks.addAll(fresh)
+        saveBookmarks()
+        return fresh.size
+    }
+
+    /** Merge history entries (e.g. from Chrome's Takeout). Returns how many were new. */
+    fun importHistory(list: List<HistoryEntry>): Int {
+        val have = history.mapTo(HashSet()) { it.url to it.time }
+        val fresh = list.filter { it.url.isNotBlank() && have.add(it.url to it.time) }
+        if (fresh.isEmpty()) return 0
+        val merged = (history + fresh).sortedByDescending { it.time }.take(HISTORY_CAP)
+        history.clear(); history.addAll(merged)
+        saveHistory()
+        return fresh.size
+    }
+
+    /** Fold in data from another device (union, honouring deletions). */
+    fun mergeRemote(remoteBookmarks: List<Bookmark>, remoteTombs: Map<String, Long>, remoteHistory: List<HistoryEntry>) {
+        remoteTombs.forEach { (u, t) -> if (t > (tombstones[u] ?: 0L)) tombstones[u] = t }
+        val byUrl = LinkedHashMap<String, Bookmark>()
+        (bookmarks + remoteBookmarks).forEach { b ->
+            val cur = byUrl[b.url]
+            if (cur == null || (cur.time == 0L && b.time > 0L)) byUrl[b.url] = b
+        }
+        val kept = byUrl.values.filter { b -> (tombstones[b.url] ?: 0L).let { it == 0L || b.time > it } }
+            .sortedByDescending { it.time }
+        bookmarks.clear(); bookmarks.addAll(kept)
+        saveBookmarks()
+        importHistory(remoteHistory)
+    }
+
+    private fun saveHistory() {
+        val arr = JSONArray()
+        history.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
+        prefs.edit().putString("history", arr.toString()).apply()
+    }
+
+    private fun saveBookmarks() {
+        val arr = JSONArray()
+        bookmarks.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
+        val tomb = JSONObject().also { o -> tombstones.forEach { (k, v) -> o.put(k, v) } }
+        prefs.edit().putString("bookmarks", arr.toString()).putString("bm_tomb", tomb.toString()).apply()
+    }
+}
+
+// ------------------------------------------------------------------- session
+
+/** A tab as persisted between launches (just enough to reopen it). */
+data class SavedTab(val url: String, val title: String)
+
+/** Remembers the open tabs and which one was in front, so a cold start reopens them. */
+class Session(private val prefs: SharedPreferences) {
+    fun load(): Pair<List<SavedTab>, Int> {
+        val list = runCatching {
+            val arr = JSONArray(prefs.getString("session_tabs", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                SavedTab(o.getString("u"), o.optString("t"))
+            }
+        }.getOrDefault(emptyList())
+        return list to prefs.getInt("session_index", 0)
+    }
+
+    fun save(tabs: List<SavedTab>, index: Int) {
+        val arr = JSONArray()
+        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title)) }
+        prefs.edit().putString("session_tabs", arr.toString()).putInt("session_index", index).apply()
+    }
+}
+
+
+// ----------------------------------------------------------------- start-page favorites
+
+data class Favorite(val name: String, val url: String, val slot: Int = -1)
+
+/**
+ * The editable tiles on the Start Page. Every favorite lives in a numbered cell of a 4-wide grid
+ * ([Favorite.slot], row-major), so tiles can sit anywhere — gaps included. Dropping a tile on an
+ * occupied cell pushes the occupant (and anything behind it) forward to make room, like a launcher.
+ * Icons are fetched from each site, not stored here.
+ */
+class FavoritesStore(private val prefs: SharedPreferences) {
+    /** Tiles the user chose themselves (or pinned from the suggestions). */
+    val items: SnapshotStateList<Favorite> = mutableStateListOf()
+    /** Suggested sites (hosts) the user removed; they won't be suggested again. */
+    val dismissed: SnapshotStateList<String> = mutableStateListOf()
+
+    private val starter = listOf(
+        "https://www.google.com", "https://www.youtube.com", "https://www.wikipedia.org", "https://github.com",
+        "https://www.reddit.com", "https://news.google.com", "https://maps.google.com", "https://www.amazon.com",
+    )
+
+    init {
+        val raw = prefs.getString("favorites", null)
+        if (raw != null) runCatching {
+            val a = JSONArray(raw)
+            for (i in 0 until a.length()) a.getJSONObject(i).let { items.add(Favorite(it.optString("n"), it.getString("u"), it.optInt("s", -1))) }
+        }
+        // Earlier versions pre-filled these eight as if the user had picked them. If they're untouched,
+        // drop them so the Start Page can suggest what the user actually visits instead.
+        if (!prefs.getBoolean("fav_v2", false)) {
+            if (items.map { it.url } == starter) items.clear()
+            prefs.edit().putBoolean("fav_v2", true).apply()
+        }
+        // Older saves had no positions: lay them out in order.
+        var changed = false
+        for (i in items.indices) if (items[i].slot < 0) { items[i] = items[i].copy(slot = firstFree()); changed = true }
+        if (changed) save()
+        runCatching {
+            val d = JSONArray(prefs.getString("fav_dismissed", "[]"))
+            for (i in 0 until d.length()) dismissed.add(d.getString(i))
+        }
+    }
+
+    /** Stop suggesting this site. */
+    fun dismiss(host: String) {
+        if (host !in dismissed) dismissed.add(host)
+        prefs.edit().putString("fav_dismissed", JSONArray(dismissed.toList()).toString()).apply()
+    }
+
+    private fun clean(url: String): String {
+        val u = url.trim()
+        return if (u.startsWith("http://") || u.startsWith("https://")) u else "https://$u"
+    }
+
+    fun firstFree(): Int { var s = 0; while (items.any { it.slot == s }) s++; return s }
+
+    /** Free [slot]: push its occupant — and whatever is behind it — one cell forward. */
+    private fun makeRoom(slot: Int) {
+        val i = items.indexOfFirst { it.slot == slot }
+        if (i < 0) return
+        makeRoom(slot + 1)
+        items[i] = items[i].copy(slot = slot + 1)
+    }
+
+    /** Add a favorite; [slot] < 0 means the first free cell. */
+    fun add(name: String, url: String, slot: Int = -1) {
+        if (url.isBlank()) return
+        if (items.any { it.url == clean(url) && it.name == name.trim() }) return     // no duplicates (they'd share a grid key)
+        val s = if (slot < 0) firstFree() else slot.also { makeRoom(it) }
+        items.add(Favorite(name.trim(), clean(url), s))
+        save()
+    }
+
+    fun update(i: Int, name: String, url: String) {
+        if (i in items.indices && url.isNotBlank() &&
+            items.withIndex().none { (j, f) -> j != i && f.url == clean(url) && f.name == name.trim() }
+        ) { items[i] = items[i].copy(name = name.trim(), url = clean(url)); save() }
+    }
+
+    fun remove(i: Int) { if (i in items.indices) { items.removeAt(i); save() } }
+
+    /** Move favorite [i] to cell [target]; whoever is there is pushed along. */
+    fun moveTo(i: Int, target: Int) {
+        if (i !in items.indices || target < 0) return
+        val m = items[i]
+        if (m.slot == target) return
+        items[i] = m.copy(slot = -2)         // lift it out of its cell first
+        makeRoom(target)
+        items[i] = m.copy(slot = target)
+        save()
+    }
+
+    fun move(i: Int, delta: Int) { if (i in items.indices) moveTo(i, items[i].slot + delta) }
+
+    private fun save() {
+        val a = JSONArray()
+        items.forEach { a.put(JSONObject().put("n", it.name).put("u", it.url).put("s", it.slot)) }
+        prefs.edit().putString("favorites", a.toString()).apply()
+    }
+}

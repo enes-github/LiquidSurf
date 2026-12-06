@@ -1,0 +1,272 @@
+package com.example.liquidsurf
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.example.liquidsurf.web.WebHostBridge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.liquidsurf.data.BrowserStore
+import com.example.liquidsurf.data.LocalStore
+import com.example.liquidsurf.ui.BrowserScreen
+import com.example.liquidsurf.ui.theme.AccentPalette
+import com.example.liquidsurf.ui.theme.LiquidSurfTheme
+import com.example.liquidsurf.web.BrowserModel
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_NEW_TAB = "com.example.liquidsurf.NEW_TAB"
+        const val ACTION_NEW_PRIVATE = "com.example.liquidsurf.NEW_PRIVATE_TAB"
+        const val ACTION_SEARCH = "com.example.liquidsurf.SEARCH"
+    }
+    private lateinit var store: BrowserStore
+    // A launcher shortcut / widget request (new tab, private tab, search) to carry out once the UI is up.
+    private val pendingAction = androidx.compose.runtime.mutableStateOf<String?>(null)
+    // A URL to open, from a VIEW intent (home-screen shortcut, "open with…", default browser).
+    private val pendingUrl = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    private fun urlFrom(intent: Intent?): String? {
+        val u = intent?.dataString ?: intent?.getStringExtra("open_url")
+        return if (u != null && (u.startsWith("http://") || u.startsWith("https://"))) u else null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        urlFrom(intent)?.let { pendingUrl.value = it }
+        actionFrom(intent)?.let { pendingAction.value = it }
+    }
+
+    private fun actionFrom(intent: Intent?): String? = intent?.action?.takeIf { it == ACTION_NEW_TAB || it == ACTION_NEW_PRIVATE || it == ACTION_SEARCH }
+
+    // Leaving the app while a video is fullscreen: keep it playing in a floating picture-in-picture window.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (WebHostBridge.videoFullscreen && !isInPictureInPictureMode) {
+            runCatching {
+                enterPictureInPictureMode(
+                    android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build(),
+                )
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.example.liquidsurf.web.PrivateLock.unlocked = false      // private tabs lock again when you leave
+    }
+
+    // Music or a video is playing as you leave: a foreground service keeps it alive (and gives a Pause button).
+    override fun onPause() {
+        super.onPause()
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        if (am.isMusicActive && !isInPictureInPictureMode) {
+            runCatching { startForegroundService(Intent(this, com.example.liquidsurf.web.MediaKeepAliveService::class.java)) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { stopService(Intent(this, com.example.liquidsurf.web.MediaKeepAliveService::class.java)) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = BrowserStore(applicationContext)
+        WebView.setWebContentsDebuggingEnabled(store.settings.devTools)
+        pendingUrl.value = urlFrom(intent)
+        pendingAction.value = actionFrom(intent)
+
+        // Fingerprint / screen-lock check for the private-tab lock (framework BiometricPrompt: no extra library).
+        WebHostBridge.authenticate = { result ->
+            runCatching {
+                val bm = getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                val flags = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                if (bm.canAuthenticate(flags) != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+                    result(true)                      // nothing to authenticate with: can't lock
+                } else {
+                    android.hardware.biometrics.BiometricPrompt.Builder(this)
+                        .setTitle("Unlock private tabs")
+                        .setAllowedAuthenticators(flags)
+                        .build()
+                        .authenticate(
+                            android.os.CancellationSignal(), mainExecutor,
+                            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                                override fun onAuthenticationSucceeded(r: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { result(true) }
+                                override fun onAuthenticationError(code: Int, msg: CharSequence?) { result(false) }
+                            },
+                        )
+                }
+            }.onFailure { result(false) }
+        }
+
+        // Let download-complete notifications show on Android 13+.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val launcher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        // ---- WebView engine host hooks: file uploads, fullscreen video, runtime permissions ----
+        var pendingFiles: ValueCallback<Array<Uri>>? = null
+        val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val cb = pendingFiles; pendingFiles = null
+            cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
+        }
+        WebHostBridge.fileChooser = { callback, params ->
+            pendingFiles?.onReceiveValue(null)   // cancel any previous
+            pendingFiles = callback
+            runCatching { fileLauncher.launch(params.createIntent()); true }
+                .getOrElse { pendingFiles = null; false }
+        }
+
+        var pendingPerm: ((Boolean) -> Unit)? = null
+        val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val cb = pendingPerm; pendingPerm = null
+            cb?.invoke(grants.isNotEmpty() && grants.all { it.value })
+        }
+        WebHostBridge.requestPermissions = { perms, result ->
+            val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isEmpty()) result(true)
+            else { pendingPerm = result; permLauncher.launch(missing.toTypedArray()) }
+        }
+
+        var customView: View? = null
+        var customCb: WebChromeClient.CustomViewCallback? = null
+        val decor = window.decorView as ViewGroup
+        WebHostBridge.enterFullscreen = { view, onExit ->
+            customView?.let { decor.removeView(it) }
+            customView = view; customCb = onExit
+            WebHostBridge.videoFullscreen = true
+            decor.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        WebHostBridge.exitFullscreen = {
+            customView?.let { decor.removeView(it) }
+            customView = null
+            WebHostBridge.videoFullscreen = false
+            runCatching { customCb?.onCustomViewHidden() }; customCb = null
+            WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        }
+
+        enableEdgeToEdge()
+        setContent {
+            val context = LocalContext.current
+            val store = store
+            val settings = store.settings
+
+            val dark = when (settings.themeMode) {
+                1 -> false
+                2 -> true
+                else -> isSystemInDarkTheme()
+            }
+            val accent = AccentPalette[settings.accentIndex.coerceIn(0, AccentPalette.lastIndex)].second
+
+            CompositionLocalProvider(
+                LocalStore provides store,
+                com.example.liquidsurf.ui.LocalLang provides com.example.liquidsurf.ui.Languages.effective(settings.appLanguage),
+            ) {
+                LiquidSurfTheme(
+                    darkTheme = dark,
+                    accent = accent,
+                    glassRefraction = settings.glassRefraction,
+                ) {
+                    val model = remember {
+                        // Mirror stored prefs onto the live engine before any tab is built.
+                        com.example.liquidsurf.web.syncWebPrefs(settings)
+                        val (restored, index) =
+                            if (settings.restoreTabs) store.session.load() else emptyList<com.example.liquidsurf.data.SavedTab>() to 0
+                        BrowserModel(
+                            appContext = context,
+                            restored = restored,
+                            restoredIndex = index,
+                            onHistory = { url, title -> store.library.addHistory(url, title) },
+                            onPersist = { tabs, i -> store.session.save(tabs, i) },
+                        )
+                    }
+                    // Open a URL handed in by a VIEW intent (shortcut / default browser) as a new tab.
+                    androidx.compose.runtime.LaunchedEffect(pendingUrl.value) {
+                        pendingUrl.value?.let { u ->
+                            model.newTab(url = u, select = true)
+                            pendingUrl.value = null
+                        }
+                    }
+                    // A launcher shortcut or the home-screen widget asked for something.
+                    androidx.compose.runtime.LaunchedEffect(pendingAction.value) {
+                        when (pendingAction.value) {
+                            ACTION_NEW_TAB -> model.newTab(select = true)
+                            ACTION_NEW_PRIVATE -> model.newTab(select = true, incognito = true)
+                            ACTION_SEARCH -> { model.newTab(select = true); WebHostBridge.openOmniRequest.value = true }
+                        }
+                        pendingAction.value = null
+                    }
+                    // The pause button on the media notification.
+                    androidx.compose.runtime.DisposableEffect(model) {
+                        WebHostBridge.pauseMedia = {
+                            model.tabs.forEach { t ->
+                                t.webView.post { t.webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) }
+                            }
+                        }
+                        onDispose { WebHostBridge.pauseMedia = null }
+                    }
+                    // Private tabs: keep them out of screenshots and the recent-apps preview.
+                    val secure = settings.privateSecure &&
+                        (model.current?.incognito == true || (model.switcherOpen && model.tabs.any { it.incognito }))
+                    androidx.compose.runtime.SideEffect {
+                        if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        BrowserScreen(model)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            WebHostBridge.fileChooser = null
+            WebHostBridge.enterFullscreen = null
+            WebHostBridge.exitFullscreen = null
+            WebHostBridge.requestPermissions = null
+        }
+        if (isFinishing) com.example.liquidsurf.web.CookieUtil.clearMarkedSites()
+        // "Clear Data on Exit": only when the app is actually finishing, not on rotation.
+        if (isFinishing && store.settings.clearOnExit) {
+            runCatching {
+                store.library.clearHistory()
+                store.session.save(emptyList(), 0)
+                android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+                android.webkit.WebStorage.getInstance().deleteAllData()
+            }
+        }
+        super.onDestroy()
+    }
+}
