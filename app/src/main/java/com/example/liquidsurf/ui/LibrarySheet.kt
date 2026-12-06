@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,10 +90,10 @@ fun LibrarySheet(
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Segment("Bookmarks", Icons.Rounded.Bookmarks, tab == 0, Modifier.weight(1f)) { tab = 0 }
-                Segment("Reading", Icons.AutoMirrored.Rounded.MenuBook, tab == 1, Modifier.weight(1f)) { tab = 1 }
-                Segment("History", Icons.Rounded.History, tab == 2, Modifier.weight(1f)) { tab = 2 }
-                Segment("Devices", Icons.Rounded.Devices, tab == 3, Modifier.weight(1f)) { tab = 3 }
+                Segment("Bookmarks", Icons.Rounded.Bookmarks, tab == 0) { tab = 0 }
+                Segment("Reading", Icons.AutoMirrored.Rounded.MenuBook, tab == 1) { tab = 1 }
+                Segment("History", Icons.Rounded.History, tab == 2) { tab = 2 }
+                Segment("Devices", Icons.Rounded.Devices, tab == 3) { tab = 3 }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -204,14 +206,19 @@ fun LibrarySheet(
     }
 }
 
+/** An icon-only segment; the selected one widens and slides its name out. */
 @Composable
-private fun Segment(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun RowScope.Segment(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val c = AppTheme.colors
+    val spring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
+    val weight by androidx.compose.animation.core.animateFloatAsState(if (selected) 2.6f else 1f, spring, label = "segmentWidth")
+    val fill by androidx.compose.animation.animateColorAsState(if (selected) c.accent else c.accent.copy(alpha = 0f), label = "segmentFill")
     Row(
-        modifier
-            .fillMaxSize()
+        Modifier
+            .weight(weight)
+            .fillMaxHeight()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) c.accent else Color.Transparent)
+            .background(fill)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -220,9 +227,16 @@ private fun Segment(label: String, icon: ImageVector, selected: Boolean, modifie
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (selected) Color.White else c.label, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (selected) Color.White else c.label)
+        // The description keeps the unselected icons readable for screen readers.
+        Icon(icon, if (selected) null else label, tint = if (selected) Color.White else c.label, modifier = Modifier.size(19.dp))
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selected,
+            enter = androidx.compose.animation.expandHorizontally() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkHorizontally() + androidx.compose.animation.fadeOut(),
+        ) {
+            Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
+                maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+        }
     }
 }
 
