@@ -381,32 +381,24 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
 
     // Pages with controls pinned to the bottom (video players, web apps) can't be scrolled out from under the
-    // bar, so for those the page itself is made shorter and ends above it.
-    // A video player filling the screen is different: shrinking it would leave an empty strip, so the bar
-    // tucks itself away instead (the little handle brings it back).
+    // bar. Like Safari: the page ends just above a slimmer folded pill, the margin behind it takes the page's own
+    // bottom colour so it reads as part of the site, and opening the bar floats over the page without resizing it.
     var pinnedBottom by remember(tab?.id, tab?.url) { mutableStateOf(false) }
-    var playerPage by remember(tab?.id, tab?.url) { mutableStateOf(false) }
-    var autoHid by remember { mutableStateOf(false) }
-    LaunchedEffect(playerPage) {
-        if (playerPage) {
-            kotlinx.coroutines.delay(1000L)
-            if (!chromeHidden && !overlayActive) { chromeHidden = true; autoHid = true }
-        }
-    }
+    var pinnedColor by remember(tab?.id, tab?.url) { mutableStateOf(Color.Black) }
     LaunchedEffect(tab?.id, tab?.url) {
-        if (autoHid) { autoHid = false; chromeHidden = false }   // left the video: the bar comes back
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
-        while (!pinnedBottom && !playerPage) {
-            kotlinx.coroutines.delay(800L)
-            t.webView.evaluateJavascript(pinnedBottomJs()) { r ->
-                if (r == "\"player\"") playerPage = true else if (r == "\"pinned\"") pinnedBottom = true
+        while (true) {
+            kotlinx.coroutines.delay(if (pinnedBottom) 2000L else 800L)
+            t.webView.evaluateJavascript(PINNED_BOTTOM_JS) { r ->
+                val rgb = Regex("[0-9]+").findAll(r.orEmpty()).map { it.value.toInt() }.take(3).toList()
+                if (rgb.size == 3) { pinnedColor = Color(rgb[0], rgb[1], rgb[2]); pinnedBottom = true }
             }
         }
     }
-    val pageBottom = if (pinnedBottom && !chromeHidden && !homeMode) {
-        navInset + BarMargin * 2 + (if (minimized) 56.dp else ExpandedBarHeight + 10.dp)   // clear of the bar, folded or open
-    } else 0.dp
+    val slim = pinnedBottom && !homeMode
+    val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 50.dp else 0.dp
+    val slimScale = animateFloatAsState(if (slim && minimized) 0.74f else 1f, spring(dampingRatio = 0.9f, stiffness = 380f), label = "slimBar")
 
     // Tab switches normally reset the bar to expanded — except a swipe-switch, which keeps the
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
@@ -511,6 +503,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     .background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0.7f), Color.Transparent))),
             )
             // Soft wash behind the bottom chrome.
+            if (pageBottom > 0.dp) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(pageBottom).background(pinnedColor))
+            } else
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -542,6 +537,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onMenu = { menuOpen = true },
                     onHide = { chromeHidden = true },
                     modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                        // The slim pill shrinks toward its own bottom edge.
+                        val k = slimScale.value
+                        scaleX = k; scaleY = k
+                        transformOrigin = TransformOrigin(0.5f, 1f - (navInset + BarMargin).toPx() / size.height.coerceAtLeast(1f))
                         val h = hideP.value
                         translationY = h * (size.height + 40.dp.toPx())
                         alpha = (1f - h * 1.2f).coerceIn(0f, 1f)
@@ -551,7 +550,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     ChromeHandle(
                         visible = chromeHidden,
                         backdrop = backdrop,
-                        onShow = { chromeHidden = false; autoHid = false },
+                        onShow = { chromeHidden = false },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -1105,18 +1104,19 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
 }
 
 /**
- * "player" when a video (or an embedded player) fills the screen down to the bottom, "pinned" when a fixed
- * element sits where the bar is, "" otherwise.
+ * The page's bottom colour as "rgb(r, g, b)" when something is pinned where the bar sits (a player filling the
+ * screen, or a fixed element at the bottom edge); "" otherwise.
  */
-private fun pinnedBottomJs() = """
+private const val PINNED_BOTTOM_JS = """
 (function(){try{
  var d=document.documentElement,b=document.body;if(!b)return '';var h=window.innerHeight,w=window.innerWidth;
+ function color(e){while(e){var c=getComputedStyle(e).backgroundColor;if(c&&c!=='transparent'&&!/, ?0\)$/.test(c))return c;e=e.parentElement;}return 'rgb(255, 255, 255)';}
  var big=document.querySelectorAll('video,iframe');
- for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return 'player';}
- var xs=[0.12,0.5,0.88],ys=[h-12,h-48];
+ for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return 'rgb(0, 0, 0)';}
+ var xs=[0.5,0.12,0.88],ys=[h-4,h-48];
  for(var i=0;i<xs.length;i++)for(var j=0;j<ys.length;j++){
-  var e=document.elementFromPoint(w*xs[i],ys[j]);
-  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO')return 'player';if(getComputedStyle(e).position==='fixed')return 'pinned';e=e.parentElement;}
+  var e=document.elementFromPoint(w*xs[i],ys[j]),s=e;
+  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO')return 'rgb(0, 0, 0)';if(getComputedStyle(e).position==='fixed')return color(s);e=e.parentElement;}
  }
  return '';
 }catch(e){return ''}})()
