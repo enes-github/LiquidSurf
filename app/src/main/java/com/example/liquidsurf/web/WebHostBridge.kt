@@ -27,6 +27,9 @@ object WebHostBridge {
     /** Pause every playing <audio>/<video> in all tabs (the media notification's Pause button). */
     var pauseMedia: (() -> Unit)? = null
 
+    /** Save the tabs' previews (called as the app leaves the screen). */
+    var savePreviews: (() -> Unit)? = null
+
     /** True while a page video is fullscreen (so leaving the app can drop it into picture-in-picture). */
     @Volatile var videoFullscreen: Boolean = false
 

@@ -265,6 +265,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onPageCommitVisible(view: WebView, u: String?) {
+                // Not when offline: then the remembered page stays up (the error screen is covered by it).
+                if (loadError == null) { restoring = false; restoredShot = null }
                 injectInset()
                 if (AdBlock.enabledFor(pageHost)) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
@@ -545,6 +547,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun clearFind() { webView.clearMatches(); findMatches = 0; findActive = 0 }
 
     fun load(raw: String) {
+        restoredShot = null; restoring = false
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
         Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
@@ -570,6 +573,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun goHome() {
         loadError = null
+        restoredShot = null; restoring = false
         if (WebPrefs.homepage.isNotBlank()) { load(WebPrefs.homepage); return }
         pendingUrl = null
         wantsBlank = true
@@ -583,12 +587,23 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         url = savedUrl
         title = savedTitle
         pendingUrl = savedUrl
+        // Bring back how it looked last time (read off the main thread).
+        val app = webView.context.applicationContext
+        Thread {
+            val shot = TabPreviews.load(app, savedUrl) ?: return@Thread
+            webView.post { if (thumbnail == null) { thumbnail = shot; if (restoring || pendingUrl != null) restoredShot = shot } }
+        }.start()
     }
+
+    /** A restored tab's remembered look, shown until the live page paints. */
+    var restoredShot by mutableStateOf<Bitmap?>(null)
+    private var restoring = false
 
     /** Load the pending (restored) URL the first time the tab is shown. */
     internal fun wake() {
         val p = pendingUrl ?: return
         pendingUrl = null
+        restoring = true
         loadInternal(normalizeToUrl(p))
     }
 
@@ -994,13 +1009,21 @@ class BrowserModel(
 
     /** Clear the selected kinds of browsing data across the engine. */
     fun clearCookies() {
+        TabPreviews.clear(appContext)
         runCatching {
             CookieManager.getInstance().apply { removeAllCookies(null); flush() }
             WebStorage.getInstance().deleteAllData()
         }
     }
 
+    /** Keep the open pages' last look for the next launch. */
+    fun savePreviews() {
+        val open = tabs.filter { !it.incognito && it.url.isNotBlank() }.map { it.url to it.thumbnail }
+        Thread { TabPreviews.save(appContext, open) }.start()
+    }
+
     fun clearCache() {
+        TabPreviews.clear(appContext)
         tabs.forEach { runCatching { it.webView.clearCache(true) } }
     }
 

@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        WebHostBridge.savePreviews?.invoke()
         com.example.liquidsurf.web.PrivateLock.unlocked = false      // private tabs lock again when you leave
     }
 
@@ -262,6 +263,10 @@ class MainActivity : ComponentActivity() {
                     }
                     // The pause button on the media notification.
                     androidx.compose.runtime.DisposableEffect(model) {
+                        WebHostBridge.savePreviews = {
+                            model.current?.let { if (!it.isBlank && it.thumbnail == null) it.capture() }
+                            model.savePreviews()
+                        }
                         WebHostBridge.pauseMedia = {
                             model.tabs.forEach { t ->
                                 t.webView.post { t.webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) }

@@ -467,7 +467,24 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Start below the status bar so the top of a page is never hidden under it.
                             modifier = Modifier.fillMaxSize().padding(top = statusInset, bottom = pageBottom),
                         )
-                        val failure = tab.loadError
+                        tab.restoredShot?.let { shot ->
+                            androidx.compose.foundation.Image(
+                                shot.asImageBitmap(), null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter,
+                                modifier = Modifier.fillMaxSize().padding(top = statusInset),
+                            )
+                        }
+                        // Offline with a remembered page: keep showing it, with a way to retry.
+                        if (tab.restoredShot != null && tab.loadError != null) {
+                            Box(Modifier.fillMaxSize().padding(top = statusInset + 10.dp), contentAlignment = Alignment.TopCenter) {
+                                Text(
+                                    "Offline · Try Again", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
+                                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f))
+                                        .clickable { tab.loadError = null; tab.webView.reload() }.padding(horizontal = 18.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                        val failure = tab.loadError?.takeIf { tab.restoredShot == null }
                         if (failure != null && !tab.isBlank) {
                             ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = statusInset))
                         }
