@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -215,10 +216,11 @@ fun StartPage(
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(c.background)) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val topGap = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
+        val topGap = 0.dp      // the open feed takes the whole screen
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navDp = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Resting position: the feed's top (header + the first card's edge) shows just above the search bar.
-        val peek = if (st.startNews) 100.dp else 0.dp
+        val peek = if (st.startNews) 64.dp else 0.dp
         val travel = with(density) { (maxHeight - topGap - navDp - 158.dp - peek).toPx() }.coerceAtLeast(1f)
         val sheetSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 260f)
 
@@ -249,7 +251,7 @@ fun StartPage(
                 override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                     if (source == UserInput && available.y < -0.5f && sheet.value < 1f) {
                         val speed = meter.update(available.y)
-                        val give = 0.24f + 0.62f * (speed / 4200f).coerceIn(0f, 1f)          // faster = easier
+                        val give = 0.10f + 0.80f * (speed / 4200f).coerceIn(0f, 1f)          // faster = easier
                         nudge((-available.y) * give * (1f - 0.35f * sheet.value) / travel, 0.3f)
                         return Offset(0f, available.y)
                     }
@@ -263,7 +265,7 @@ fun StartPage(
                     }
                     return Offset.Zero
                 }
-                private suspend fun settle(vy: Float) { meter.reset(); settleTo(if (projected(vy) > 0.3f) 1f else 0f, vy) }
+                private suspend fun settle(vy: Float) { meter.reset(); settleTo(if (projected(vy) > 0.4f) 1f else 0f, vy) }
                 override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                     if (sheet.value > 0f && sheet.value < 1f) { settle(available.y); return available }
                     meter.reset(); return androidx.compose.ui.unit.Velocity.Zero
@@ -375,10 +377,10 @@ fun StartPage(
             modifier = Modifier.fillMaxSize()
                 .then(if (st.startNews) Modifier.nestedScroll(pullUp) else Modifier)
                 .graphicsLayer {
-                    // The page behind eases back as the feed rises over it.
+                    // The page scrolls away above the feed, as one long page.
                     val p = sheet.value
-                    scaleX = 1f - 0.05f * p; scaleY = 1f - 0.05f * p
-                    translationY = -p * 18.dp.toPx()
+                    translationY = -p * travel
+                    alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
                 },
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = bottomInset + 24.dp + peek),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -500,6 +502,7 @@ fun StartPage(
             )
         }
         if (st.startNews) NewsSheet(
+            statusTop = statusTop,
             news = news,
             height = maxHeight - topGap,
             travel = travel,
@@ -658,6 +661,7 @@ private fun NewsCard(
 
 @Composable
 private fun NewsSheet(
+    statusTop: androidx.compose.ui.unit.Dp,
     news: List<com.example.liquidsurf.data.NewsItem>?,
     height: androidx.compose.ui.unit.Dp,
     travel: Float,
@@ -673,23 +677,14 @@ private fun NewsSheet(
     modifier: Modifier = Modifier,
 ) {
     val c = AppTheme.colors
-    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-    val sheetBg = if (c.isDark) Color(0xFF111113) else Color(0xFFF6F6F9)
+    // No card of its own: the feed is simply the next part of the page.
     Column(
         modifier
             .fillMaxWidth()
             .height(height)
-            .graphicsLayer { translationY = (1f - progress()) * travel }
-            // A drawn shadow along the top edge — a real elevation shadow on a screen-sized layer is costly while it moves.
-            .drawBehind {
-                val h = 36.dp.toPx()
-                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.20f)), startY = -h, endY = 0f), topLeft = Offset(0f, -h), size = androidx.compose.ui.geometry.Size(size.width, h))
-            }
-            .clip(shape)
-            .background(sheetBg)
-            .border(0.5.dp, if (c.isDark) Color.White.copy(alpha = 0.12f) else Color.White, shape),
+            .graphicsLayer { translationY = (1f - progress()) * travel },
     ) {
-        // Grab handle + header (tap it to open / close)
+        // Header (tap it, or drag it, to open / close)
         Column(
             Modifier
                 .draggable(
@@ -699,14 +694,16 @@ private fun NewsSheet(
                 )
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggle),
         ) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(c.tertiaryLabel.copy(alpha = 0.5f)))
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Top stories", style = AppTheme.type.title2.copy(fontWeight = FontWeight.Bold), color = c.label)
-                    Text("From your region", style = AppTheme.type.footnote, color = c.secondaryLabel)
-                }
+            // Room for the status bar grows as the header arrives at the top.
+            androidx.compose.foundation.layout.Spacer(
+                Modifier.layout { measurable, constraints ->
+                    val h = (statusTop.toPx() * progress()).toInt()
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = h))
+                    layout(constraints.maxWidth, h) { placeable.place(0, 0) }
+                },
+            )
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("News Feed", style = AppTheme.type.title2.copy(fontWeight = FontWeight.Bold), color = c.label, modifier = Modifier.weight(1f))
                 val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
                 val deg by spin.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "deg")
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onRefresh), contentAlignment = Alignment.Center) {
