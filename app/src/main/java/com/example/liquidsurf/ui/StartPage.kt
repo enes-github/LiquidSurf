@@ -305,6 +305,50 @@ fun StartPage(
             }
         }
 
+        val favoriteCell: @Composable (Int, Modifier) -> Unit = { slot, cellMod ->
+            val fav = occupied[slot]
+            val auto = autoBySlot[slot]
+                            val drag = dragSlot == slot
+            when {
+                fav != null -> {
+                    val idx = favorites.items.indexOf(fav)
+                    FavoriteTile(
+                        modifier = cellMod,
+                        fav = fav, index = slot, appeared = appeared, editing = editMode,
+                        onClick = { if (editMode) draft = FavDraft(idx, fav.name, fav.url) else onOpen(fav.url) },
+                        onLongClick = { if (!editMode) editMode = true },
+                        // ✕ removes it and stops suggesting it; the pin un-pins it (it may come back as a suggestion).
+                        onRemove = { favorites.dismiss(displayHost(fav.url)); favorites.remove(idx) },
+                        onUnpin = { favorites.remove(idx) },
+                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
+                        onBounds = { cellRects[slot] = it },
+                        onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
+                        onDrag = { dragOffset += it },
+                        onDragEnd = { finishDrag() },
+                    )
+                }
+                auto != null -> {
+                    val name = auto.host.substringBefore('.').replaceFirstChar { it.uppercase() }
+                    val origin = "https://" + auto.host
+                    FavoriteTile(
+                        modifier = cellMod,
+                        fav = Favorite(name, origin), index = slot, appeared = appeared, editing = editMode,
+                        auto = true,
+                        onPin = { favorites.add(name, origin, slot) },
+                        onClick = { if (editMode) draft = FavDraft(-1, name, origin) else onOpen(origin) },
+                        onLongClick = { if (!editMode) editMode = true },
+                        onRemove = { favorites.dismiss(auto.host) },
+                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
+                        onBounds = { cellRects[slot] = it },
+                        onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
+                        onDrag = { dragOffset += it },
+                        onDragEnd = { finishDrag() },
+                    )
+                }
+                else -> EmptyCell(cellMod, editMode, highlighted = dropSlot == slot, onBounds = { cellRects[slot] = it })
+            }
+        }
+
         Box(Modifier.fillMaxSize().glassSource(backdrop, c.background)) {
         // Soft, colourful wash behind everything — the page's "wallpaper".
         Box(
@@ -338,7 +382,8 @@ fun StartPage(
                 },
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = bottomInset + 24.dp + peek),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            // Like Chrome, but within thumb's reach: a short page gathers at the bottom, by the search bar.
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
         ) {
             // ---- Favorites
             fullSpan {
@@ -371,8 +416,21 @@ fun StartPage(
                     )
                 }
             }
+            // One row: everything stays on that line and slides sideways instead of spilling onto another.
+            if (st.startFavorites && st.startFavRows == 1) fullSpan {
+                val rowSlots = (0..maxOf(maxSlot, favSlots - 1) + (if (editMode) 1 else 0))
+                    .filter { editMode || occupied[it] != null || autoBySlot[it] != null }
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val cell = (maxWidth - 36.dp) / 4
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(rowSlots.size, key = { rowSlots[it] }) { n ->
+                            Box(Modifier.width(cell)) { favoriteCell(rowSlots[n], Modifier) }
+                        }
+                    }
+                }
+            }
             items(
-                if (st.startFavorites) cellCount else 0,
+                if (st.startFavorites && st.startFavRows > 1) cellCount else 0,
                 key = { slot ->
                     occupied[slot]?.let { f ->
                         val k = f.url + f.name
@@ -381,48 +439,7 @@ fun StartPage(
                     } ?: autoBySlot[slot]?.let { "a-" + it.host } ?: "e-$slot"
                 },
             ) { slot ->
-                val fav = occupied[slot]
-                val auto = autoBySlot[slot]
-                val cellMod = Modifier.animateItem()
-                val drag = dragSlot == slot
-                when {
-                    fav != null -> {
-                        val idx = favorites.items.indexOf(fav)
-                        FavoriteTile(
-                            modifier = cellMod,
-                            fav = fav, index = slot, appeared = appeared, editing = editMode,
-                            onClick = { if (editMode) draft = FavDraft(idx, fav.name, fav.url) else onOpen(fav.url) },
-                            onLongClick = { if (!editMode) editMode = true },
-                            // ✕ removes it and stops suggesting it; the pin un-pins it (it may come back as a suggestion).
-                            onRemove = { favorites.dismiss(displayHost(fav.url)); favorites.remove(idx) },
-                            onUnpin = { favorites.remove(idx) },
-                            dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
-                            onBounds = { cellRects[slot] = it },
-                            onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
-                            onDrag = { dragOffset += it },
-                            onDragEnd = { finishDrag() },
-                        )
-                    }
-                    auto != null -> {
-                        val name = auto.host.substringBefore('.').replaceFirstChar { it.uppercase() }
-                        val origin = "https://" + auto.host
-                        FavoriteTile(
-                            modifier = cellMod,
-                            fav = Favorite(name, origin), index = slot, appeared = appeared, editing = editMode,
-                            auto = true,
-                            onPin = { favorites.add(name, origin, slot) },
-                            onClick = { if (editMode) draft = FavDraft(-1, name, origin) else onOpen(origin) },
-                            onLongClick = { if (!editMode) editMode = true },
-                            onRemove = { favorites.dismiss(auto.host) },
-                            dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
-                            onBounds = { cellRects[slot] = it },
-                            onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
-                            onDrag = { dragOffset += it },
-                            onDragEnd = { finishDrag() },
-                        )
-                    }
-                    else -> EmptyCell(cellMod, editMode, highlighted = dropSlot == slot, onBounds = { cellRects[slot] = it })
-                }
+                favoriteCell(slot, Modifier.animateItem())
             }
 
             // ---- Frequently Visited (big cards tinted by each site's icon colour)

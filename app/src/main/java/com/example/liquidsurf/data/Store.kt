@@ -88,17 +88,24 @@ class AppSettings(private val prefs: SharedPreferences) {
     var homepage by mutableStateOf(prefs.getString("homepage", "") ?: ""); private set
     var translateLang by mutableStateOf(prefs.getString("translateLang", "") ?: ""); private set
 
+    // The calmer Start Page becomes the default once, for existing installs too (each part can be turned back on).
+    init {
+        if (!prefs.getBoolean("start_calm", false)) {
+            prefs.edit().putBoolean("start_calm", true).putInt("startFavRows", 1)
+                .putBoolean("startFrequent", false).putBoolean("startReading", false).putBoolean("startBookmarks", false).apply()
+        }
+    }
     var startGreeting by mutableStateOf(prefs.getBoolean("startGreeting", true)); private set
     var startDate by mutableStateOf(prefs.getBoolean("startDate", true)); private set
     var startFavorites by mutableStateOf(prefs.getBoolean("startFavorites", true)); private set
     var startAutoSuggest by mutableStateOf(prefs.getBoolean("startAutoSuggest", true)); private set
-    var startFrequent by mutableStateOf(prefs.getBoolean("startFrequent", true)); private set
-    var startReading by mutableStateOf(prefs.getBoolean("startReading", true)); private set
-    var startBookmarks by mutableStateOf(prefs.getBoolean("startBookmarks", true)); private set
+    var startFrequent by mutableStateOf(prefs.getBoolean("startFrequent", false)); private set
+    var startReading by mutableStateOf(prefs.getBoolean("startReading", false)); private set
+    var startBookmarks by mutableStateOf(prefs.getBoolean("startBookmarks", false)); private set
     var startNews by mutableStateOf(prefs.getBoolean("startNews", true)); private set
     var startTileNames by mutableStateOf(prefs.getBoolean("startTileNames", true)); private set
     var startWash by mutableStateOf(prefs.getBoolean("startWash", true)); private set
-    var startFavRows by mutableStateOf(prefs.getInt("startFavRows", 2)); private set
+    var startFavRows by mutableStateOf(prefs.getInt("startFavRows", 1)); private set
     var startFrequentCount by mutableStateOf(prefs.getInt("startFrequentCount", 4)); private set
     var startReadingCount by mutableStateOf(prefs.getInt("startReadingCount", 3)); private set
     var startBookmarkCount by mutableStateOf(prefs.getInt("startBookmarkCount", 5)); private set
