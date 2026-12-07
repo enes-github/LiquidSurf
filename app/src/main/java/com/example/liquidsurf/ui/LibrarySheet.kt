@@ -155,9 +155,9 @@ fun LibrarySheet(
                 val sync = LocalStore.current.sync
                 val groups = sync.devices.map { d -> d to d.tabs.filter { matches(it.title, it.url) } }.filter { it.second.isNotEmpty() }
                 if (!sync.enabled) {
-                    EmptyLibrary(Icons.Rounded.Devices, "Sync Is Off", "Turn on Sync in Settings to see tabs from your other devices.")
+                    EmptyLibrary(Icons.Rounded.Devices, "Not Signed In", "Sign in under Settings to see tabs from your other devices.")
                 } else if (groups.isEmpty()) {
-                    EmptyLibrary(Icons.Rounded.Devices, "No Other Devices", "Open LiquidSurf on another device with Sync on, and its tabs appear here.")
+                    EmptyLibrary(Icons.Rounded.Devices, "No Other Devices", "Open LiquidSurf on another device with the same account, and its tabs appear here.")
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         groups.forEach { (device, tabs) ->

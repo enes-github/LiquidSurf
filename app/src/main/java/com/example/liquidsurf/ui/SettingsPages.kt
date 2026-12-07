@@ -108,57 +108,6 @@ import com.example.liquidsurf.web.isGoogleSignedIn
 import com.example.liquidsurf.web.syncWebPrefs
 
 @Composable
-internal fun ColumnScope.SyncPage(model: BrowserModel, signedIn: Boolean, onSignedIn: (Boolean) -> Unit, onDismiss: () -> Unit) {
-    val store = LocalStore.current
-    val sync = LocalSync.current
-    val syncState = store.sync
-    GroupLabel("Google Account")
-    Group {
-        AccountCard(signedIn = signedIn, onClick = {
-            onDismiss()
-            if (signedIn) model.newTab(url = "https://myaccount.google.com/", select = true)
-            else model.signInTabId = model.newTab(url = "https://accounts.google.com/ServiceLogin?continue=" + Uri.encode("https://myaccount.google.com/"), select = true).id
-        })
-        if (signedIn) {
-            RowDivider()
-            ActionRow("Sign Out of Google", Icons.AutoMirrored.Rounded.Logout, destructive = true) { model.clearCookies(); onSignedIn(false) }
-        }
-    }
-    GroupLabel("Sync")
-    Group {
-        if (!syncState.enabled) {
-            ActionRow("Turn On Sync with Google Drive", Icons.Rounded.CloudSync) { sync?.enable() }
-        } else {
-            ValueRow("Status", syncState.status)
-            RowDivider()
-            ActionRow(if (syncState.busy) "Syncing…" else "Sync Now", Icons.Rounded.CloudSync) { sync?.syncNow(interactive = true) }
-            RowDivider()
-            ActionRow("Turn Off Sync", null, destructive = true) { sync?.disable() }
-        }
-    }
-    Note("Bookmarks, history and pages you send sync between your LiquidSurf devices through a private, hidden Google Drive folder. Chrome's own sync service can't be used by other apps, so Chrome devices aren't part of it — use Import & Export for those.")
-    // What Google needs to recognise this build (the OAuth client is made from these two values).
-    val ctx = LocalContext.current
-    val sha1 = remember { signingSha1(ctx) }
-    fun copy(label: String, text: String) {
-        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-            .setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-        com.example.liquidsurf.ui.localToast(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-    }
-    GroupLabel("Sign-in Setup")
-    Group {
-        ValueRow("Package", ctx.packageName)
-        RowDivider()
-        ValueRow("SHA-1", sha1)
-        RowDivider()
-        ActionRow("Copy SHA-1", Icons.Rounded.ContentCopy) { copy("SHA-1", sha1) }
-        RowDivider()
-        ActionRow("Open Google Cloud Credentials", Icons.AutoMirrored.Rounded.OpenInNew) { onDismiss(); model.newTab(url = "https://console.cloud.google.com/apis/credentials", select = true) }
-    }
-    Note("If sign-in says Google blocked it: create an OAuth client of type Android with this package and SHA-1, enable the Drive API, and add your account as a test user. Details are in the README.")
-}
-
-@Composable
 internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     GroupLabel("Passwords")
@@ -799,13 +748,6 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
         }
     }
 }
-
-/** SHA-1 of the key this build is signed with (what Google's Android OAuth client needs). */
-internal fun signingSha1(context: android.content.Context): String = runCatching {
-    val info = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-    val sig = info.signingInfo?.apkContentsSigners?.firstOrNull() ?: return "unknown"
-    java.security.MessageDigest.getInstance("SHA-1").digest(sig.toByteArray()).joinToString(":") { "%02X".format(it) }
-}.getOrDefault("unknown")
 
 internal val FeedbackBody = """
 **What happened?**

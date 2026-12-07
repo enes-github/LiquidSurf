@@ -155,16 +155,22 @@ import com.example.liquidsurf.ui.theme.chromeGlass
 import com.example.liquidsurf.web.BrowserModel
 import com.example.liquidsurf.web.BrowserTab
 import com.example.liquidsurf.web.displayHost
+import androidx.lifecycle.repeatOnLifecycle
 
 @Composable
 fun BrowserScreen(model: BrowserModel) {
     val syncManager = LocalStore.current.sync
     val sync = rememberSyncController(syncManager)
-    // Background sync: on launch and every minute while it's switched on.
-    LaunchedEffect(syncManager.enabled) {
-        while (syncManager.enabled) {
-            sync.syncNow(interactive = false)
-            kotlinx.coroutines.delay(60_000)
+    // While the browser is on screen: sync on return and then every half minute.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(syncManager.enabled, owner) {
+        if (!syncManager.enabled) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                kotlinx.coroutines.delay(800)
+                sync.syncNow()
+                kotlinx.coroutines.delay(30_000)
+            }
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSync provides sync) {
@@ -223,15 +229,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val settingsBack = PredictiveBack(settingsOpen, stays = { settingsPage != null }) {
         val up = settingsParent(settingsPage)
         if (settingsPage != null) settingsPage = up else settingsOpen = false
-    }
-    // Signed in to Google from Settings: close that tab and come back to Settings → Sync.
-    LaunchedEffect(tab?.id, tab?.url) {
-        val t = tab ?: return@LaunchedEffect
-        if (t.id == model.signInTabId && t.url.startsWith("https://myaccount.google.com")) {
-            model.signInTabId = null
-            model.closeTab(t); model.finalizeClose()
-            settingsPage = "sync"; settingsOpen = true
-        }
     }
     val libraryBack = PredictiveBack(libraryOpen) { libraryOpen = false }
     val downloadsBack = PredictiveBack(downloadsOpen) { downloadsOpen = false }
@@ -845,7 +842,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (settingsPage != null) lastSettingsPage = settingsPage
         } else {
             val opened = model.current
-            if (opened != null && tabsInSettings.isNotEmpty() && opened.id !in tabsInSettings && opened.id != model.signInTabId) {
+            if (opened != null && tabsInSettings.isNotEmpty() && opened.id !in tabsInSettings) {
                 openedFromSettings = opened.id to lastSettingsPage
             }
             tabsInSettings = emptySet()

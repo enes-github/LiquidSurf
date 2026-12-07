@@ -1000,7 +1000,6 @@ class BrowserModel(
     fun selectTab(tab: BrowserTab) = selectTab(tabs.indexOf(tab))
 
     /** The tab opened to sign in to Google from Settings: once it reaches the account page we return to Settings. */
-    var signInTabId: Long? = null
 
     fun closeTab(tab: BrowserTab) {
         val idx = tabs.indexOf(tab)

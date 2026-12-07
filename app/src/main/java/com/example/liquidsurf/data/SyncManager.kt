@@ -2,18 +2,19 @@ package com.example.liquidsurf.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import java.io.File
 import java.util.UUID
 
 /** The tabs open on one of your other devices. */
@@ -23,17 +24,31 @@ data class DeviceTabs(val name: String, val time: Long, val tabs: List<SavedTab>
 data class SentPage(val id: String, val fromDevice: String, val url: String, val title: String, val time: Long)
 
 /**
- * Syncs bookmarks, history and "send page to device" between your own LiquidSurf installs through a
- * private file in the user's Google Drive app-data folder (invisible in the Drive UI, owned by this
- * app). Chrome's own sync service is closed to third-party apps, so this is an app-to-app sync.
- *
- * The OAuth access token is obtained by the UI (it needs an Activity); [run] does the network work.
+ * Your YılanSoft account and the sync that goes with it: bookmarks, reading list, history, Start
+ * Page favorites, settings, open tabs, pages sent between devices and (if you turn it on) website
+ * sign-ins, encrypted. [SyncRules] decides what moves which way.
  */
-class SyncManager(private val context: Context, private val library: Library, private val prefs: SharedPreferences) {
-    var enabled by mutableStateOf(prefs.getBoolean("sync_on", false)); private set
+class SyncManager(
+    context: Context,
+    private val library: Library,
+    private val favorites: FavoritesStore,
+    private val settings: AppSettings,
+    private val prefs: SharedPreferences,
+) {
+    private val secrets = SecretBox(context)
+    private var token: String? = secrets.get("token")?.let { String(it) }
+
+    var signedIn by mutableStateOf(token != null); private set
+    var account by mutableStateOf(prefs.getString("ys_name", "") ?: ""); private set
+    var email by mutableStateOf(prefs.getString("ys_email", "") ?: ""); private set
     var busy by mutableStateOf(false); private set
-    var status by mutableStateOf(if (prefs.getBoolean("sync_on", false)) "Waiting to sync" else "Off")
+    var status by mutableStateOf("")
     var lastSync by mutableStateOf(prefs.getLong("sync_last", 0L)); private set
+    var loginsOn by mutableStateOf(secrets.get("logins") != null); private set
+
+    /** Sync runs whenever an account is signed in. */
+    val enabled: Boolean get() = signedIn
+
     /** Pages other devices sent us that haven't been opened or dismissed yet. */
     val received = mutableStateListOf<SentPage>()
     /** Tabs open on your other devices (as of their last sync). */
@@ -43,11 +58,171 @@ class SyncManager(private val context: Context, private val library: Library, pr
 
     private val deviceId: String = prefs.getString("sync_device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("sync_device", it).apply() }
     private val deviceName: String = (Build.MODEL ?: "Android").take(24)
+    private val lock = Mutex()
 
-    fun turn(v: Boolean) {
-        enabled = v; prefs.edit().putBoolean("sync_on", v).apply()
-        status = if (v) "Waiting to sync" else "Off"
+    // ----------------------------------------------------------- what was last in step
+
+    private class State {
+        var cursor = 0L
+        val shadow = HashMap<String, SyncRules.Shadow>()
+        val tabs = HashMap<String, JSONObject>()
+        val cookieHosts = HashSet<String>()
     }
+
+    private val file = File(context.filesDir, "yilan_sync.json")
+    private var state = load()
+
+    private fun load(): State = State().also { s ->
+        runCatching {
+            val o = JSONObject(file.readText())
+            s.cursor = o.optLong("cursor")
+            o.optJSONObject("shadow")?.let { m -> m.keys().forEach { k -> val a = m.getJSONArray(k); s.shadow[k] = SyncRules.Shadow(a.getString(0), a.optLong(1)) } }
+            o.optJSONObject("tabs")?.let { m -> m.keys().forEach { k -> s.tabs[k] = m.getJSONObject(k) } }
+            o.optJSONArray("hosts")?.let { a -> for (i in 0 until a.length()) s.cookieHosts += a.getString(i) }
+        }
+    }
+
+    private fun save() {
+        val o = JSONObject().put("cursor", state.cursor)
+        o.put("shadow", JSONObject().also { m -> state.shadow.forEach { (k, v) -> m.put(k, JSONArray().put(v.hash).put(v.time)) } })
+        o.put("tabs", JSONObject().also { m -> state.tabs.forEach { (k, v) -> m.put(k, v) } })
+        o.put("hosts", JSONArray(state.cookieHosts.toList()))
+        val temp = File(file.path + ".tmp")
+        temp.writeText(o.toString())
+        temp.renameTo(file)
+    }
+
+    private fun startOver() {
+        state = State()
+        file.delete()
+        prefs.edit().remove("sync_tabs").apply()
+    }
+
+    // ----------------------------------------------------------- the account
+
+    /** Returns what went wrong, in words, or null. */
+    suspend fun signIn(name: String, password: String, create: Boolean): String? = attempt {
+        accept(
+            YilanApi.call(
+                if (create) "/auth/register" else "/auth/login",
+                body = JSONObject().put("username", name.trim()).put("password", password).put("client", "phone"),
+            ),
+        )
+    }
+
+    /** A signed-in browser showed a "sign this phone in" code. */
+    suspend fun claim(code: String): String? = attempt {
+        accept(YilanApi.call("/pair/claim", body = JSONObject().put("code", code).put("client", "phone")))
+    }
+
+    /** The name of a browser that is asking to be signed in. */
+    suspend fun browserName(code: String): String? = withContext(Dispatchers.IO) {
+        runCatching { YilanApi.call("/pair/info", token, JSONObject().put("code", code)).getString("name") }.getOrNull()
+    }
+
+    suspend fun approveBrowser(code: String): String? = attempt {
+        YilanApi.call("/pair/approve", token, JSONObject().put("code", code))
+    }
+
+    private suspend fun accept(reply: JSONObject) = withContext(Dispatchers.Main) {
+        val name = reply.getJSONObject("account").getString("username")
+        // A different account starts from nothing: none of the old one's bookkeeping applies.
+        if (!name.equals(prefs.getString("ys_name", ""), ignoreCase = true)) {
+            startOver()
+            secrets.put("logins", null); loginsOn = false
+        }
+        token = reply.getString("token")
+        secrets.put("token", token!!.toByteArray())
+        account = name
+        rememberEmail(reply)
+        prefs.edit().putString("ys_name", name).apply()
+        signedIn = true
+        status = ""
+    }
+
+    private fun rememberEmail(reply: JSONObject) {
+        val a = reply.optJSONObject("account") ?: return
+        email = if (a.isNull("email")) "" else a.optString("email")
+        prefs.edit().putString("ys_email", email).apply()
+    }
+
+    suspend fun changePassword(password: String): String? = attempt {
+        YilanApi.call("/auth/password", token, JSONObject().put("password", password))
+    }
+
+    suspend fun setEmail(address: String): String? = attempt {
+        val reply = YilanApi.call("/auth/email", token, JSONObject().put("email", address.trim()))
+        withContext(Dispatchers.Main) {
+            if (reply.has("account")) rememberEmail(reply)
+            else { email = address.trim(); prefs.edit().putString("ys_email", email).apply() }
+        }
+    }
+
+    suspend fun signOut() {
+        val old = token
+        forget()
+        withContext(Dispatchers.IO) { runCatching { YilanApi.call("/auth/logout", old, JSONObject()) } }
+    }
+
+    private fun forget() {
+        token = null
+        secrets.put("token", null)
+        secrets.put("logins", null)
+        loginsOn = false
+        signedIn = false
+        devices.clear(); received.clear()
+        status = ""
+    }
+
+    private suspend fun attempt(block: suspend () -> Unit): String? = withContext(Dispatchers.IO) {
+        try {
+            block(); null
+        } catch (e: YilanApi.Failure) {
+            when (e.code) {
+                "wrong_login" -> "Wrong username or password"
+                "taken", "username_taken" -> "That username is taken"
+                "bad_username" -> "Use 3–32 letters, numbers or underscores"
+                "bad_password" -> "At least 8 characters"
+                "expired" -> "That code has expired"
+                else -> if (e.status == 429) "Too many tries. Wait a minute." else "Something went wrong. Try again."
+            }
+        } catch (e: Exception) {
+            "No connection"
+        }
+    }
+
+    // ----------------------------------------------------------- website sign-ins
+
+    /** Turns login syncing on. Returns what went wrong, or null. */
+    suspend fun enableLogins(passphrase: String): String? {
+        if (!LoginVault.supported()) return "Update Android System WebView to sync website sign-ins"
+        var error: String? = null
+        val failed = attempt {
+            val key = LoginVault.key(passphrase, account)
+            lock.withLock {
+                // If another device already stored sign-ins, the passphrase must open them.
+                val sample = pull(0).first.firstOrNull { it.getString("kind") == "ls.cookie" && !it.optBoolean("deleted") }
+                if (sample != null && LoginVault.open(key, sample.getJSONObject("value")) == null) {
+                    error = "That is not the passphrase used on your other device"
+                } else {
+                    secrets.put("logins", key)
+                    // Read everything again, so sign-ins stored earlier arrive now.
+                    state.cursor = 0
+                    state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
+                    save()
+                    withContext(Dispatchers.Main) { loginsOn = true }
+                }
+            }
+        }
+        return failed ?: error
+    }
+
+    fun disableLogins() {
+        secrets.put("logins", null)
+        loginsOn = false
+    }
+
+    // ----------------------------------------------------------- sync
 
     /** Queue a page for the user's other devices; it is uploaded on the next sync. */
     fun queueSend(url: String, title: String) {
@@ -64,133 +239,203 @@ class SyncManager(private val context: Context, private val library: Library, pr
     }
 
     private fun handledIds(): MutableSet<String> = runCatching {
-        val a = JSONArray(prefs.getString("sync_handled", "[]")); (0 until a.length()).mapTo(HashSet()) { a.getString(it) }
-    }.getOrDefault(HashSet())
+        val a = JSONArray(prefs.getString("sync_handled", "[]"))
+        (0 until a.length()).mapTo(LinkedHashSet<String>()) { a.getString(it) }
+    }.getOrDefault(LinkedHashSet())
 
-    /** Do one full pull → merge → push cycle. */
-    suspend fun run(token: String) {
-        if (busy) return
-        busy = true
-        status = "Syncing…"
-        try {
-            withContext(Dispatchers.IO) { syncOnce(token) }
-            lastSync = System.currentTimeMillis()
-            prefs.edit().putLong("sync_last", lastSync).apply()
-            status = "Up to date"
-        } catch (e: AuthExpired) {
-            status = "Sign in again to keep syncing"
-        } catch (e: Exception) {
-            status = "Sync failed: ${e.message ?: e.javaClass.simpleName}"
-        } finally {
-            busy = false
+    suspend fun run() {
+        if (token == null || lock.isLocked) return
+        lock.withLock {
+            withContext(Dispatchers.Main) { busy = true; status = "Syncing…" }
+            try {
+                withContext(Dispatchers.IO) { syncOnce() }
+                withContext(Dispatchers.Main) {
+                    lastSync = System.currentTimeMillis()
+                    prefs.edit().putLong("sync_last", lastSync).apply()
+                    status = "Up to date"
+                }
+            } catch (e: YilanApi.Failure) {
+                withContext(Dispatchers.Main) {
+                    if (e.status == 401) { forget(); status = "Sign in again to keep syncing" } else status = "Sync failed"
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("LiquidSurf", "Sync failed", e)
+                withContext(Dispatchers.Main) { status = "Sync failed" }
+            } finally {
+                withContext(Dispatchers.Main) { busy = false }
+            }
         }
     }
 
-    private class AuthExpired : Exception()
+    /** Everything the server has after [cursor], and the cursor to continue from. */
+    private fun pull(cursor: Long): Pair<List<JSONObject>, Long> {
+        var at = cursor
+        val out = ArrayList<JSONObject>()
+        do {
+            val reply = YilanApi.call("/sync?app=liquidsurf", token, JSONObject().put("cursor", at).put("changes", JSONArray()))
+            val changes = reply.getJSONArray("changes")
+            for (i in 0 until changes.length()) out += changes.getJSONObject(i)
+            at = reply.getLong("cursor")
+        } while (reply.optBoolean("hasMore"))
+        return out to at
+    }
 
-    private fun syncOnce(token: String) {
-        val fileId = findFile(token)
-        val remote = if (fileId != null) JSONObject(download(token, fileId)) else JSONObject()
+    private class Record(val local: SyncRules.Local, val value: () -> JSONObject)
 
-        // --- pull & merge
-        val rb = remote.optJSONArray("bookmarks") ?: JSONArray()
-        val rbList = (0 until rb.length()).map { rb.getJSONObject(it).let { o -> Bookmark(o.getString("u"), o.optString("t"), o.optLong("d")) } }
-        val rt = remote.optJSONObject("tomb") ?: JSONObject()
-        val rtMap = HashMap<String, Long>().also { m -> rt.keys().forEach { k -> m[k] = rt.optLong(k) } }
-        val rh = remote.optJSONArray("history") ?: JSONArray()
-        val rhList = (0 until rh.length()).map { rh.getJSONObject(it).let { o -> HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("d")) } }
-        library.mergeRemote(rbList, rtMap, rhList)
+    /** Everything on this phone, as records. Call on the main thread. */
+    private fun collect(cookies: Map<String, String>, key: ByteArray?): Map<String, Record> {
+        val out = HashMap<String, Record>()
+        fun add(kind: String, name: String, value: JSONObject, time: Long = 0L) {
+            out[SyncRules.id(kind, name)] = Record(SyncRules.Local(SyncRules.hash(canonical(value)), time)) { value }
+        }
+        library.bookmarks.forEach { add("ls.bookmark", SyncRules.hash(it.url), page(it.url, it.title, it.time)) }
+        library.readingList.forEach { add("ls.reading", SyncRules.hash(it.url), page(it.url, it.title, it.time)) }
+        library.history.forEach { add("ls.history", SyncRules.hash("${it.url}|${it.time}"), page(it.url, it.title, it.time), it.time) }
+        favorites.items.forEach { add("ls.favorite", SyncRules.hash(it.url + "|" + it.name), JSONObject().put("n", it.name).put("u", it.url).put("s", it.slot)) }
+        favorites.dismissed.forEach { add("ls.favorite", "x" + SyncRules.hash(it), JSONObject().put("x", it)) }
+        settings.exported().forEach { (name, value) -> add("ls.setting", name, value) }
+        if (key != null) cookies.forEach { (host, plain) ->
+            // Compared by the plain text: the sealed form differs every time.
+            out[SyncRules.id("ls.cookie", SyncRules.hash(host))] = Record(SyncRules.Local(SyncRules.hash(plain))) { LoginVault.seal(key, plain) }
+        }
+        return out
+    }
 
-        // --- sent pages: keep a week, add our outbox, deliver other devices' items we haven't seen
+    private fun page(url: String, title: String, time: Long) = JSONObject().put("u", url).put("t", title).put("d", time)
+
+    /** The same content always gives the same text, whatever order the keys came in. */
+    private fun canonical(o: JSONObject): String = o.keys().asSequence().sorted().joinToString("|") { "$it=${o.get(it)}" }
+
+    /** Sites worth looking at for sign-ins: what you visit, keep and have open. */
+    private fun cookieHosts(): Set<String> {
+        fun host(url: String) = runCatching { Uri.parse(url).takeIf { it.scheme == "https" }?.host }.getOrNull()
+        val out = LinkedHashSet<String>()
+        localTabs.forEach { t -> host(t.url)?.let(out::add) }
+        library.bookmarks.forEach { b -> host(b.url)?.let(out::add) }
+        favorites.items.forEach { f -> host(f.url)?.let(out::add) }
+        for (h in library.history) { if (out.size >= 300) break; host(h.url)?.let(out::add) }
+        out += state.cookieHosts
+        return out
+    }
+
+    private fun readCookies(hosts: Set<String>): Map<String, String> =
+        hosts.mapNotNull { h -> LoginVault.read(h)?.let { h to it } }.toMap()
+
+    private suspend fun syncOnce() {
+        val key = secrets.get("logins")
+        val (incoming, cursor) = pull(state.cursor)
+        val hosts = HashSet(if (key != null) withContext(Dispatchers.Main) { cookieHosts() } else emptySet())
+
+        // --- take in what other devices changed
+        var cookies = readCookies(hosts)
+        withContext(Dispatchers.Main) {
+            val before = collect(cookies, key)
+            val applied = ArrayList<JSONObject>()
+            for (r in incoming) {
+                val kind = r.getString("kind")
+                val name = r.getString("key")
+                val deleted = r.optBoolean("deleted")
+                if (kind == "ls.tab") { if (deleted) state.tabs.remove(name) else state.tabs[name] = r.getJSONObject("value"); continue }
+                if (kind == "ls.send" || (kind == "ls.cookie" && key == null)) continue
+                val id = SyncRules.id(kind, name)
+                if (SyncRules.accepts(before[id]?.local, state.shadow[id])) applied += r
+            }
+            hosts += apply(applied, key)
+            cookies = readCookies(hosts)
+            val after = collect(cookies, key)
+            for (r in applied) {
+                val id = SyncRules.id(r.getString("kind"), r.getString("key"))
+                if (r.optBoolean("deleted")) state.shadow.remove(id)
+                else after[id]?.let { state.shadow[id] = SyncRules.Shadow(it.local.hash, it.local.time) }
+            }
+        }
+        deliver(incoming)
+
+        // --- send what changed here
+        state.cookieHosts.clear(); state.cookieHosts += cookies.keys
+        val (local, changes) = withContext(Dispatchers.Main) {
+            val local = collect(cookies, key)
+            val floor = if (library.history.size >= HISTORY_CAP) library.history.last().time else 0L
+            local to SyncRules.changes(local.mapValues { it.value.local }, state.shadow, floor)
+        }
+        changes.forget.forEach(state.shadow::remove)
+
+        val now = System.currentTimeMillis()
+        fun record(kind: String, name: String, value: Any, deleted: Boolean = false) =
+            JSONObject().put("kind", kind).put("key", name).put("value", value).put("updatedAt", now).put("deleted", deleted)
+        val outgoing = ArrayList<Pair<JSONObject, () -> Unit>>()
+        for (id in changes.send) {
+            val r = local.getValue(id)
+            outgoing += record(SyncRules.kindOf(id), SyncRules.keyOf(id), r.value()) to { state.shadow[id] = SyncRules.Shadow(r.local.hash, r.local.time) }
+        }
+        for (id in changes.remove) {
+            outgoing += record(SyncRules.kindOf(id), SyncRules.keyOf(id), JSONObject.NULL, true) to { state.shadow.remove(id); Unit }
+        }
+        // This device's tabs: when they change, and once a day to say it is still around.
+        val tabs = JSONArray().also { a -> localTabs.take(40).forEach { a.put(JSONObject().put("u", it.url).put("t", it.title)) } }
+        val tabsHash = SyncRules.hash(tabs.toString() + now / 86_400_000L)
+        if (tabsHash != prefs.getString("sync_tabs", "")) {
+            val value = JSONObject().put("name", deviceName).put("time", now).put("tabs", tabs)
+            outgoing += record("ls.tab", deviceId, value) to { prefs.edit().putString("sync_tabs", tabsHash).apply() }
+        }
+        val box = JSONArray(prefs.getString("sync_outbox", "[]"))
+        for (i in 0 until box.length()) {
+            val sent = box.getJSONObject(i)
+            outgoing += record("ls.send", sent.getString("id"), sent) to { prefs.edit().putString("sync_outbox", "[]").apply() }
+        }
+
+        // In pieces the server accepts. The far-off cursor asks it to send nothing back.
+        var start = 0
+        while (start < outgoing.size) {
+            var end = start
+            var size = 0
+            while (end < outgoing.size && end - start < 400 && (end == start || size < 3_000_000)) size += outgoing[end++].first.toString().length
+            val part = outgoing.subList(start, end)
+            val body = JSONObject().put("cursor", 1_000_000_000_000L).put("changes", JSONArray().also { a -> part.forEach { a.put(it.first) } })
+            YilanApi.call("/sync?app=liquidsurf", token, body)
+            part.forEach { it.second() }
+            save()
+            start = end
+        }
+        state.cursor = cursor
+        save()
+        showDevices()
+    }
+
+    /** Returns the sites whose sign-ins arrived. */
+    private fun apply(records: List<JSONObject>, key: ByteArray?): Set<String> {
+        val hosts = HashSet<String>()
+        if (records.isEmpty()) return hosts
+        fun of(kind: String) = records.filter { it.getString("kind") == kind }
+        library.applySync(of("ls.bookmark"), of("ls.reading"), of("ls.history"))
+        favorites.applySync(of("ls.favorite"))
+        settings.applySync(of("ls.setting"))
+        if (key != null) of("ls.cookie").filter { !it.optBoolean("deleted") }.forEach { r ->
+            LoginVault.open(key, r.getJSONObject("value"))?.let { plain ->
+                LoginVault.write(plain)
+                hosts += JSONObject(plain).getString("host")
+            }
+        }
+        return hosts
+    }
+
+    private suspend fun deliver(incoming: List<JSONObject>) {
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
-        val sent = JSONArray()
-        val seen = HashSet<String>()
-        fun addSent(o: JSONObject) { if (o.optLong("time") >= weekAgo && seen.add(o.getString("id"))) sent.put(o) }
-        remote.optJSONArray("sent")?.let { a -> for (i in 0 until a.length()) addSent(a.getJSONObject(i)) }
-        JSONArray(prefs.getString("sync_outbox", "[]")).let { a -> for (i in 0 until a.length()) addSent(a.getJSONObject(i)) }
         val handled = handledIds()
-        val incoming = (0 until sent.length()).map { sent.getJSONObject(it) }
-            .filter { it.optString("from") != deviceId && it.getString("id") !in handled }
+        val pages = incoming.filter { it.getString("kind") == "ls.send" && !it.optBoolean("deleted") }.map { it.getJSONObject("value") }
+            .filter { it.optString("from") != deviceId && it.optString("id") !in handled && it.optLong("time") >= weekAgo }
             .map { SentPage(it.getString("id"), it.optString("name", "another device"), it.getString("url"), it.optString("title"), it.optLong("time")) }
+        withContext(Dispatchers.Main) { pages.forEach { p -> if (received.none { it.id == p.id }) received.add(p) } }
+    }
 
-        // --- every device's open tabs (this one refreshed, others kept as they last wrote them)
-        val devs = remote.optJSONObject("devices") ?: JSONObject()
+    private suspend fun showDevices() {
         val monthAgo = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
-        devs.keys().asSequence().toList().forEach { k -> if (devs.optJSONObject(k)?.optLong("time", 0L) ?: 0L < monthAgo) devs.remove(k) }
-        devs.put(deviceId, JSONObject().put("name", deviceName).put("time", System.currentTimeMillis())
-            .put("tabs", JSONArray().also { a -> localTabs.take(40).forEach { a.put(JSONObject().put("u", it.url).put("t", it.title)) } }))
-        val others = devs.keys().asSequence().filter { it != deviceId }.mapNotNull { k ->
-            val o = devs.optJSONObject(k) ?: return@mapNotNull null
-            val ta = o.optJSONArray("tabs") ?: JSONArray()
-            DeviceTabs(o.optString("name", "Device"), o.optLong("time"), (0 until ta.length()).mapNotNull { i ->
-                ta.optJSONObject(i)?.let { SavedTab(it.optString("u"), it.optString("t")) }?.takeIf { it.url.isNotBlank() }
+        val others = state.tabs.filter { it.key != deviceId && it.value.optLong("time") > monthAgo }.values.map { o ->
+            val a = o.optJSONArray("tabs") ?: JSONArray()
+            DeviceTabs(o.optString("name", "Device"), o.optLong("time"), (0 until a.length()).mapNotNull { i ->
+                a.optJSONObject(i)?.let { SavedTab(it.optString("u"), it.optString("t")) }?.takeIf { it.url.isNotBlank() }
             })
-        }.sortedByDescending { it.time }.toList()
-
-        // --- push
-        val out = JSONObject()
-        out.put("devices", devs)
-        out.put("v", 1)
-        out.put("bookmarks", JSONArray().also { a -> library.bookmarks.forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) } })
-        out.put("tomb", JSONObject().also { o -> library.tombstones.forEach { (k, v) -> o.put(k, v) } })
-        out.put("history", JSONArray().also { a -> library.history.take(1500).forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) } })
-        out.put("sent", sent)
-        upload(token, fileId, out.toString())
-        prefs.edit().putString("sync_outbox", "[]").apply()
-
-        devices.clear(); devices.addAll(others)
-        // Deliver on the main thread's snapshot-safe state list (SnapshotStateList is thread-safe to write).
-        incoming.forEach { p -> if (received.none { it.id == p.id }) received.add(p) }
-    }
-
-    // ----------------------------------------------------------- Drive REST (appDataFolder)
-
-    private val fileName = "liquidsurf-sync.json"
-
-    private fun open(token: String, url: String, method: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            setRequestProperty("Authorization", "Bearer $token")
-            connectTimeout = 15000; readTimeout = 20000
-        }
-
-    private fun check(c: HttpURLConnection) {
-        val code = c.responseCode
-        if (code == 401) throw AuthExpired()
-        if (code !in 200..299) throw IllegalStateException("Drive error $code")
-    }
-
-    private fun findFile(token: String): String? {
-        val q = URLEncoder.encode("name='$fileName'", "UTF-8")
-        val c = open(token, "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=$q&fields=files(id)", "GET")
-        check(c)
-        val files = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("files") ?: return null
-        return if (files.length() > 0) files.getJSONObject(0).getString("id") else null
-    }
-
-    private fun download(token: String, id: String): String {
-        val c = open(token, "https://www.googleapis.com/drive/v3/files/$id?alt=media", "GET")
-        check(c)
-        return c.inputStream.bufferedReader().readText()
-    }
-
-    private fun upload(token: String, id: String?, body: String) {
-        if (id != null) {
-            val c = open(token, "https://www.googleapis.com/upload/drive/v3/files/$id?uploadType=media", "PATCH")
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(body.toByteArray()) }
-            check(c)
-        } else {
-            val boundary = "ls" + UUID.randomUUID().toString().replace("-", "")
-            val meta = JSONObject().put("name", fileName).put("parents", JSONArray().put("appDataFolder")).toString()
-            val payload = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n" +
-                "--$boundary\r\nContent-Type: application/json\r\n\r\n$body\r\n--$boundary--"
-            val c = open(token, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", "POST")
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
-            c.outputStream.use { it.write(payload.toByteArray()) }
-            check(c)
-        }
+        }.sortedByDescending { it.time }
+        withContext(Dispatchers.Main) { devices.clear(); devices.addAll(others) }
     }
 }

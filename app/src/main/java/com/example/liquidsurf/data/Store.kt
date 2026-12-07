@@ -21,7 +21,7 @@ class BrowserStore(context: Context) {
     val library = Library(prefs)
     val session = Session(prefs)
     val favorites = FavoritesStore(prefs)
-    val sync = SyncManager(context.applicationContext, library, prefs)
+    val sync = SyncManager(context.applicationContext, library, favorites, settings, prefs)
     init {
         com.example.liquidsurf.web.SitePrefs.init(prefs)
         Thread { com.example.liquidsurf.web.AdBlock.init(context.applicationContext) }.apply { isDaemon = true }.start()
@@ -29,6 +29,86 @@ class BrowserStore(context: Context) {
 }
 
 // ----------------------------------------------------------------- settings
+
+private val SYNCED = setOf(
+    "themeMode",
+    "accentIndex",
+    "glassRefraction",
+    "searchEngine",
+    "javaScript",
+    "blockPopups",
+    "acceptCookies",
+    "block3pCookies",
+    "textZoom",
+    "restoreTabs",
+    "searchSuggestions",
+    "loadImages",
+    "autoplay",
+    "forceZoom",
+    "safeBrowsing",
+    "doNotTrack",
+    "clearOnExit",
+    "adBlock",
+    "stripTracking",
+    "blocklistUpdates",
+    "glassClarity",
+    "forceDarkPages",
+    "hapticFeedback",
+    "hideBarOnScroll",
+    "swipeAddressBar",
+    "pullToRefresh",
+    "showFullUrl",
+    "autoUpdateCheck",
+    "autoMinimize",
+    "barCompact",
+    "barSlimOnPinned",
+    "barFloatingBack",
+    "barSwipeHide",
+    "barReload",
+    "autoMinimizeSeconds",
+    "barMiddleButton",
+    "httpsOnly",
+    "externalApps",
+    "globalPrivacyControl",
+    "saveHistory",
+    "desktopByDefault",
+    "openInBackground",
+    "downloadWifiOnly",
+    "downloadNotify",
+    "devTools",
+    "newTabMode",
+    "customSearch",
+    "homepage",
+    "translateLang",
+    "startGreeting",
+    "startDate",
+    "startFavorites",
+    "startAutoSuggest",
+    "startFrequent",
+    "startReading",
+    "startBookmarks",
+    "startNews",
+    "startTileNames",
+    "startWash",
+    "startFavRows",
+    "startFrequentCount",
+    "startReadingCount",
+    "startBookmarkCount",
+    "startTileShape",
+    "newsHero",
+    "newsImages",
+    "newsShowSource",
+    "appLanguage",
+    "newsLanguage",
+    "newsCount",
+    "newsProvider",
+    "newsTopics",
+    "startWashStyle",
+    "privateSecure",
+    "lockPrivate",
+    "site_perms",
+    "site_defaults",
+)
 
 /** themeMode: 0 = follow system, 1 = light, 2 = dark. */
 class AppSettings(private val prefs: SharedPreferences) {
@@ -127,6 +207,120 @@ class AppSettings(private val prefs: SharedPreferences) {
     var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false)); private set
 
     var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false)); private set
+
+    /** The settings that follow your account, as they are stored; only ones you have ever set. */
+    fun exported(): List<Pair<String, JSONObject>> {
+        val all = prefs.all
+        return SYNCED.mapNotNull { name ->
+            val value = all[name] ?: return@mapNotNull null
+            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is String -> "s"; else -> return@mapNotNull null }
+            name to JSONObject().put("t", type).put("v", value)
+        }
+    }
+
+    fun applySync(records: List<JSONObject>) {
+        if (records.isEmpty()) return
+        val edit = prefs.edit()
+        for (r in records) {
+            val name = r.getString("key")
+            if (name !in SYNCED || r.optBoolean("deleted")) continue
+            val value = r.getJSONObject("value")
+            when (value.getString("t")) {
+                "b" -> edit.putBoolean(name, value.getBoolean("v"))
+                "i" -> edit.putInt(name, value.getInt("v"))
+                "l" -> edit.putLong(name, value.getLong("v"))
+                "s" -> edit.putString(name, value.getString("v"))
+            }
+        }
+        edit.apply()
+        val language = appLanguage
+        reload()
+        if (appLanguage != language) updateAppLanguage(appLanguage)
+        com.example.liquidsurf.web.SitePrefs.init(prefs)
+        com.example.liquidsurf.web.syncWebPrefs(this)
+    }
+
+    /** Read every setting from storage again. */
+    private fun reload() {
+        themeMode = prefs.getInt("themeMode", 0)
+        accentIndex = prefs.getInt("accentIndex", 0)
+        glassRefraction = prefs.getBoolean("glassRefraction", true)
+        searchEngineIndex = prefs.getInt("searchEngine", 0)
+        javaScript = prefs.getBoolean("javaScript", true)
+        blockPopups = prefs.getBoolean("blockPopups", true)
+        acceptCookies = prefs.getBoolean("acceptCookies", true)
+        blockThirdPartyCookies = prefs.getBoolean("block3pCookies", true)
+        textZoom = prefs.getInt("textZoom", 100)
+        restoreTabs = prefs.getBoolean("restoreTabs", true)
+        searchSuggestions = prefs.getBoolean("searchSuggestions", true)
+        loadImages = prefs.getBoolean("loadImages", true)
+        autoplay = prefs.getBoolean("autoplay", true)
+        forceZoom = prefs.getBoolean("forceZoom", false)
+        safeBrowsing = prefs.getBoolean("safeBrowsing", true)
+        doNotTrack = prefs.getBoolean("doNotTrack", false)
+        clearOnExit = prefs.getBoolean("clearOnExit", false)
+        adBlock = prefs.getBoolean("adBlock", true)
+        stripTracking = prefs.getBoolean("stripTracking", true)
+        blocklistUpdates = prefs.getBoolean("blocklistUpdates", true)
+        blocklistUpdated = prefs.getLong("blocklistUpdated", 0L)
+        glassClarity = prefs.getInt("glassClarity", 1)
+        forceDarkPages = prefs.getBoolean("forceDarkPages", false)
+        hapticFeedback = prefs.getBoolean("hapticFeedback", true)
+        hideBarOnScroll = prefs.getBoolean("hideBarOnScroll", true)
+        swipeAddressBar = prefs.getBoolean("swipeAddressBar", true)
+        pullToRefresh = prefs.getBoolean("pullToRefresh", true)
+        showFullUrl = prefs.getBoolean("showFullUrl", false)
+        autoUpdateCheck = prefs.getBoolean("autoUpdateCheck", true)
+        skippedUpdate = prefs.getString("skippedUpdate", "") ?: ""
+        autoMinimize = prefs.getBoolean("autoMinimize", true)
+        barCompact = prefs.getBoolean("barCompact", false)
+        barSlimOnPinned = prefs.getBoolean("barSlimOnPinned", true)
+        barFloatingBack = prefs.getBoolean("barFloatingBack", true)
+        barSwipeHide = prefs.getBoolean("barSwipeHide", true)
+        barReload = prefs.getBoolean("barReload", true)
+        autoMinimizeSeconds = prefs.getInt("autoMinimizeSeconds", 1)
+        barMiddleButton = prefs.getInt("barMiddleButton", 0)
+        httpsOnly = prefs.getBoolean("httpsOnly", false)
+        externalApps = prefs.getBoolean("externalApps", true)
+        globalPrivacyControl = prefs.getBoolean("globalPrivacyControl", false)
+        saveHistory = prefs.getBoolean("saveHistory", true)
+        desktopByDefault = prefs.getBoolean("desktopByDefault", false)
+        openInBackground = prefs.getBoolean("openInBackground", false)
+        downloadWifiOnly = prefs.getBoolean("downloadWifiOnly", false)
+        downloadNotify = prefs.getBoolean("downloadNotify", true)
+        devTools = prefs.getBoolean("devTools", true)
+        newTabMode = prefs.getInt("newTabMode", 0)
+        customSearch = prefs.getString("customSearch", "") ?: ""
+        homepage = prefs.getString("homepage", "") ?: ""
+        translateLang = prefs.getString("translateLang", "") ?: ""
+        startGreeting = prefs.getBoolean("startGreeting", true)
+        startDate = prefs.getBoolean("startDate", true)
+        startFavorites = prefs.getBoolean("startFavorites", true)
+        startAutoSuggest = prefs.getBoolean("startAutoSuggest", true)
+        startFrequent = prefs.getBoolean("startFrequent", false)
+        startReading = prefs.getBoolean("startReading", false)
+        startBookmarks = prefs.getBoolean("startBookmarks", false)
+        startNews = prefs.getBoolean("startNews", true)
+        startTileNames = prefs.getBoolean("startTileNames", true)
+        startWash = prefs.getBoolean("startWash", true)
+        startFavRows = prefs.getInt("startFavRows", 1)
+        startFrequentCount = prefs.getInt("startFrequentCount", 4)
+        startReadingCount = prefs.getInt("startReadingCount", 3)
+        startBookmarkCount = prefs.getInt("startBookmarkCount", 5)
+        startTileShape = prefs.getInt("startTileShape", 1)
+        newsHero = prefs.getBoolean("newsHero", true)
+        newsImages = prefs.getBoolean("newsImages", true)
+        newsShowSource = prefs.getBoolean("newsShowSource", true)
+        appLanguage = prefs.getInt("appLanguage", 0)
+        newsLanguage = prefs.getInt("newsLanguage", 0)
+        newsCount = prefs.getInt("newsCount", 20)
+        newsProvider = prefs.getString("newsProvider", "google") ?: "google"
+        newsTopics = prefs.getString("newsTopics", "TOP") ?: "TOP"
+        startWashStyle = prefs.getInt("startWashStyle", 0)
+        privateSecure = prefs.getBoolean("privateSecure", true)
+        lockPrivate = prefs.getBoolean("lockPrivate", false)
+        onboarded = prefs.getBoolean("onboarded", false)
+    }
 
     private fun putInt(k: String, v: Int) = prefs.edit().putInt(k, v).apply()
     private fun putBool(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
@@ -410,6 +604,34 @@ class Library(private val prefs: SharedPreferences) {
         importHistory(remoteHistory)
     }
 
+    /** Changes from your other devices. */
+    fun applySync(marks: List<JSONObject>, reading: List<JSONObject>, visits: List<JSONObject>) {
+        fun merge(list: SnapshotStateList<Bookmark>, records: List<JSONObject>) {
+            val byUrl = LinkedHashMap<String, Bookmark>()
+            list.forEach { byUrl[it.url] = it }
+            val gone = HashSet<String>()
+            for (r in records) {
+                if (r.optBoolean("deleted")) gone += r.getString("key")
+                else r.getJSONObject("value").let { byUrl[it.getString("u")] = Bookmark(it.getString("u"), it.optString("t"), it.optLong("d")) }
+            }
+            val next = byUrl.values.filter { SyncRules.hash(it.url) !in gone }.sortedByDescending { it.time }
+            list.clear(); list.addAll(next)
+        }
+        if (marks.isNotEmpty()) { merge(bookmarks, marks); saveBookmarks() }
+        if (reading.isNotEmpty()) { merge(readingList, reading); saveReading() }
+        if (visits.isNotEmpty()) {
+            val all = LinkedHashMap<String, HistoryEntry>()
+            history.forEach { all[SyncRules.hash("${it.url}|${it.time}")] = it }
+            for (r in visits) {
+                if (r.optBoolean("deleted")) all.remove(r.getString("key"))
+                else r.getJSONObject("value").let { all[r.getString("key")] = HistoryEntry(it.getString("u"), it.optString("t"), it.optLong("d")) }
+            }
+            val next = all.values.sortedByDescending { it.time }.take(HISTORY_CAP)
+            history.clear(); history.addAll(next)
+            saveHistory()
+        }
+    }
+
     private fun saveHistory() {
         val arr = JSONArray()
         history.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
@@ -558,6 +780,28 @@ class FavoritesStore(private val prefs: SharedPreferences) {
     }
 
     fun move(i: Int, delta: Int) { if (i in items.indices) moveTo(i, items[i].slot + delta) }
+
+    /** Changes from your other devices. */
+    fun applySync(records: List<JSONObject>) {
+        if (records.isEmpty()) return
+        for (r in records) {
+            val key = r.getString("key")
+            val value = r.optJSONObject("value")
+            if (r.optBoolean("deleted") || value == null) {
+                items.removeAll { SyncRules.hash(it.url + "|" + it.name) == key }
+                dismissed.removeAll { "x" + SyncRules.hash(it) == key }
+            } else if (value.has("x")) {
+                if (value.getString("x") !in dismissed) dismissed.add(value.getString("x"))
+            } else {
+                val next = Favorite(value.optString("n"), value.getString("u"), value.optInt("s", -1))
+                items.removeAll { it.url == next.url && it.name == next.name }
+                val slot = if (next.slot >= 0 && items.none { it.slot == next.slot }) next.slot else firstFree()
+                items.add(next.copy(slot = slot))
+            }
+        }
+        prefs.edit().putString("fav_dismissed", JSONArray(dismissed.toList()).toString()).apply()
+        save()
+    }
 
     private fun save() {
         val a = JSONArray()

@@ -104,41 +104,7 @@ import com.example.liquidsurf.ui.theme.AccentPalette
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.web.BrowserModel
 import com.example.liquidsurf.web.SearchEngines
-import com.example.liquidsurf.web.isGoogleSignedIn
 import com.example.liquidsurf.web.syncWebPrefs
-
-@Composable
-internal fun AccountCard(signedIn: Boolean, onClick: () -> Unit) {
-    val c = AppTheme.colors
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape)
-                .background(if (c.isDark) Color.White.copy(0.08f) else Color.Black.copy(0.04f))
-                .border(1.dp, c.separator.copy(alpha = 0.4f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("G", style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = Color(0xFF4285F4))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (signedIn) "Signed in to Google" else "Sign in to Google",
-                style = AppTheme.type.headline,
-                color = c.label,
-            )
-            Text(
-                if (signedIn) "Gmail, YouTube & other Google sites stay signed in here"
-                else "Signs you into Google web services (Gmail, YouTube…)",
-                style = AppTheme.type.footnote,
-                color = c.secondaryLabel,
-            )
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
-    }
-}
 
 // ---------------------------------------------------------------- clear dialog
 

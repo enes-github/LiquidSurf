@@ -106,14 +106,13 @@ import com.example.liquidsurf.ui.theme.AccentPalette
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.web.BrowserModel
 import com.example.liquidsurf.web.SearchEngines
-import com.example.liquidsurf.web.isGoogleSignedIn
 import com.example.liquidsurf.web.syncWebPrefs
 
 // ---------------------------------------------------------------- navigation
 
 internal class Cat(val id: String, val title: String, val subtitle: String, val icon: ImageVector, val tint: Color)
 
-internal val CatSync = Cat("sync", "Sync & Google", "Account, Drive sync, sending pages", Icons.Rounded.CloudSync, Color(0xFF4285F4))
+internal val CatSync = Cat("sync", "Account & Sync", "YılanSoft account, sync, sending pages", Icons.Rounded.CloudSync, Color(0xFF1796F6))
 internal val CatAutofill = Cat("autofill", "Autofill & Passwords", "Password manager, autofill service", Icons.Rounded.Key, Color(0xFF8E8E93))
 internal val CatSafety = Cat("safety", "Safety Check", "Review your protections", Icons.Rounded.VerifiedUser, Color(0xFF30D158))
 internal val CatPrivacy = Cat("privacy", "Privacy & Security", "Cookies, HTTPS, tracking, history", Icons.Rounded.Security, Color(0xFF0A84FF))
@@ -167,16 +166,15 @@ fun SettingsScreen(
     val store = LocalStore.current
     val screenBg = if (c.isDark) c.background else c.elevated
     var clearOpen by remember { mutableStateOf(false) }
-    var signedIn by remember { mutableStateOf(isGoogleSignedIn()) }
 
     val pageBody: @Composable (String?) -> Unit = { p ->
             if (p == null) {
-                SettingsHome(signedIn = signedIn, onOpen = { SettingsNav.fromAppearance = false; onPage(it) }, onDismiss = onDismiss)
+                SettingsHome(onOpen = { SettingsNav.fromAppearance = false; onPage(it) }, onDismiss = onDismiss)
             } else {
                 val cat = AllCats[p]
                 SettingsPage(title = cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss) {
                     when (p) {
-                        "sync" -> SyncPage(model, signedIn, onSignedIn = { signedIn = it }, onDismiss)
+                        "sync" -> AccountSyncPage()
                         "autofill" -> AutofillPage(model, onDismiss)
                         "safety" -> SafetyPage()
                         "privacy" -> PrivacyPage(model, onClear = { clearOpen = true })
@@ -240,7 +238,7 @@ fun SettingsScreen(
                 onDismiss = { clearOpen = false },
                 onClear = { history, cookies, cache, since ->
                     if (history) store.library.clearHistory(since)
-                    if (cookies) { model.clearCookies(); signedIn = false }
+                    if (cookies) model.clearCookies()
                     if (cache) model.clearCache()
                     clearOpen = false
                 },
@@ -250,7 +248,7 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun SettingsHome(signedIn: Boolean, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -263,7 +261,7 @@ internal fun SettingsHome(signedIn: Boolean, onOpen: (String) -> Unit, onDismiss
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Group { AccountCard(signedIn = signedIn, onClick = { onOpen("sync") }) }
+        Group { AccountCard(onClick = { onOpen("sync") }) }
         Spacer(Modifier.height(18.dp))
         NavGroup(listOf(CatSync, CatAutofill, CatSafety), onOpen)
         Spacer(Modifier.height(18.dp))

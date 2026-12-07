@@ -32,6 +32,7 @@ object SitePrefs {
 
     fun init(p: SharedPreferences) {
         prefs = p
+        map.clear()
         p.getString("site_defaults", null)?.split(",")?.forEachIndexed { i, v -> if (i < 3) defaults[i] = v.toIntOrNull() ?: 0 }
         runCatching {
             val o = JSONObject(p.getString("site_perms", "{}"))

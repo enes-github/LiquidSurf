@@ -72,7 +72,9 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.swiperefreshlayout)
-    implementation(libs.androidx.play.auth)
+    implementation(libs.play.code.scanner)
+    implementation("androidx.fragment:fragment:1.8.9")
+    implementation(libs.androidx.webkit)
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded copies too.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     testImplementation(libs.junit)

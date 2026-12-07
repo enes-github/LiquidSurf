@@ -27,7 +27,8 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended", version = "1.7.8" }
 androidx-swiperefreshlayout = { group = "androidx.swiperefreshlayout", name = "swiperefreshlayout", version = "1.1.0" }
 
-androidx-play-auth = { group = "com.google.android.gms", name = "play-services-auth", version = "21.3.0" }
+play-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version = "16.1.0" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version = "1.14.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
