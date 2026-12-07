@@ -212,12 +212,25 @@ internal fun MenuSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 6.dp),
         ) {
-            MenuRow("New Tab", Icons.Rounded.Add) {
-                onDismiss(); model.newTab(select = true)
+            // The four most used actions, side by side.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
+                QuickAction("New Tab", Icons.Rounded.Add, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true) }
+                QuickAction("Private", Icons.Rounded.VisibilityOff, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true, incognito = true) }
+                QuickAction(if (pinned >= 0) "Unpin" else "Pin", Icons.Rounded.PushPin, Modifier.weight(1f), enabled = hasPage, active = pinned >= 0) {
+                    onDismiss()
+                    tab?.let {
+                        if (pinned >= 0) favorites.remove(pinned) else {
+                            // A front page is named after the site; a deeper page after its own title.
+                            val uri = android.net.Uri.parse(it.url)
+                            val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
+                            favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
+                        }
+                        android.widget.Toast.makeText(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f), enabled = hasPage) { onDismiss(); tab?.let { shareUrl(it) } }
             }
-            MenuRow("New Private Tab", Icons.Rounded.VisibilityOff) {
-                onDismiss(); model.newTab(select = true, incognito = true)
-            }
+            MenuDivider()
             MenuRow(
                 if (bookmarked) "Remove Bookmark" else "Add Bookmark",
                 if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -225,21 +238,11 @@ internal fun MenuSheet(
             ) {
                 onDismiss(); tab?.let { library.toggleBookmark(it.url, it.title) }
             }
-            MenuRow(
-                if (pinned >= 0) "Unpin from Start Page" else "Pin to Start Page",
-                Icons.Rounded.PushPin, enabled = hasPage,
-            ) {
-                onDismiss()
-                tab?.let {
-                    if (pinned >= 0) favorites.remove(pinned) else {
-                        // A front page is named after the site; a deeper page after its own title.
-                        val uri = android.net.Uri.parse(it.url)
-                        val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
-                        favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
-                    }
-                    android.widget.Toast.makeText(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
-                }
+            val inReading = hasPage && library.isInReadingList(tab!!.url)
+            MenuRow(if (inReading) "Remove from Reading List" else "Add to Reading List", Icons.Rounded.Bookmarks, enabled = hasPage) {
+                onDismiss(); tab?.let { library.toggleReadingList(it.url, it.title) }
             }
+            MenuDivider()
             MenuRow("Find on Page", Icons.Rounded.FindInPage, enabled = hasPage) {
                 onDismiss(); onFind()
             }
@@ -250,13 +253,6 @@ internal fun MenuSheet(
             ) {
                 onDismiss(); tab?.toggleReader()
             }
-            MenuRow(
-                if (tab?.desktopSite == true) "Request Mobile Site" else "Request Desktop Site",
-                if (tab?.desktopSite == true) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows,
-                enabled = hasPage,
-            ) {
-                onDismiss(); tab?.toggleDesktopSite()
-            }
             MenuRow("Translate Page", Icons.Rounded.Translate, enabled = hasPage) {
                 onDismiss()
                 tab?.let {
@@ -264,12 +260,6 @@ internal fun MenuSheet(
                     it.load("https://translate.google.com/translate?sl=auto&tl=$lang&u=" + android.net.Uri.encode(it.url))
                 }
             }
-            val inReading = hasPage && library.isInReadingList(tab!!.url)
-            MenuRow(if (inReading) "Remove from Reading List" else "Add to Reading List", Icons.Rounded.Bookmarks, enabled = hasPage) {
-                onDismiss(); tab?.let { library.toggleReadingList(it.url, it.title) }
-            }
-            MenuRow("Site Settings", Icons.Rounded.Tune, enabled = hasPage) { onSiteSettings() }
-            MenuRow("Recently Closed Tabs", Icons.Rounded.History, enabled = model.recentlyClosed.isNotEmpty()) { onRecent() }
             MenuRow(
                 if (com.example.liquidsurf.web.PageSpeaker.speaking) "Stop Listening" else "Listen to Page",
                 Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasPage,
@@ -277,8 +267,27 @@ internal fun MenuSheet(
                 onDismiss()
                 tab?.let { com.example.liquidsurf.web.PageSpeaker.toggle(it, context, speakLang) }
             }
+            MenuRow(
+                if (tab?.desktopSite == true) "Request Mobile Site" else "Request Desktop Site",
+                if (tab?.desktopSite == true) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows,
+                enabled = hasPage,
+            ) {
+                onDismiss(); tab?.toggleDesktopSite()
+            }
+            MenuRow("Site Settings", Icons.Rounded.Tune, enabled = hasPage) { onSiteSettings() }
+            MenuDivider()
+            MenuRow("Copy Link", Icons.Rounded.ContentCopy, enabled = hasPage) {
+                onDismiss()
+                tab?.let {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url)))
+                }
+            }
             MenuRow("Send to My Devices", Icons.Rounded.Devices, enabled = hasPage && tab?.incognito == false) {
                 onDismiss(); tab?.let { LocalSyncSend(sync, it) }
+            }
+            MenuRow("Add to Home Screen", Icons.Rounded.AddToHomeScreen, enabled = hasPage) {
+                onDismiss(); tab?.let { addToHomeScreen(context, it.url, it.title, it.favicon) }
             }
             MenuRow("Print / Save as PDF", Icons.Rounded.Print, enabled = hasPage) {
                 onDismiss()
@@ -290,22 +299,6 @@ internal fun MenuSheet(
                     }
                 }
             }
-            MenuRow("Add to Home Screen", Icons.Rounded.AddToHomeScreen, enabled = hasPage) {
-                onDismiss(); tab?.let { addToHomeScreen(context, it.url, it.title, it.favicon) }
-            }
-            MenuRow("Reload", Icons.Rounded.Refresh, enabled = hasPage) {
-                onDismiss(); tab?.webView?.reload()
-            }
-            MenuRow("Copy Link", Icons.Rounded.ContentCopy, enabled = hasPage) {
-                onDismiss()
-                tab?.let {
-                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url)))
-                }
-            }
-            MenuRow("Share…", Icons.Rounded.IosShare, enabled = hasPage) {
-                onDismiss(); tab?.let { shareUrl(it) }
-            }
             MenuDivider()
             MenuRow("Bookmarks & History", Icons.Rounded.Bookmarks) {
                 onLibrary()
@@ -313,14 +306,41 @@ internal fun MenuSheet(
             MenuRow("Downloads", Icons.Rounded.Download) {
                 onDownloads()
             }
+            MenuRow("Recently Closed Tabs", Icons.Rounded.History, enabled = model.recentlyClosed.isNotEmpty()) { onRecent() }
             MenuRow("Settings", Icons.Rounded.Settings) {
                 onSettings()
+            }
+            // Reload only appears here when it isn't already in the address bar.
+            if (!LocalStore.current.settings.barReload) {
+                MenuRow("Reload", Icons.Rounded.Refresh, enabled = hasPage) { onDismiss(); tab?.webView?.reload() }
             }
             MenuDivider()
             MenuRow("Close Tab", Icons.Rounded.Close, destructive = true) {
                 onDismiss(); tab?.let { model.closeTab(it) }
             }
         }
+    }
+}
+
+/** An icon with a short name underneath, for the row at the top of the menu. */
+@Composable
+private fun QuickAction(
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val tint = if (!enabled) c.tertiaryLabel else if (active) c.accent else c.label
+    androidx.compose.foundation.layout.Column(
+        modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.height(5.dp))
+        Text(label, style = AppTheme.type.caption, color = tint, maxLines = 1)
     }
 }
 

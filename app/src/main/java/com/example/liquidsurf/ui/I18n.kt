@@ -593,6 +593,7 @@ object I18n {
         e("Customize Toolbar & Gestures", "Araç Çubuğu ve Hareketleri Özelleştir", "Leiste & Gesten anpassen", "Personalizar barra y gestos"),
         e("Folding, compact bar, buttons and swipes.", "Katlama, kompakt çubuk, düğmeler ve kaydırmalar.", "Einklappen, kompakte Leiste, Tasten und Wischgesten.", "Plegado, barra compacta, botones y gestos."),
         e("Offline · Try Again", "Çevrimdışı · Tekrar Dene", "Offline · Erneut versuchen", "Sin conexión · Reintentar"),
+        e("Private", "Gizli", "Privat", "Privada"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
