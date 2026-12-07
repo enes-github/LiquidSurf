@@ -1,8 +1,5 @@
 package com.example.liquidsurf.ui
 
-import com.example.liquidsurf.ui.glass.colorUnder
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.compositeOver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -569,10 +566,6 @@ internal fun TabsIsland(
     onLongClick: () -> Unit,
 ) {
     val c = AppTheme.colors
-    // The counter keeps the accent while it reads well; over a surface where it wouldn't, it turns darker
-    // (or lighter on a dark one).
-    val surface = remember(backdrop, backdrop.snapshot, backdrop.background, style.tint) { style.tint.compositeOver(backdrop.colorUnder(0.9f)) }
-    val ink by androidx.compose.animation.animateColorAsState(readableOn(surface, c.accent), tween(250), label = "tabInk")
     val scope = rememberCoroutineScope()
     val real = androidx.compose.ui.platform.LocalHapticFeedback.current
     val hapticsOn = LocalStore.current.settings.hapticFeedback
@@ -648,10 +641,10 @@ internal fun TabsIsland(
             // Icon: the tab count/private glyph melts into a + as the hold progresses.
             Box(Modifier.graphicsLayer { alpha = 1f - hold.value; val k = 1f - 0.25f * hold.value; scaleX = k; scaleY = k }, contentAlignment = Alignment.Center) {
                 if (isPrivate) {
-                    Icon(Icons.Rounded.VisibilityOff, "Tabs", tint = ink, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.VisibilityOff, "Tabs", tint = c.accent, modifier = Modifier.size(22.dp))
                 } else {
                     Box(
-                        Modifier.size(24.dp).border(2.dp, ink, RoundedCornerShape(7.dp)),
+                        Modifier.size(24.dp).border(2.dp, c.accent, RoundedCornerShape(7.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -668,14 +661,14 @@ internal fun TabsIsland(
                             Text(
                                 if (n > 99) ":)" else "$n",
                                 style = AppTheme.type.caption2.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                color = ink,
+                                color = c.accent,
                             )
                         }
                     }
                 }
             }
             Icon(
-                Icons.Rounded.Add, "New tab", tint = ink,
+                Icons.Rounded.Add, "New tab", tint = c.accent,
                 modifier = Modifier.size(28.dp).graphicsLayer {
                     alpha = hold.value
                     rotationZ = (1f - hold.value) * -90f
@@ -902,16 +895,3 @@ internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = 
 }
 
 // ---------------------------------------------------------------- menu sheet
-
-/** [accent] if it has enough contrast on [surface], else a darker or lighter shade of it. */
-private fun readableOn(surface: Color, accent: Color): Color {
-    fun contrast(a: Color, b: Color): Float {
-        val la = a.luminance() + 0.05f
-        val lb = b.luminance() + 0.05f
-        return if (la > lb) la / lb else lb / la
-    }
-    if (contrast(accent, surface) >= 3.2f) return accent
-    val dark = androidx.compose.ui.graphics.lerp(accent, Color.Black, 0.7f)
-    val light = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.8f)
-    return if (contrast(dark, surface) >= contrast(light, surface)) dark else light
-}
