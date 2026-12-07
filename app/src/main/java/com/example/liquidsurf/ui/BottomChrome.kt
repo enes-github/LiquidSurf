@@ -241,7 +241,7 @@ internal fun BottomChrome(
                             }
                             .clip(CircleShape)
                             .liquidGlass(backdrop, style)
-                            .bounceClick(pressedScale = 0.9f) { tab.webView.goBack() },
+                            .bounceClick(pressedScale = 0.9f) { tab.goBackSmart() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.ArrowBackIosNew, "Back", tint = c.accent, modifier = Modifier.size(22.dp))
@@ -316,7 +316,7 @@ internal fun BottomChrome(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack) { tab.webView.goBack() }
+                        ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack) { tab.goBackSmart() }
                         ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward) { tab.webView.goForward() }
                         when (prefs.barMiddleButton) {
                             1 -> ToolbarButton(Icons.Rounded.Add, "New Tab") { onNewTab() }

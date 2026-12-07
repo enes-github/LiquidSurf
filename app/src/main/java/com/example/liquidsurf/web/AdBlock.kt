@@ -98,6 +98,17 @@ object AdBlock {
     fun enabledFor(pageHost: String?): Boolean =
         WebPrefs.adBlock && (pageHost == null || SitePrefs.get(pageHost, SitePrefs.ADS) != SitePrefs.OFF)
 
+    /** Whether [host] is on the list (without counting it as a blocked request). */
+    fun isListed(host: String?): Boolean {
+        var h = host?.lowercase() ?: return false
+        while (true) {
+            if (h in hosts) return true
+            val dot = h.indexOf('.')
+            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false
+            h = h.substring(dot + 1)
+        }
+    }
+
     fun shouldBlock(host: String?): Boolean {
         if (host.isNullOrEmpty()) return false
         var h = host.lowercase()

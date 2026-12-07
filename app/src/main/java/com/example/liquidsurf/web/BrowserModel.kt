@@ -89,7 +89,44 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var onPageCommitted: ((String, String) -> Unit)? = null
 
     /** Called when the page opens a new window (target=_blank / window.open). Set by the model. */
-    var onOpenWindow: ((android.os.Message) -> Unit)? = null
+    var onOpenWindow: ((android.os.Message, Boolean) -> Unit)? = null
+    /** For a pop-up waiting to be judged: called with the first address it wants. Returns true to drop it. */
+    var judgePopup: ((String) -> Boolean)? = null
+    /** An address that tried to take over this page and was stopped. */
+    var onBlockedNavigation: ((String) -> Unit)? = null
+
+    // Redirect traps: pages that moved on by themselves, which Back must step over.
+    private val bouncers = HashSet<String>()
+    private var startedUrl: String? = null
+    private var startedAt = 0L
+    internal var touchedAt = 0L
+
+    private fun noteNavigation(next: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val previous = startedUrl
+        if (previous != null && previous != next && now - startedAt < 3500 && touchedAt < startedAt) bouncers.add(previous)
+        startedUrl = next
+        startedAt = now
+    }
+
+    /**
+     * Back, stepping over pages that only redirect and over ad pages. Returns false when there is nothing
+     * real to go back to (so the caller can close the tab or return to where it came from).
+     */
+    fun goBackSmart(): Boolean {
+        if (!webView.canGoBack()) return false
+        val list = webView.copyBackForwardList()
+        var i = list.currentIndex - 1
+        while (i >= 0) {
+            val u = list.getItemAtIndex(i).url
+            if (u !in bouncers && !(AdBlock.enabledFor(null) && AdBlock.isListed(Uri.parse(u).host))) break
+            i--
+        }
+        if (i < 0) return false
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        webView.goBackOrForward(i - list.currentIndex)
+        return true
+    }
 
     /** A restored URL not yet loaded (lazy session restore); loaded when the tab is shown. */
     internal var pendingUrl: String? = null
@@ -149,6 +186,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     init {
+        webView.setOnTouchListener { _, _ -> touchedAt = android.os.SystemClock.uptimeMillis(); false }
         mobileUa = webView.settings.userAgentString
         applyPrefs()
         if (WebPrefs.desktopByDefault) {
@@ -159,6 +197,16 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val scheme = request.url.scheme ?: return false
+                if (request.isForMainFrame) {
+                    val target = request.url.toString()
+                    if (judgePopup?.invoke(target) == true) return true
+                    // An ad network trying to take over the page: stay where we are.
+                    if ((scheme == "http" || scheme == "https") && url.isNotBlank() && AdBlock.enabledFor(pageHost) &&
+                        AdBlock.isListed(request.url.host) && request.url.host != pageHost
+                    ) { onBlockedNavigation?.invoke(target); return true }
+                    // Pages may not launch other apps unless you tapped.
+                    if (scheme != "http" && scheme != "https" && !request.hasGesture() && !request.isRedirect) return true
+                }
                 if (request.isForMainFrame && (scheme == "http" || scheme == "https")) { pageHost = request.url.host; applySiteRules(pageHost) }
                 if (WebPrefs.stripTracking && request.isForMainFrame && (scheme == "http" || scheme == "https") && request.hasGesture()) {
                     val clean = LinkCleaner.clean(request.url.toString())
@@ -205,6 +253,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
                 loading = true
                 loadError = null
+                if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) view.stopLoading() }
                 // Treat about:blank as "no page", so the Start Page shows (Home button).
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
                 if (u != null) {
@@ -280,8 +329,13 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 isUserGesture: Boolean,
                 resultMsg: android.os.Message,
             ): Boolean {
+                // Windows opened without a tap are always pop-ups.
+                if (WebPrefs.blockPopups && !isUserGesture) return false
                 val handler = onOpenWindow ?: return false
-                handler(resultMsg)
+                val onLink = view.hitTestResult.type.let {
+                    it == WebView.HitTestResult.SRC_ANCHOR_TYPE || it == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                }
+                handler(resultMsg, onLink)
                 return true
             }
 
@@ -797,20 +851,50 @@ class BrowserModel(
         persist()
     }
 
+    /** The address of the last pop-up or take-over we stopped (shown briefly, with "Open"). */
+    var blockedPopup by mutableStateOf<String?>(null)
+
+    private fun discardPopup(popup: BrowserTab) {
+        val i = tabs.indexOf(popup)
+        if (i < 0) return
+        val current = tabs.getOrNull(currentIndex)
+        tabs.removeAt(i)
+        currentIndex = (if (current != null && current !== popup) tabs.indexOf(current) else i - 1).coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+        popup.destroy()
+        persist()
+    }
+
     private fun wire(tab: BrowserTab) {
         tab.onRendererGone = { rebuild(tab) }
         tab.onPageCommitted = { u, t ->
             if (!tab.incognito && WebPrefs.saveHistory) onHistory?.invoke(u, t)
             persist()
         }
-        tab.onOpenWindow = { msg ->
+        tab.onBlockedNavigation = { blockedPopup = it }
+        tab.onOpenWindow = { msg, onLink ->
             // Give the engine a fresh tab's WebView to load the popup into.
             val popup = BrowserTab(ids.incrementAndGet(), appContext, tab.incognito)
             popup.awaitingPopup = true
             popup.openerId = tab.id
             wire(popup)
             tabs.add(popup)
-            if (!WebPrefs.openInBackground) currentIndex = tabs.lastIndex
+            // A tapped link opens straight away. Anything else waits until we see where it goes: sign-in and
+            // same-site windows open, ads and other strangers are held back.
+            val judge = WebPrefs.blockPopups && !onLink
+            if (!judge && !WebPrefs.openInBackground) currentIndex = tabs.lastIndex
+            popup.judgePopup = { target ->
+                popup.judgePopup = null
+                val host = Uri.parse(target).host
+                val listed = AdBlock.enabledFor(tab.pageHost) && AdBlock.isListed(host)
+                val trusted = host != null && (PopupRules.sameSite(host, tab.pageHost) || PopupRules.isSignIn(host))
+                val drop = listed || (judge && !trusted && target.startsWith("http"))
+                // Removing a WebView from inside its own callback isn't allowed, so do it just after.
+                popup.webView.post {
+                    if (drop) { discardPopup(popup); blockedPopup = target }
+                    else if (judge && !WebPrefs.openInBackground && popup in tabs) { currentIndex = tabs.indexOf(popup); persist() }
+                }
+                drop
+            }
             val transport = msg.obj as WebView.WebViewTransport
             transport.webView = popup.webView
             msg.sendToTarget()

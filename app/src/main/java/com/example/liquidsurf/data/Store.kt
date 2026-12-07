@@ -64,6 +64,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var swipeAddressBar by mutableStateOf(prefs.getBoolean("swipeAddressBar", true)); private set
     var pullToRefresh by mutableStateOf(prefs.getBoolean("pullToRefresh", true)); private set
     var showFullUrl by mutableStateOf(prefs.getBoolean("showFullUrl", false)); private set
+    var autoUpdateCheck by mutableStateOf(prefs.getBoolean("autoUpdateCheck", true)); private set
+    var skippedUpdate by mutableStateOf(prefs.getString("skippedUpdate", "") ?: ""); private set
     var autoMinimize by mutableStateOf(prefs.getBoolean("autoMinimize", true)); private set
     var barCompact by mutableStateOf(prefs.getBoolean("barCompact", false)); private set
     var barSlimOnPinned by mutableStateOf(prefs.getBoolean("barSlimOnPinned", true)); private set
@@ -186,6 +188,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateSwipeAddressBar(v: Boolean) { swipeAddressBar = v; putBool("swipeAddressBar", v) }
     fun updatePullToRefresh(v: Boolean) { pullToRefresh = v; putBool("pullToRefresh", v) }
     fun updateShowFullUrl(v: Boolean) { showFullUrl = v; putBool("showFullUrl", v) }
+    fun updateAutoUpdateCheck(v: Boolean) { autoUpdateCheck = v; putBool("autoUpdateCheck", v) }
+    fun updateSkippedUpdate(v: String) { skippedUpdate = v; prefs.edit().putString("skippedUpdate", v).apply() }
     fun updateAutoMinimize(v: Boolean) { autoMinimize = v; putBool("autoMinimize", v) }
     fun updateBarCompact(v: Boolean) { barCompact = v; putBool("barCompact", v) }
     fun updateBarSlimOnPinned(v: Boolean) { barSlimOnPinned = v; putBool("barSlimOnPinned", v) }

@@ -141,7 +141,7 @@ internal val AllCats = listOf(CatSync, CatAutofill, CatSafety, CatPrivacy, CatSi
 fun settingsParent(p: String?): String? = when (p) {
     "newsfeed" -> "startpage"
     "guide" -> "help"
-    "startpage" -> if (SettingsNav.fromAppearance) "appearance" else null
+    "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
 
@@ -376,10 +376,17 @@ internal fun TextFieldRow(label: String, value: String, placeholder: String, onC
 internal fun ValueRow(title: String, value: String) {
     val c = AppTheme.colors
     PaddedRow {
-        Text(title, style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text(value, style = AppTheme.type.subhead, color = c.secondaryLabel, maxLines = 2, modifier = Modifier.weight(1.3f, fill = false),
-            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        if (value.length <= 18) {
+            Text(title, style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = AppTheme.type.subhead, color = c.secondaryLabel, maxLines = 1)
+        } else {
+            // A long value sits under its title and reads from the left.
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Text(title, style = AppTheme.type.callout, color = c.label)
+                Text(value, style = AppTheme.type.subhead, color = c.secondaryLabel)
+            }
+        }
     }
 }
 

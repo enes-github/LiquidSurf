@@ -373,6 +373,11 @@ internal fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String
         ActionRow("Customize Start Page", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("startpage") }
     }
     Note("Favorites, news, sections, icon shape and background colours.")
+    GroupLabel("Toolbar")
+    Group {
+        ActionRow("Customize Toolbar & Gestures", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("toolbar") }
+    }
+    Note("Folding, compact bar, buttons and swipes.")
     GroupLabel("Liquid Glass")
     Group {
         ToggleRow("Glass Refraction", "Bend light at the edges of glass", st.glassRefraction) { st.updateGlassRefraction(it) }
@@ -919,6 +924,10 @@ internal fun ColumnScope.AboutPage() {
         ValueRow("Engine", "Chromium WebView $webView")
         RowDivider()
         ValueRow("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+    }
+    val updatePrefs = LocalStore.current.settings
+    Group {
+        ToggleRow("Check for Updates Automatically", "Look for a new version when the app starts", updatePrefs.autoUpdateCheck) { updatePrefs.updateAutoUpdateCheck(it) }
     }
     GroupLabel("Updates")
     Group {

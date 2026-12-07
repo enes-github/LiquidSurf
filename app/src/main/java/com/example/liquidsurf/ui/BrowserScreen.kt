@@ -630,15 +630,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         }
 
-        // Downloads — in-app list backed by the system download manager.
-        AnimatedVisibility(
-            downloadsOpen,
-            enter = fadeIn() + androidx.compose.animation.slideInVertically { it / 6 },
-            exit = fadeOut() + androidx.compose.animation.slideOutVertically { it / 6 },
-        ) {
-            Box(Modifier.predictiveBackLook { downloadsBack.value }) { DownloadsSheet(onDismiss = { downloadsOpen = false }) }
-        }
-
         // Settings — a full Chromium-style settings screen.
         AnimatedVisibility(
             settingsOpen,
@@ -651,10 +642,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     model = model,
                     page = settingsPage,
                     onPage = { settingsPage = it },
-                    onDownloads = { settingsOpen = false; downloadsOpen = true },
+                    onDownloads = { downloadsOpen = true },
                     onDismiss = { settingsOpen = false; settingsPage = null },
                 )
             }
+        }
+
+        // Downloads — in-app list backed by the system download manager.
+        AnimatedVisibility(
+            downloadsOpen,
+            enter = fadeIn() + androidx.compose.animation.slideInVertically { it / 6 },
+            exit = fadeOut() + androidx.compose.animation.slideOutVertically { it / 6 },
+        ) {
+            Box(Modifier.predictiveBackLook { downloadsBack.value }) { DownloadsSheet(onDismiss = { downloadsOpen = false }) }
         }
 
         // Library (bookmarks + history) — a full screen.
@@ -782,7 +782,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         val t = tab
         when {
             t == null -> hostActivity?.moveTaskToBack(true)
-            t.webView.canGoBack() -> t.webView.goBack()
+            t.goBackSmart() -> Unit
             t.openerId != null && model.tabs.any { it.id == t.openerId } -> {
                 val opener = model.tabs.first { it.id == t.openerId }
                 model.closeTab(t)
@@ -792,6 +792,38 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             t.cameFromHome && !t.isBlank -> t.showStartPage()
             else -> hostActivity?.moveTaskToBack(true)
         }
+    }
+    // A page opened from Settings (help, accounts, issues…): Back from its first page returns to Settings.
+    var openedFromSettings by remember { mutableStateOf<Pair<Long, String?>?>(null) }
+    var tabsInSettings by remember { mutableStateOf(emptySet<Long>()) }
+    var lastSettingsPage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settingsOpen, settingsPage) {
+        if (settingsOpen) {
+            tabsInSettings = model.tabs.map { it.id }.toSet()
+            if (settingsPage != null) lastSettingsPage = settingsPage
+        } else {
+            val opened = model.current
+            if (opened != null && tabsInSettings.isNotEmpty() && opened.id !in tabsInSettings && opened.id != model.signInTabId) {
+                openedFromSettings = opened.id to lastSettingsPage
+            }
+            tabsInSettings = emptySet()
+        }
+    }
+    val fromSettings = openedFromSettings
+    BackHandler(
+        enabled = fromSettings != null && tab?.id == fromSettings.first && !tab.canGoBack &&
+            !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen,
+    ) {
+        tab?.let { model.closeTab(it); model.finalizeClose() }
+        settingsPage = fromSettings?.second
+        settingsOpen = true
+        openedFromSettings = null
+    }
+    StartupDialogs(model)
+    // A pop-up we held back: say so, with a way to open it anyway.
+    model.blockedPopup?.let { address ->
+        LaunchedEffect(address) { kotlinx.coroutines.delay(5000); model.blockedPopup = null }
+        BlockedPopupPill(address, onOpen = { model.blockedPopup = null; model.newTab(url = address, select = true) }, onDismiss = { model.blockedPopup = null })
     }
     // Private tabs can require your fingerprint / screen lock.
     val privateLocked = store.settings.lockPrivate && tab?.incognito == true && !com.example.liquidsurf.web.PrivateLock.unlocked
@@ -1124,3 +1156,21 @@ private const val PINNED_BOTTOM_JS = """
  return '';
 }catch(e){return ''}})()
 """
+
+@Composable
+private fun BlockedPopupPill(address: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).clip(CircleShape)
+                .background(c.elevated).border(0.5.dp, c.label.copy(alpha = 0.12f), CircleShape)
+                .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Pop-up blocked", style = AppTheme.type.subhead, color = c.label,
+                modifier = Modifier.clickable(onClick = onDismiss).padding(vertical = 8.dp))
+            Text("Open", style = AppTheme.type.headline, color = c.accent,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 8.dp))
+        }
+    }
+}
