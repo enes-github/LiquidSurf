@@ -378,20 +378,43 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // bar. Like Safari: the page ends just above a slimmer folded pill, the margin behind it takes the page's own
     // bottom colour so it reads as part of the site, and opening the bar floats over the page without resizing it.
     var pinnedBottom by remember(tab?.id, tab?.url) { mutableStateOf(false) }
-    var pinnedColor by remember(tab?.id, tab?.url) { mutableStateOf(Color.Black) }
+    val startColor = tab?.themeColor?.let { Color(it) } ?: c.background
+    var pinnedColor by remember(tab?.id, tab?.url) { mutableStateOf(startColor) }
     LaunchedEffect(tab?.id, tab?.url) {
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
+        // Checked again and again, both ways: a player that closes or a banner that goes away gives the
+        // full glass bar back. Two clear "no"s in a row are needed, so it doesn't flicker.
+        var misses = 0
         while (true) {
-            kotlinx.coroutines.delay(if (pinnedBottom) 2000L else 800L)
+            kotlinx.coroutines.delay(800L)
             t.webView.evaluateJavascript(PINNED_BOTTOM_JS) { r ->
-                val rgb = Regex("[0-9]+").findAll(r.orEmpty()).map { it.value.toInt() }.take(3).toList()
-                if (rgb.size == 3) { pinnedColor = Color(rgb[0], rgb[1], rgb[2]); pinnedBottom = true }
+                when {
+                    r == null -> {}
+                    r.contains("yes") -> { misses = 0; pinnedBottom = true }
+                    r.contains("no") -> if (++misses >= 2) pinnedBottom = false
+                }
             }
         }
     }
     val slim = pinnedBottom && !homeMode && store.settings.barSlimOnPinned
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
+    // The margin takes the colour actually on screen along the page's bottom edge (images, video and
+    // gradients included), read from the pixels rather than guessed from the page's styles.
+    val sampling = pageBottom > 0.dp && minimized && !overlayActive && !model.switcherOpen && !libraryOpen && !downloadsOpen
+    LaunchedEffect(sampling, tab?.id, tab?.url) {
+        if (!sampling) return@LaunchedEffect
+        val window = view.context.findActivityWindow() ?: return@LaunchedEffect
+        val strip = Bitmap.createBitmap(48, 2, Bitmap.Config.ARGB_8888)
+        while (true) {
+            kotlinx.coroutines.delay(350L)
+            val edge = view.height - with(density) { pageBottom.roundToPx() }
+            if (edge < 8 || view.width <= 0) continue
+            if (pixelCopy(window, android.graphics.Rect(0, edge - 5, view.width, edge - 1), strip)) {
+                pinnedColor = dominantColor(strip)
+            }
+        }
+    }
     // Over such a page the bar doesn't sample the page live: it frosts the margin's own colour.
     val solid = com.example.liquidsurf.ui.glass.rememberSolidBackdrop(pinnedColor)
 
@@ -1155,23 +1178,44 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
     }
 }
 
+/** The most common colour in [bitmap] (similar shades counted together, then averaged). */
+private fun dominantColor(bitmap: Bitmap): Color {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val common = pixels.groupBy { (it ushr 20 and 0xF shl 8) or (it ushr 12 and 0xF shl 4) or (it ushr 4 and 0xF) }
+        .maxByOrNull { it.value.size }?.value ?: return Color.Black
+    return Color(
+        common.sumOf { android.graphics.Color.red(it) } / common.size,
+        common.sumOf { android.graphics.Color.green(it) } / common.size,
+        common.sumOf { android.graphics.Color.blue(it) } / common.size,
+    )
+}
+
 /**
- * The page's bottom colour as "rgb(r, g, b)" when something is pinned where the bar sits (a player filling the
- * screen, or a fixed element at the bottom edge); "" otherwise.
+ * "yes" when something is pinned where the bar sits: a player filling the screen, a bar fixed to the bottom
+ * edge, or a full-screen app that doesn't scroll. Small floating buttons don't count.
  */
 private const val PINNED_BOTTOM_JS = """
 (function(){try{
- var d=document.documentElement,b=document.body;if(!b)return '';var h=window.innerHeight,w=window.innerWidth;
- function color(e){while(e){var c=getComputedStyle(e).backgroundColor;if(c&&c!=='transparent'&&!/, ?0\)$/.test(c))return c;e=e.parentElement;}return 'rgb(255, 255, 255)';}
+ var d=document.documentElement,b=document.body;if(!b)return 'no';var h=window.innerHeight,w=window.innerWidth;
  var big=document.querySelectorAll('video,iframe');
- for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90)return 'rgb(0, 0, 0)';}
- var xs=[0.5,0.12,0.88],ys=[h-4,h-48];
+ for(var k=0;k<big.length;k++){var r=big[k].getBoundingClientRect();if(r.height>h*0.6&&r.width>w*0.8&&r.bottom>h-90&&r.top<h*0.4&&getComputedStyle(big[k]).visibility!=='hidden')return 'yes';}
+ var scrolls=(d.scrollHeight-h)>250;
+ var xs=[0.5,0.15,0.85],ys=[h-4,h-30];
  for(var i=0;i<xs.length;i++)for(var j=0;j<ys.length;j++){
-  var e=document.elementFromPoint(w*xs[i],ys[j]),s=e;
-  while(e&&e!==b&&e!==d){if(e.tagName==='VIDEO')return 'rgb(0, 0, 0)';if(getComputedStyle(e).position==='fixed')return color(s);e=e.parentElement;}
+  var e=document.elementFromPoint(w*xs[i],ys[j]);
+  while(e&&e!==b&&e!==d){
+   if(e.tagName==='VIDEO'){var v=e.getBoundingClientRect();if(v.width>w*0.8&&v.height>h*0.5)return 'yes';}
+   if(getComputedStyle(e).position==='fixed'){
+    var f=e.getBoundingClientRect(),atBottom=f.bottom>h-8,wide=f.width>w*0.8;
+    if(atBottom&&wide&&f.height>28&&f.height<h*0.4)return 'yes';
+    if(atBottom&&wide&&f.height>h*0.9&&!scrolls)return 'yes';
+   }
+   e=e.parentElement;
+  }
  }
- return '';
-}catch(e){return ''}})()
+ return 'no';
+}catch(e){return 'no'}})()
 """
 
 @Composable
