@@ -1,5 +1,7 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
@@ -189,6 +191,11 @@ fun TabSwitcher(
     // 0 = all tabs, 1 = private tabs only, 2 = tab groups only
     var filter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var pillOpen by remember { mutableStateOf(false) }
+    // Multi-select (••• → Select Tabs).
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<Long>()) }
+    fun endSelect() { selecting = false; picked = emptySet() }
+    androidx.activity.compose.BackHandler(enabled = selecting) { endSelect() }
     var recentOpen by remember { mutableStateOf(false) }
     val linkContext = androidx.compose.ui.platform.LocalContext.current
     androidx.activity.compose.BackHandler(enabled = recentOpen) { recentOpen = false }
@@ -326,6 +333,7 @@ fun TabSwitcher(
                     when (entry) {
                         is Entry.Single -> {
                             val tab = entry.tab
+                            Box(Modifier.animateItem().zIndex(if (dragId == tab.id) 2f else 0f)) {
                             TabCard(
                                 tab = tab,
                                 selected = tab === model.current,
@@ -337,8 +345,6 @@ fun TabSwitcher(
                                 onTogglePin = { model.togglePin(tab) },
                                 onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, tab, dismiss, onDone) } },
                                 modifier = Modifier
-                                    .animateItem()
-                                    .zIndex(if (dragId == tab.id) 2f else 0f)
                                     .onGloballyPositioned { tabBounds[tab.id] = it.boundsInRoot() },
                                 onGroupStart = { root ->
                                     dragId = tab.id
@@ -364,19 +370,30 @@ fun TabSwitcher(
                                 onClick = { model.selectTab(tab); onDone() },
                                 onClose = { model.closeTab(tab) },
                             )
+                            if (selecting) PickOverlay(tab.id in picked, Modifier.matchParentSize()) {
+                                picked = if (tab.id in picked) picked - tab.id else picked + tab.id
+                            }
+                            }
                         }
                         is Entry.Group -> {
                             val g = entry.group
+                            Box(Modifier.animateItem()) {
                             GroupCard(
                                 group = g,
                                 tabs = model.tabsInGroup(g.id),
                                 dropHighlight = dropGroup == g.id || confirmGroup == g.id,
                                 onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> GroupMenuContent(model, g, dismiss, onDone, onRename = { renameTarget = g }) } },
                                 modifier = Modifier
-                                    .animateItem()
                                     .onGloballyPositioned { groupBounds[g.id] = it.boundsInRoot() },
                                 onClick = { openGroupId = g.id },
                             )
+                            if (selecting) {
+                                // A group is picked or unpicked as a whole.
+                                val members = model.tabsInGroup(g.id).map { it.id }.toSet()
+                                val all = members.isNotEmpty() && picked.containsAll(members)
+                                PickOverlay(all, Modifier.matchParentSize()) { picked = if (all) picked - members else picked + members }
+                            }
+                            }
                         }
                     }
                 }
@@ -391,8 +408,44 @@ fun TabSwitcher(
                 onSelect = { filter = it },
             )
 
+            // While selecting, the bottom bar becomes the actions for the picked tabs.
+            if (selecting) {
+                val chosen = model.tabs.filter { it.id in picked }
+                val library = com.example.liquidsurf.data.LocalStore.current.library
+                SelectionBar(
+                    backdrop = backdrop,
+                    count = chosen.size,
+                    allPinned = chosen.isNotEmpty() && chosen.all { it.pinned },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onAll = { picked = if (chosen.size == model.tabs.size) emptySet() else model.tabs.map { it.id }.toSet() },
+                    onDone = { endSelect() },
+                    onGroup = {
+                        val group = model.newGroupWith(chosen.first())
+                        chosen.drop(1).forEach { model.addToGroup(it, group.id) }
+                        endSelect()
+                    },
+                    onBookmark = {
+                        val fresh = chosen.filter { !it.isBlank && !library.isBookmarked(it.url) }
+                        fresh.forEach { library.toggleBookmark(it.url, it.title) }
+                        android.widget.Toast.makeText(linkContext, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
+                        endSelect()
+                    },
+                    onShare = {
+                        val text = tabLinks(chosen)
+                        if (text.isNotEmpty()) linkContext.startActivity(android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), "Share",
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    onPin = {
+                        val pin = !chosen.all { it.pinned }
+                        chosen.filter { it.pinned != pin }.forEach { model.togglePin(it) }
+                        endSelect()
+                    },
+                    onClose = { model.closeTabs(chosen); endSelect() },
+                )
+            }
             // Bottom glass toolbar.
-            Row(
+            if (!selecting) Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
                     .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -416,6 +469,7 @@ fun TabSwitcher(
                         .onGloballyPositioned { closeAllAnchor = it.boundsInRoot() }
                         .clickable(enabled = !pillOpen, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
+                                SwitcherMenuRow("Select Tabs", Icons.Rounded.CheckCircle) { dismiss(); selecting = true }
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
                                 SwitcherMenuRow("Copy All Links", Icons.Rounded.ContentCopy) {
                                     dismiss()
@@ -926,6 +980,8 @@ private fun TabCard(
                         var dx = 0f
                         var dy = 0f
                         var phase = 0   // 0 tap · 1 lift/group · 2 swipe-close · 3 vertical scroll
+                        var decidedAt = down.uptimeMillis
+                        var decidedPos = down.position
                         if (onGroupStart != null || onMenu != null) {
                             scope.launch { hold.snapTo(0f); hold.animateTo(1f, tween(holdMs.toInt(), easing = LinearEasing)) }
                             // Exactly holdMs of stillness = a hold. A real timer, so a perfectly still finger
@@ -939,6 +995,7 @@ private fun TabCard(
                                         dx = ch.position.x - down.position.x
                                         dy = ch.position.y - down.position.y
                                         if (abs(dx) > liftSlop || abs(dy) > liftSlop) {
+                                            decidedAt = ch.uptimeMillis; decidedPos = ch.position
                                             phase = if (abs(dx) > abs(dy)) 2 else 3
                                             return@withTimeoutOrNull true
                                         }
@@ -956,6 +1013,7 @@ private fun TabCard(
                                 dx = ch.position.x - down.position.x
                                 dy = ch.position.y - down.position.y
                                 if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                                    decidedAt = ch.uptimeMillis; decidedPos = ch.position
                                     phase = if (abs(dx) > abs(dy)) 2 else 3
                                     break
                                 }
@@ -988,11 +1046,14 @@ private fun TabCard(
                             2 -> {
                                 var crossed = false
                                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                // A quick flick may be over after one more event: keep what we already saw.
+                                tracker.addPosition(down.uptimeMillis, down.position)
+                                tracker.addPosition(decidedAt, decidedPos)
                                 scope.launch { offsetX.snapTo(dx) }
                                 while (true) {
                                     val e = awaitPointerEvent()
                                     val ch = e.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) break
+                                    if (!ch.pressed) { dx += ch.positionChangeIgnoreConsumed().x; tracker.addPosition(ch.uptimeMillis, ch.position); ch.consume(); break }
                                     val move = ch.positionChangeIgnoreConsumed().x
                                     ch.consume()
                                     dx += move
@@ -1002,12 +1063,13 @@ private fun TabCard(
                                     if (past != crossed) { crossed = past; haptic(HapticFeedbackType.TextHandleMove) }
                                 }
                                 val vx = tracker.calculateVelocity().x
-                                val reach = offsetX.value + vx * 0.14f               // where the swipe is heading
+                                val reach = dx + vx * 0.14f                          // where the swipe is heading
                                 if (abs(reach) > dismissPx) {
                                     val target = if (reach > 0) size.width * 1.4f else -size.width * 1.4f
                                     // a harder throw leaves faster
                                     val ms = (220 - (abs(vx) / 40f)).toInt().coerceIn(110, 220)
-                                    scope.launch { offsetX.animateTo(target, tween(ms)); onClose() }
+                                    // "finally": once thrown it closes, even if another touch interrupts the animation.
+                                    scope.launch { try { offsetX.animateTo(target, tween(ms)) } finally { onClose() } }
                                 } else {
                                     scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f), initialVelocity = vx) }
                                 }
@@ -1343,3 +1405,80 @@ private fun FilterPill(selected: Int, backdrop: GlassBackdrop, privateCount: Int
 private fun tabLinks(tabs: List<com.example.liquidsurf.web.BrowserTab>): String =
     tabs.filter { !it.incognito && it.url.isNotBlank() }
         .joinToString("\n") { com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(it.url) }
+
+/** Covers a card while selecting: a tap picks it, and picked cards get a ring and a tick. */
+@Composable
+private fun PickOverlay(picked: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    val c = AppTheme.colors
+    Box(
+        modifier.clip(RoundedCornerShape(18.dp))
+            .background(if (picked) c.accent.copy(alpha = 0.18f) else Color.Transparent)
+            .border(if (picked) 3.dp else 0.dp, if (picked) c.accent else Color.Transparent, RoundedCornerShape(18.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggle),
+    ) {
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(10.dp).size(28.dp).clip(CircleShape)
+                .background(if (picked) c.accent else Color.Black.copy(alpha = 0.35f))
+                .border(2.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { if (picked) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp)) }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    backdrop: GlassBackdrop,
+    count: Int,
+    allPinned: Boolean,
+    modifier: Modifier,
+    onAll: () -> Unit,
+    onDone: () -> Unit,
+    onGroup: () -> Unit,
+    onBookmark: () -> Unit,
+    onShare: () -> Unit,
+    onPin: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Column(
+        modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp)).liquidGlass(backdrop, chromeGlass(c.isDark), corner = 26.dp)
+            .background(c.background.copy(alpha = 0.55f))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Select All", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onAll).padding(horizontal = 8.dp, vertical = 6.dp))
+            Spacer(Modifier.weight(1f))
+            Text("$count", style = AppTheme.type.headline, color = c.label)
+            Spacer(Modifier.weight(1f))
+            Text("Done", style = AppTheme.type.headline, color = c.accent,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onDone).padding(horizontal = 8.dp, vertical = 6.dp))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            val on = count > 0
+            SelectionAction("Group", Icons.Rounded.CreateNewFolder, on, Modifier.weight(1f), onClick = onGroup)
+            SelectionAction("Bookmark", Icons.Rounded.BookmarkBorder, on, Modifier.weight(1f), onClick = onBookmark)
+            SelectionAction("Share", Icons.Rounded.IosShare, on, Modifier.weight(1f), onClick = onShare)
+            SelectionAction(if (allPinned) "Unpin" else "Pin", Icons.Rounded.PushPin, on, Modifier.weight(1f), onClick = onPin)
+            SelectionAction("Close", Icons.Rounded.Close, on, Modifier.weight(1f), tint = Color(0xFFFF453A), onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun SelectionAction(
+    label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, modifier: Modifier,
+    tint: Color? = null, onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val color = if (!enabled) c.tertiaryLabel else tint ?: c.label
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = AppTheme.type.caption, color = color, maxLines = 1)
+    }
+}

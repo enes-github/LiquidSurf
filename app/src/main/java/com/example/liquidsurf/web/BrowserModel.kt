@@ -964,6 +964,20 @@ class BrowserModel(
         persist()
     }
 
+    /** Close several tabs at once (they go to Recently Closed). */
+    fun closeTabs(doomed: List<BrowserTab>) {
+        finalizeClose()
+        val wasCurrent = current
+        val gone = tabs.filter { it in doomed }
+        tabs.removeAll(gone)
+        gone.forEach { rememberClosed(it); it.destroy() }
+        cleanupGroups()
+        if (tabs.isEmpty()) newTab(select = true)
+        else currentIndex = (if (wasCurrent != null && wasCurrent in tabs) tabs.indexOf(wasCurrent) else currentIndex).coerceIn(0, tabs.lastIndex)
+        current?.wake()
+        persist()
+    }
+
     /** Bring back the most recently closed tab (its WebView was kept alive). */
     fun undoClose() {
         val cl = lastClosed ?: return

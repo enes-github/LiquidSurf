@@ -594,6 +594,12 @@ object I18n {
         e("Folding, compact bar, buttons and swipes.", "Katlama, kompakt çubuk, düğmeler ve kaydırmalar.", "Einklappen, kompakte Leiste, Tasten und Wischgesten.", "Plegado, barra compacta, botones y gestos."),
         e("Offline · Try Again", "Çevrimdışı · Tekrar Dene", "Offline · Erneut versuchen", "Sin conexión · Reintentar"),
         e("Private", "Gizli", "Privat", "Privada"),
+        e("Select Tabs", "Sekme Seç", "Tabs auswählen", "Seleccionar pestañas"),
+        e("Select All", "Tümünü Seç", "Alle auswählen", "Seleccionar todo"),
+        e("Group", "Grupla", "Gruppieren", "Agrupar"),
+        e("Bookmark", "Yer İmi", "Lesezeichen", "Marcador"),
+        e("Close", "Kapat", "Schließen", "Cerrar"),
+        e("Bookmarked", "Yer imlerine eklendi", "Lesezeichen gesetzt", "Añadido a marcadores"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
