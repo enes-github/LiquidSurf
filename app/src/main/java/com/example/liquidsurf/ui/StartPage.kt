@@ -223,6 +223,21 @@ fun StartPage(
         // Resting position: the feed's top (header + the first card's edge) shows just above the search bar.
         val peek = if (st.startNews) 64.dp else 0.dp
         val travel = with(density) { (maxHeight - topGap - navDp - 158.dp - peek).toPx() }.coerceAtLeast(1f)
+        // The feed comes after everything else: while more of the page is still below the screen, its header
+        // is that much further down, and it arrives as you reach the end.
+        val pageScroll = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        val screenPx = with(density) { maxHeight.toPx() }
+        val belowFold = remember(screenPx) {
+            androidx.compose.runtime.derivedStateOf {
+                val info = pageScroll.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                when {
+                    last == null -> 0f
+                    last.index < info.totalItemsCount - 1 -> screenPx
+                    else -> (last.offset.y + last.size.height + info.afterContentPadding - info.viewportEndOffset).toFloat().coerceAtLeast(0f)
+                }
+            }
+        }
         val sheetSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 260f)
 
         // Pulling up past the end of the Start Page drags the feed up — with resistance, so a flick
@@ -245,28 +260,35 @@ fun StartPage(
             sheet.animateTo(target, sheetSpring, initialVelocity = (-vy * 0.55f / travel).coerceIn(-6f, 6f))
         }
 
-        // Swiping up past the end of the Start Page opens the feed. The header stays put while you move around
-        // the page; the feed only goes when the swipe means it: fast, or a long deliberate drag.
-        val screenPx = with(density) { maxHeight.toPx() }
+        // Pulling up past the end of the Start Page: slow = it resists, fast = it gives way. The harder and
+        // faster you swipe, the less it holds you back — and the release speed counts toward opening.
         val pullUp = remember(travel) {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                private var pulled = 0f
                 override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                     if (source == UserInput && available.y < -0.5f && sheet.value < 1f) {
-                        pulled += -available.y
+                        val speed = meter.update(available.y)
+                        val give = 0.10f + 0.80f * (speed / 4200f).coerceIn(0f, 1f)          // faster = easier
+                        nudge((-available.y) * give * (1f - 0.35f * sheet.value) / travel, 0.3f)
                         return Offset(0f, available.y)
                     }
-                    if (available.y > 0.5f || consumed.y > 0.5f) pulled = 0f
                     return Offset.Zero
                 }
+                override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                    if (source == UserInput && available.y > 0.5f && sheet.value > 0f) {
+                        val speed = meter.update(available.y)
+                        nudge(-available.y * (0.3f + 0.6f * (speed / 4200f).coerceIn(0f, 1f)) / travel, 0.3f)
+                        return Offset(0f, available.y)
+                    }
+                    return Offset.Zero
+                }
+                private suspend fun settle(vy: Float) { meter.reset(); settleTo(if (projected(vy) > 0.4f) 1f else 0f, vy) }
                 override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                    val distance = pulled
-                    pulled = 0f
-                    if (distance <= 0f || sheet.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
-                    val fast = -available.y > 2200f && distance > screenPx * 0.05f
-                    val long = distance > screenPx * 0.42f
-                    if (fast || long) { tick(); settleTo(1f, available.y) }
-                    return available
+                    if (sheet.value > 0f && sheet.value < 1f) { settle(available.y); return available }
+                    meter.reset(); return androidx.compose.ui.unit.Velocity.Zero
+                }
+                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (sheet.value > 0f && sheet.value < 1f) settle(available.y)
+                    meter.reset(); return androidx.compose.ui.unit.Velocity.Zero
                 }
             }
         }
@@ -367,6 +389,7 @@ fun StartPage(
             },
         )
         LazyVerticalGrid(
+            state = pageScroll,
             columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxSize()
                 .then(if (st.startNews) Modifier.nestedScroll(pullUp) else Modifier)
@@ -501,6 +524,7 @@ fun StartPage(
             height = maxHeight - topGap,
             travel = travel,
             progress = { sheet.value },
+            belowFold = { belowFold.value },
             bottomInset = bottomInset,
             pullDown = pullDown,
             onOpen = onOpen,
@@ -660,6 +684,7 @@ private fun NewsSheet(
     height: androidx.compose.ui.unit.Dp,
     travel: Float,
     progress: () -> Float,
+    belowFold: () -> Float,
     bottomInset: androidx.compose.ui.unit.Dp,
     pullDown: androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
     onOpen: (String) -> Unit,
@@ -676,7 +701,7 @@ private fun NewsSheet(
         modifier
             .fillMaxWidth()
             .height(height)
-            .graphicsLayer { translationY = (1f - progress()) * travel },
+            .graphicsLayer { translationY = (1f - progress()) * (travel + belowFold()) },
     ) {
         // Header (tap it, or drag it, to open / close)
         Column(
