@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui.glass
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -142,6 +143,25 @@ class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
 fun rememberGlassBackdrop(): GlassBackdrop {
     val layer = rememberGraphicsLayer()
     return remember(layer) { GlassBackdrop(layer) }
+}
+
+/**
+ * The average colour behind a point of the glass, [xFraction] across the page, near its bottom edge (where the
+ * floating bar sits). Used to keep labels readable.
+ */
+fun GlassBackdrop.colorUnder(xFraction: Float): Color {
+    val shot = snapshot ?: return background
+    return runCatching {
+        val bmp = shot.asAndroidBitmap()
+        var r = 0f; var g = 0f; var b = 0f; var n = 0
+        for (i in -2..2) for (j in 1..4) {
+            val x = ((bmp.width - 1) * (xFraction + i * 0.015f)).toInt().coerceIn(0, bmp.width - 1)
+            val y = (bmp.height - 1 - j * bmp.height / 60).coerceIn(0, bmp.height - 1)
+            val p = bmp.getPixel(x, y)
+            r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
+        }
+        Color(r / n / 255f, g / n / 255f, b / n / 255f)
+    }.getOrDefault(background)
 }
 
 /** A backdrop that is just one colour: glass over it frosts that colour instead of sampling the page. */
