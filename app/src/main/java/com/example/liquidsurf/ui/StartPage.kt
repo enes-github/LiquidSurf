@@ -440,8 +440,12 @@ fun StartPage(
                 val rowSlots = (0..maxOf(maxSlot, favSlots - 1) + (if (editMode) 1 else 0))
                     .filter { editMode || occupied[it] != null || autoBySlot[it] != null }
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val cell = (maxWidth - 36.dp) / 4
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val cell = (maxWidth - 36.dp - 8.dp) / 4
+                    // Padding gives the edit badges (✕ and pin), which stick out of the tiles, room not to be cut off.
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 9.dp),
+                    ) {
                         items(rowSlots.size, key = { rowSlots[it] }) { n ->
                             Box(Modifier.width(cell)) { favoriteCell(rowSlots[n], Modifier) }
                         }
@@ -504,8 +508,6 @@ fun StartPage(
             }
         }
         }
-        // The page behind darkens a little as the feed rises (cheaper than fading the whole page).
-        Box(Modifier.fillMaxSize().drawBehind { val a = sheet.value * 0.32f; if (a > 0.01f) drawRect(Color.Black.copy(alpha = a)) })
 
         // ---- The news feed: its top is visible from the start; pull up (with resistance) to open it.
         val open by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.5f } }

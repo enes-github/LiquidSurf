@@ -405,8 +405,7 @@ internal fun ColumnScope.ToolbarPage() {
         Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             SegmentedControl(listOf("Site Name", "Full Address"), if (st.showFullUrl) 1 else 0) { st.updateShowFullUrl(it == 1) }
         }
-    }
-    Group {
+        RowDivider()
         ToggleRow("Reload Button", "Show reload / stop inside the address bar", st.barReload) { st.updateBarReload(it) }
     }
     GroupLabel("Folding")
