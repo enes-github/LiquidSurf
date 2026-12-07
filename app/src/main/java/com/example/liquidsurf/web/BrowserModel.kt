@@ -591,7 +591,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         val app = webView.context.applicationContext
         Thread {
             val shot = TabPreviews.load(app, savedUrl) ?: return@Thread
-            webView.post { if (thumbnail == null) { thumbnail = shot; if (restoring || pendingUrl != null) restoredShot = shot } }
+            // Not webView.post: a tab that isn't on screen would hold that back until it was opened.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (thumbnail == null) { thumbnail = shot; if (restoring || pendingUrl != null) restoredShot = shot }
+            }
         }.start()
     }
 
