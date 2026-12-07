@@ -863,7 +863,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // A pop-up we held back: say so, with a way to open it anyway.
     model.blockedPopup?.let { address ->
         LaunchedEffect(address) { kotlinx.coroutines.delay(5000); model.blockedPopup = null }
-        BlockedPopupPill(address, onOpen = { model.blockedPopup = null; model.newTab(url = address, select = true) }, onDismiss = { model.blockedPopup = null })
+        // Same pill as "Tab closed": glass, a rim that counts down, swipe sideways to dismiss.
+        UndoBar(
+            backdrop = backdrop, closedKey = address,
+            onUndo = { model.blockedPopup = null; model.newTab(url = address, select = true) },
+            onDismiss = { model.blockedPopup = null },
+            message = "Pop-up blocked", action = "Open", millis = 5000, atTop = true,
+        )
     }
     // Private tabs can require your fingerprint / screen lock.
     val privateLocked = store.settings.lockPrivate && tab?.incognito == true && !com.example.liquidsurf.web.PrivateLock.unlocked
@@ -1018,7 +1024,11 @@ internal fun ReceivedBar(page: com.example.liquidsurf.data.SentPage, onOpen: () 
 }
 
 @Composable
-internal fun UndoBar(backdrop: GlassBackdrop, closedKey: Any?, onUndo: () -> Unit, onDismiss: () -> Unit) {
+internal fun UndoBar(
+    backdrop: GlassBackdrop, closedKey: Any?, onUndo: () -> Unit, onDismiss: () -> Unit,
+    message: String = "Tab closed", action: String = "Undo", millis: Int = 4500,
+    atTop: Boolean = false,                 // the smaller one used for "Pop-up blocked"
+) {
     val c = AppTheme.colors
     val scope = rememberCoroutineScope()
     val dragX = remember { Animatable(0f) }
@@ -1031,11 +1041,12 @@ internal fun UndoBar(backdrop: GlassBackdrop, closedKey: Any?, onUndo: () -> Uni
         if (closedKey != null) {
             dragX.snapTo(0f)
             remaining.snapTo(1f)
-            remaining.animateTo(0f, tween(4500, easing = androidx.compose.animation.core.LinearEasing))
+            remaining.animateTo(0f, tween(millis, easing = androidx.compose.animation.core.LinearEasing))
         }
     }
     Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 96.dp),
+        if (atTop) Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
+        else Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 96.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -1094,15 +1105,15 @@ internal fun UndoBar(backdrop: GlassBackdrop, closedKey: Any?, onUndo: () -> Uni
                     pm.getSegment(0f, pm.length * remaining.value, seg, true)
                     drawPath(seg, c.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                 }
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = if (atTop) 18.dp else 20.dp, end = if (atTop) 6.dp else 8.dp, top = if (atTop) 4.dp else 8.dp, bottom = if (atTop) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Tab closed", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
+            Text(message, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
             Spacer(Modifier.width(14.dp))
             Box(
                 Modifier.clip(CircleShape).bounceClick(pressedScale = 0.9f, onClick = onUndo).padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
-                Text("Undo", style = AppTheme.type.headline, color = c.accent)
+                Text(action, style = AppTheme.type.headline, color = c.accent)
             }
         }
     }
@@ -1218,20 +1229,3 @@ private const val PINNED_BOTTOM_JS = """
 }catch(e){return 'no'}})()
 """
 
-@Composable
-private fun BlockedPopupPill(address: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val c = AppTheme.colors
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Row(
-            Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).clip(CircleShape)
-                .background(c.elevated).border(0.5.dp, c.label.copy(alpha = 0.12f), CircleShape)
-                .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Pop-up blocked", style = AppTheme.type.subhead, color = c.label,
-                modifier = Modifier.clickable(onClick = onDismiss).padding(vertical = 8.dp))
-            Text("Open", style = AppTheme.type.headline, color = c.accent,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 8.dp))
-        }
-    }
-}
