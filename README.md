@@ -1,7 +1,7 @@
 <h1 align="center">LiquidSurf</h1>
 
 <p align="center">
-  <a href="https://github.com/enes-github/LiquidSurf/releases/latest"><img src="https://img.shields.io/github/v/release/enes-github/LiquidSurf?label=download&color=3F6F8F"></a>
+  <a href="https://github.com/enes-github/LiquidSurf/releases/latest"><img src="https://img.shields.io/github/v/release/enes-github/LiquidSurf?label=download&color=1796F6"></a>
   <img src="https://img.shields.io/badge/Android-12%2B-34C759">
   <img src="https://img.shields.io/badge/license-GPL--3.0-0A84FF">
 </p>
@@ -25,15 +25,12 @@
 
 ## ✨ Features
 
-### 🏠 A Start Page that is yours
-A calm page with a greeting, the date and your favorites — and the news one pull away.
+### 🏠 A calm Start Page, within thumb's reach
+A greeting, one row of favorites, your most visited sites and the news at the end of the page.
 
-- **Free-form favorites.** Hold a tile and drag it to *any* cell; whoever is in the way
-  slides over to make room, like a phone launcher. Icons are fetched from each site.
-- **Suggestions you can pin.** Empty spots fill with the sites you open most; pin one and
-  it stays.
-- **Frequently visited, Reading list and Bookmarks**, each switchable, with your own
-  counts, icon shape and background colour style.
+- **One sliding row of favorites** by default (or two or three). Hold a tile to rearrange it; icons come from each site.
+- **Pin any page** to the Start Page from the ••• menu, and get site suggestions while you type an address for a new favorite.
+- **Frequently visited, Reading list and Bookmarks**, each switchable, with your own counts, icon shape and colour style.
 
 <p align="center">
   <img src="docs/screenshots/home-light.jpg" width="220">
@@ -42,14 +39,11 @@ A calm page with a greeting, the date and your favorites — and the news one pu
 </p>
 
 ### 📰 A news feed that feels physical
-Top stories sit at the bottom of the Start Page, one pull away.
+The feed is the last part of the page, not a separate panel.
 
-- **Resistance that reads your swipe.** A slow pull resists; a fast flick gives way.
-  Grab the header and it follows your finger exactly.
-- **Your language, your provider.** Google News, BBC, Deutsche Welle, Tagesschau, El País,
-  Hürriyet and Sabah, filtered by the language you pick, with photos where the provider has them.
-- **Topics** (Top, World, Business, Technology, Sports…) and a **For You** topic built from what you
-  read in the browser — computed on the device.
+- **Resistance that reads your swipe.** A slow pull resists; a fast flick takes you in, with the header settling at the top.
+- **Your language, your provider.** Google News, BBC, Deutsche Welle, Tagesschau, El País, Hürriyet and Sabah.
+- **Topics** and a **For You** feed built from what you read, computed on the device.
 
 <p align="center">
   <img src="docs/screenshots/news-light.jpg" width="220">
@@ -57,30 +51,56 @@ Top stories sit at the bottom of the Start Page, one pull away.
   <img src="docs/screenshots/turkish-news.jpg" width="220">
 </p>
 
+### 🔎 A smarter address bar
+- **Before you type:** recently and most visited sites.
+- **As you type:** matching sites with their icons, popular websites for any name, and your past searches.
+- **Voice search**, and swiping the bar to move between tabs. Grouped tabs stay within their group.
+
+<p align="center">
+  <img src="docs/screenshots/address-bar.jpg" width="220">
+  <img src="docs/screenshots/menu.jpg" width="220">
+  <img src="docs/screenshots/library-history.jpg" width="220">
+</p>
+
+- A tidier **••• menu**: New tab, Private, Pin and Share across the top, then grouped actions.
+- **History by day**, with visit times, also in search results.
+
+### 🧊 A toolbar that gets out of the way
+- Folds to a single line by itself, after the delay you choose. Slide it down to hide it completely.
+- On video players and web apps it becomes a slim bar that **doesn't cover the page's controls**.
+- Choose the middle button, a compact bar, the floating Back button and the glass clarity.
+
+<p align="center">
+  <img src="docs/screenshots/browsing.jpg" width="220">
+  <img src="docs/screenshots/toolbar-settings.jpg" width="220">
+  <img src="docs/screenshots/appearance.jpg" width="220">
+</p>
+
 ### 🗂️ Tabs, done properly
 - A switcher with a glass filter: **All · Private · Groups**.
-- **Groups** (drag one tab onto another), pin, duplicate, move, search, and **Recently Closed**.
-- **Hold** a tab for its menu, **swipe** it away to close, **swipe the address bar** to flip tabs.
-- Press and hold the Tabs button for a new tab, with a ring that fills as you hold.
+- **Select several tabs** to group, bookmark, copy, share, pin or close them.
+- **Groups and pins are remembered**, and every tab keeps its last look across restarts.
+- Hold a tab for its menu, swipe it away to close, and undo from the pill.
 
 <p align="center">
   <img src="docs/screenshots/tabs.jpg" width="220">
+  <img src="docs/screenshots/select-tabs.jpg" width="220">
   <img src="docs/screenshots/private-tabs.jpg" width="220">
-  <img src="docs/screenshots/menu.jpg" width="220">
 </p>
 
-### 🔒 Privacy
-- **Ad and tracker blocking**: ~3,600 known hosts plus cosmetic hiding of leftover ad slots —
-  switchable per site.
-- **Per-site settings**: JavaScript, desktop mode, ad blocking, camera / microphone / location,
-  and *clear this site's cookies when I close the app*.
-- **Private tabs** are hidden from screenshots and the recent-apps preview, and can ask for your
-  fingerprint or screen lock.
-- HTTPS-only mode, Do Not Track, Global Privacy Control, Safe Browsing and a Safety Check.
+### ⬇️ Downloads
+- Pause, resume and cancel from a notification with an accent-coloured progress bar; tap a finished one to open it.
+- Search your downloads, and share, rename or delete them.
+
+### 🔒 Privacy and safety
+- **Ad and tracker blocking** with lists that update weekly, switchable per site.
+- **Pop-up and redirect protection**, and Back steps over redirect traps.
+- **Tracking parameters removed** from links.
+- **Per-site settings**: JavaScript, desktop mode, ads, camera / microphone / location, text size and cookie clearing.
+- **Private tabs** are hidden from screenshots and can ask for your fingerprint or screen lock.
 
 ### 🌍 Languages
-English, **Türkçe**, **Deutsch** and **Español** across the whole app — also available from Android's own
-*per-app language* setting. The news follows the language you choose.
+English, **Türkçe**, **Deutsch** and **Español**, also from Android's *per-app language* setting.
 
 <p align="center">
   <img src="docs/screenshots/turkish-home.jpg" width="220">
@@ -88,8 +108,7 @@ English, **Türkçe**, **Deutsch** and **Español** across the whole app — als
 </p>
 
 ### 🧭 Gestures you can actually find
-A built-in **Gesture Guide** (Settings → Help & Feedback) shows every swipe, hold and drag as a looping
-animation, and **Report a Problem** opens a GitHub issue pre-filled with your app and Android version.
+A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show every swipe, hold and drag as a looping animation.
 
 <p align="center">
   <img src="docs/screenshots/gesture-guide.jpg" width="220">
@@ -98,19 +117,13 @@ animation, and **Report a Problem** opens a GitHub issue pre-filled with your ap
 </p>
 
 ### 📱 Made for Android
-- **App shortcuts** (New tab, New private tab, Search) and a **home-screen search widget**.
-- **Predictive back** on Settings, Library, Downloads and the tab switcher.
-- **Picture-in-picture** for fullscreen video, and media that **keeps playing** with a Pause button
-  after you leave the app.
-- **Downloads** with live progress, share, delete and retry. **Listen to a page** read aloud.
-- **Themed icon** support (Android 13+).
+- App shortcuts, a home-screen search widget with voice search, and **Share to LiquidSurf**.
+- **Predictive back**, picture-in-picture, background media with a Pause button, read-aloud and a themed icon.
 
 ### ☁️ Sync, import and updates
-- **Drive sync** between your own devices (bookmarks, history, sent pages, open tabs) through a
-  private Google Drive app folder — see [Drive sync setup](#-drive-sync-setup).
-- **Import** a Chrome bookmarks file or a whole Google Takeout archive; **export** your bookmarks
-  and history.
-- **Updates** straight from GitHub: Settings → About → *Check for Updates*.
+- **Drive sync** between your own devices — see [Drive sync setup](#-drive-sync-setup).
+- **Import** a Chrome bookmarks file or a Google Takeout archive; **export** your bookmarks and history.
+- **Automatic update check** with in-place installation from GitHub, and a crash report you send only if you choose.
 
 ---
 
@@ -130,8 +143,8 @@ Android 12 or newer. After that, LiquidSurf can update itself from *Settings →
 ./gradlew :app:assembleRelease    # smaller, minified build
 ```
 
-Releases are built and signed by GitHub Actions: push a tag such as `v1.0.7` and the workflow in
-`.github/workflows/release.yml` attaches `LiquidSurf-1.0.7.apk` to a release. A local release build uses
+Releases are built and signed by GitHub Actions: push a tag such as `v1.0.9` and the workflow in
+`.github/workflows/release.yml` attaches `LiquidSurf-1.0.9.apk` to a release. A local release build uses
 `keystore.properties` (not in the repo) if it exists, otherwise the debug key.
 
 ## ☁️ Drive sync setup
@@ -168,4 +181,4 @@ Found a bug or have an idea? Open an [issue](https://github.com/enes-github/Liqu
 
 LiquidSurf is free software under the [GNU General Public License v3.0](LICENSE).
 You can use, change and share it; versions you share must stay open source under the same license.
-The bundled ad-host list is [Peter Lowe's list](https://pgl.yoyo.org/adservers/).
+The ad-host lists are [Peter Lowe's](https://pgl.yoyo.org/adservers/) and [Steven Black's](https://github.com/StevenBlack/hosts).
