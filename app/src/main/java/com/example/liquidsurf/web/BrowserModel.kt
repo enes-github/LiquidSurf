@@ -240,7 +240,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                view.post { onRendererGone?.invoke() }
+                android.os.Handler(android.os.Looper.getMainLooper()).post { onRendererGone?.invoke() }
                 return true          // handled: without this the whole app is closed
             }
 
@@ -907,7 +907,7 @@ class BrowserModel(
                 val trusted = host != null && (PopupRules.sameSite(host, tab.pageHost) || PopupRules.isSignIn(host))
                 val drop = listed || (judge && !trusted && target.startsWith("http"))
                 // Removing a WebView from inside its own callback isn't allowed, so do it just after.
-                popup.webView.post {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (drop) { discardPopup(popup); blockedPopup = target }
                     else if (judge && !WebPrefs.openInBackground && popup in tabs) { currentIndex = tabs.indexOf(popup); persist() }
                 }
