@@ -169,7 +169,8 @@ fun StartPage(
     val favSlots = st.startFavRows.coerceIn(1, 3) * 4
     val emptyFirst = (0 until favSlots).filter { it !in occupied }           // gaps in the visible rows
     val autoTiles = remember(ranked, favorites.items.toList(), favorites.dismissed.size, emptyFirst.size, st.startAutoSuggest) {
-        if (!st.startAutoSuggest) emptyList() else (ranked + starter).distinctBy { it.host }
+        if (!st.startAutoSuggest) emptyList() else (ranked + starter).distinctBy { com.example.liquidsurf.web.SiteNames.site(it.host) }
+            .filter { s -> userHosts.none { com.example.liquidsurf.web.SiteNames.site(it) == com.example.liquidsurf.web.SiteNames.site(s.host) } }
             .filter { it.host !in userHosts && it.host !in favorites.dismissed }
             .take(emptyFirst.size)
     }
@@ -185,7 +186,7 @@ fun StartPage(
             val fav = occupied[from]
             val auto = autoBySlot[from]
             if (fav != null) favorites.moveTo(favorites.items.indexOf(fav), to)
-            else if (auto != null) favorites.add(auto.host.substringBefore('.').replaceFirstChar { it.uppercase() }, "https://" + auto.host, to)
+            else if (auto != null) favorites.add(com.example.liquidsurf.web.SiteNames.name(auto.host), "https://" + auto.host, to)
         }
         dragSlot = -1; dragOffset = Offset.Zero
     }
@@ -330,7 +331,7 @@ fun StartPage(
                     )
                 }
                 auto != null -> {
-                    val name = auto.host.substringBefore('.').replaceFirstChar { it.uppercase() }
+                    val name = com.example.liquidsurf.web.SiteNames.name(auto.host)
                     val origin = "https://" + auto.host
                     FavoriteTile(
                         modifier = cellMod,
@@ -715,7 +716,8 @@ private fun NewsSheet(
             }
         }
         androidx.compose.foundation.lazy.LazyColumn(
-            Modifier.fillMaxSize().nestedScroll(pullDown),
+            // At rest only the header shows; the stories fade in as the feed rises (not behind the bars).
+            Modifier.fillMaxSize().graphicsLayer { alpha = (progress() * 3f).coerceIn(0f, 1f) }.nestedScroll(pullDown),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 2.dp, bottom = bottomInset + 24.dp),
         ) {

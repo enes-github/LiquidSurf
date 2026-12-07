@@ -88,6 +88,11 @@ fun RecentlyClosedDialog(items: List<com.example.liquidsurf.data.SavedTab>, back
         ) {
             Text("Recently Closed Tabs", style = AppTheme.type.headline, color = c.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             Spacer(Modifier.height(6.dp))
+            if (items.isEmpty()) {
+                Text("Tabs you close will appear here.", style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                Text("Done", style = AppTheme.type.headline, color = c.accent,
+                    modifier = Modifier.align(Alignment.End).padding(end = 12.dp).clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp))
+            }
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 items.forEach { t ->
                     Row(

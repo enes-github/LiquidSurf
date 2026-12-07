@@ -182,7 +182,7 @@ private fun chromeGlassBase(dark: Boolean) = if (dark) {
     // tint light and let more of the (brighter) blurred page show through, with a crisper
     // sheen and rim so it still reads as glass over dark pages.
     GlassStyle(
-        tint = Color(0x8C55555F), blur = 7.dp, refraction = 34.dp, band = 30.dp, chroma = 0.16f,
+        tint = Color(0xBF38383F), blur = 9.dp, refraction = 34.dp, band = 30.dp, chroma = 0.16f,
         sheen = 0.16f, rim = 0.62f, edge = Color.White.copy(alpha = 0.13f),
     )
 } else {
@@ -195,7 +195,7 @@ private fun chromeGlassBase(dark: Boolean) = if (dark) {
 /** Frosted material for context menus and sheets: heavy blur, light lens, soft rim. */
 fun menuGlass(dark: Boolean) = if (dark) {
     GlassStyle(
-        tint = Color(0x94262629), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
+        tint = Color(0xCC222226), blur = 34.dp, refraction = 10.dp, band = 18.dp, chroma = 0.06f,
         sheen = 0.04f, rim = 0.32f, edge = Color.White.copy(alpha = 0.06f),
     )
 } else {

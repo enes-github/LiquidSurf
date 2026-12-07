@@ -861,7 +861,7 @@ internal fun AddressPill(
                         onLongClick = {
                             runCatching { tab.webView.clearCache(true) }
                             tab.webView.reload()
-                            android.widget.Toast.makeText(tab.webView.context, "Reloaded without cache", android.widget.Toast.LENGTH_SHORT).show()
+                            com.example.liquidsurf.ui.localToast(tab.webView.context, "Reloaded without cache", android.widget.Toast.LENGTH_SHORT).show()
                         },
                     ) { tab.reloadOrStop() },
                 contentAlignment = Alignment.Center,

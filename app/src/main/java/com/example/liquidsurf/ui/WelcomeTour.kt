@@ -82,7 +82,13 @@ fun WelcomeTour(onDone: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                if (p.demo != null) {
+                if (page == 0) {
+                    Box(Modifier.size(104.dp).clip(RoundedCornerShape(30.dp))) {
+                        listOf(com.example.liquidsurf.R.drawable.ic_launcher_background, com.example.liquidsurf.R.drawable.ic_launcher_foreground).forEach { layer ->
+                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(layer), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
+                        }
+                    }
+                } else if (p.demo != null) {
                     GestureDemo(p.demo, Modifier.fillMaxWidth().height(300.dp))
                 } else {
                     Box(

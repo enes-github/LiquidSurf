@@ -96,11 +96,11 @@ class SyncController(
     /** Send a page to the user's other devices. */
     fun sendPage(url: String, title: String) {
         if (!manager.enabled) {
-            Toast.makeText(context, "Turn on Sync in Settings first", Toast.LENGTH_SHORT).show()
+            com.example.liquidsurf.ui.localToast(context, "Turn on Sync in Settings first", Toast.LENGTH_SHORT).show()
             return
         }
         manager.queueSend(url, title)
-        Toast.makeText(context, "Sending to your other devices…", Toast.LENGTH_SHORT).show()
+        com.example.liquidsurf.ui.localToast(context, "Sending to your other devices…", Toast.LENGTH_SHORT).show()
         syncNow(interactive = true)
     }
 }

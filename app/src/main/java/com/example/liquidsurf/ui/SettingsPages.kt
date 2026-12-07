@@ -143,7 +143,7 @@ internal fun ColumnScope.SyncPage(model: BrowserModel, signedIn: Boolean, onSign
     fun copy(label: String, text: String) {
         (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
             .setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+        com.example.liquidsurf.ui.localToast(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
     }
     GroupLabel("Sign-in Setup")
     Group {
@@ -742,7 +742,7 @@ internal fun ColumnScope.LanguagePage() {
 internal fun ColumnScope.DataPage(onClear: () -> Unit) {
     val store = LocalStore.current
     val context = LocalContext.current
-    fun toast(m: String) = android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show()
+    fun toast(m: String) = com.example.liquidsurf.ui.localToast(context, m, android.widget.Toast.LENGTH_LONG).show()
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -926,6 +926,7 @@ internal fun ColumnScope.AboutPage() {
         ValueRow("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
     }
     val updatePrefs = LocalStore.current.settings
+    GroupLabel("Startup")
     Group {
         ToggleRow("Check for Updates Automatically", "Look for a new version when the app starts", updatePrefs.autoUpdateCheck) { updatePrefs.updateAutoUpdateCheck(it) }
     }

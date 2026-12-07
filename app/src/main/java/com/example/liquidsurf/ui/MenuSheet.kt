@@ -225,7 +225,7 @@ internal fun MenuSheet(
                             val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
                             favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
                         }
-                        android.widget.Toast.makeText(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
+                        com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f), enabled = hasPage) { onDismiss(); tab?.let { shareUrl(it) } }

@@ -142,7 +142,7 @@ import kotlinx.coroutines.withTimeout
 
 private val GroupColors = listOf(
     Color(0xFF0A84FF), Color(0xFFBF5AF2), Color(0xFFFF375F), Color(0xFFFF9F0A),
-    Color(0xFF30D158), Color(0xFF40C8E0), Color(0xFFFF9500),
+    Color(0xFF30D158), Color(0xFF40C8E0), Color(0xFFFFD60A),
 )
 
 private fun groupColor(i: Int): Color = GroupColors[((i % GroupColors.size) + GroupColors.size) % GroupColors.size]
@@ -428,7 +428,7 @@ fun TabSwitcher(
                     onBookmark = {
                         val fresh = chosen.filter { !it.isBlank && !library.isBookmarked(it.url) }
                         fresh.forEach { library.toggleBookmark(it.url, it.title) }
-                        android.widget.Toast.makeText(linkContext, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
+                        com.example.liquidsurf.ui.localToast(linkContext, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
                         endSelect()
                     },
                     onCopy = {
@@ -702,18 +702,16 @@ private fun GroupDetail(
                 model.addToGroup(t, groupId)
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                "${members.size} in ${group.name}",
-                style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
-                color = c.secondaryLabel,
-            )
-            Spacer(Modifier.weight(1f))
             Box(
-                Modifier.height(52.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark))
-                    .bounceClick(pressedScale = 0.9f, onClick = onDone).padding(horizontal = 22.dp),
+                Modifier.height(44.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark))
+                    .background(c.background.copy(alpha = 0.55f)).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Done", style = AppTheme.type.headline, color = c.accent)
+                Text(
+                    I18n.tabs(members.size, LocalLang.current),
+                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.label,
+                )
             }
         }
     }
@@ -1092,13 +1090,17 @@ private fun TabCard(
             val locked = tab.incognito && com.example.liquidsurf.data.LocalStore.current.settings.lockPrivate && !com.example.liquidsurf.web.PrivateLock.unlocked
             when {
                 locked -> Icon(Icons.Rounded.Lock, "Locked", tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
-                thumb != null -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                thumb != null && !tab.isBlank -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 tab.isBlank -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))
                     Text("Start Page", style = AppTheme.type.footnote, color = c.tertiaryLabel)
                 }
-                else -> Text(displayHost(tab.url), style = AppTheme.type.subhead, color = c.tertiaryLabel, modifier = Modifier.padding(16.dp))
+                else -> Column(Modifier.fillMaxSize().background(if (c.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    SiteIcon(tab.url, Modifier.size(46.dp), corner = 12.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(displayHost(tab.url), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
+                }
             }
             if (pinned) {
                 Box(

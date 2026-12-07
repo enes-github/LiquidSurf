@@ -240,6 +240,9 @@ class MainActivity : ComponentActivity() {
                             appContext = context,
                             restored = restored,
                             restoredIndex = index,
+                            restoredGroups = store.session.loadGroups(),
+                            onBounce = { store.library.forgetRedirect(it) },
+                            onPersistGroups = { store.session.saveGroups(it) },
                             onHistory = { url, title -> store.library.addHistory(url, title) },
                             onPersist = { tabs, i -> store.session.save(tabs, i) },
                         )

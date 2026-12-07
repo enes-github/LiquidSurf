@@ -145,7 +145,7 @@ fun OmniBar(
         runCatching {
             voice.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
-        }.onFailure { android.widget.Toast.makeText(context, "Voice search isn't available on this device", android.widget.Toast.LENGTH_SHORT).show() }
+        }.onFailure { com.example.liquidsurf.ui.localToast(context, "Voice search isn't available on this device", android.widget.Toast.LENGTH_SHORT).show() }
     }
     LaunchedEffect(Unit) {
         if (com.example.liquidsurf.web.WebHostBridge.voiceRequest) { com.example.liquidsurf.web.WebHostBridge.voiceRequest = false; listen() }
@@ -421,7 +421,7 @@ private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Su
         .filter { it.key != null }
         .sortedByDescending { it.value.size }
         .take(5)
-        .map { (h, visits) -> Suggest.Site("https://" + android.net.Uri.parse(visits.first().url).host, h!!, h.substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }) }
+        .map { (h, visits) -> Suggest.Site("https://" + android.net.Uri.parse(visits.first().url).host, h!!, com.example.liquidsurf.web.SiteNames.name(h)) }
     val recent = history.distinctBy { it.url }.take(4)
         .map { Suggest.Site(it.url, host(it.url).orEmpty(), it.title.ifBlank { host(it.url).orEmpty() }) }
     return most to recent

@@ -958,9 +958,9 @@ internal fun WebViewHost(
             // setBackgroundColor invalidates the WebView, and this block runs on every recompose.
             if (applied[2] == 0 || applied[0] != bgArgb) {
                 container.setBackgroundColor(bgArgb)
-                tab.webView.setBackgroundColor(bgArgb)
                 applied[0] = bgArgb
             }
+            if (tab.themeBackground != bgArgb) tab.themeBackground = bgArgb
             if (applied[2] == 0 || applied[1] != accentArgb) {
                 tab.refreshLayout.setColorSchemeColors(accentArgb)
                 applied[1] = accentArgb

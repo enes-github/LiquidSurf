@@ -294,7 +294,7 @@ class Library(private val prefs: SharedPreferences) {
             val h = JSONArray(prefs.getString("history", "[]"))
             for (i in 0 until h.length()) {
                 val o = h.getJSONObject(i)
-                history.add(HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("d")))
+                if (!com.example.liquidsurf.web.SiteNames.isJunk(o.getString("u"))) history.add(HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("d")))
             }
             val b = JSONArray(prefs.getString("bookmarks", "[]"))
             for (i in 0 until b.length()) {
@@ -319,6 +319,12 @@ class Library(private val prefs: SharedPreferences) {
         history.add(0, HistoryEntry(url, t, System.currentTimeMillis()))
         while (history.size > HISTORY_CAP) history.removeAt(history.lastIndex)
         saveHistory()
+    }
+
+    /** Drop the newest visit of an address that turned out to be only a redirect. */
+    fun forgetRedirect(url: String) {
+        val i = history.indexOfFirst { it.url == url }
+        if (i in 0..3) { history.removeAt(i); saveHistory() }
     }
 
     fun removeHistory(entry: HistoryEntry) { history.remove(entry); saveHistory() }
@@ -421,7 +427,8 @@ class Library(private val prefs: SharedPreferences) {
 // ------------------------------------------------------------------- session
 
 /** A tab as persisted between launches (just enough to reopen it). */
-data class SavedTab(val url: String, val title: String)
+data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false)
+data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean)
 
 /** Remembers the open tabs and which one was in front, so a cold start reopens them. */
 class Session(private val prefs: SharedPreferences) {
@@ -430,15 +437,29 @@ class Session(private val prefs: SharedPreferences) {
             val arr = JSONArray(prefs.getString("session_tabs", "[]"))
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                SavedTab(o.getString("u"), o.optString("t"))
+                SavedTab(o.getString("u"), o.optString("t"), o.optLong("g", -1L).takeIf { id -> id >= 0 }, o.optBoolean("p"))
             }
         }.getOrDefault(emptyList())
         return list to prefs.getInt("session_index", 0)
     }
 
+    fun loadGroups(): List<SavedGroup> = runCatching {
+        val arr = JSONArray(prefs.getString("session_groups", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            SavedGroup(o.getLong("i"), o.optString("n"), o.optInt("c"), o.optBoolean("p"))
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveGroups(groups: List<SavedGroup>) {
+        val arr = JSONArray()
+        groups.forEach { arr.put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.colorIndex).put("p", it.pinned)) }
+        prefs.edit().putString("session_groups", arr.toString()).apply()
+    }
+
     fun save(tabs: List<SavedTab>, index: Int) {
         val arr = JSONArray()
-        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title)) }
+        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("g", it.groupId ?: -1L).put("p", it.pinned)) }
         prefs.edit().putString("session_tabs", arr.toString()).putInt("session_index", index).apply()
     }
 }

@@ -110,7 +110,7 @@ object Downloader {
     fun start(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, referer: String?) {
         init(context)
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            Toast.makeText(app, "Couldn't start download", Toast.LENGTH_SHORT).show(); return
+            com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show(); return
         }
         runCatching {
             val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
@@ -125,16 +125,16 @@ object Downloader {
             val id = (items.maxOfOrNull { it.id } ?: 0) + 1
             val d = Download(id, url, name, mime, userAgent.orEmpty(), referer.orEmpty(), uri)
             items.add(0, d)
-            Toast.makeText(app, "Downloading $name", Toast.LENGTH_SHORT).show()
+            com.example.liquidsurf.ui.localToast(app, "Downloading $name", Toast.LENGTH_SHORT).show()
             resume(app, id)
-        }.onFailure { Toast.makeText(app, "Couldn't start download", Toast.LENGTH_SHORT).show() }
+        }.onFailure { com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show() }
     }
 
     fun resume(context: Context, id: Int) {
         init(context)
         val d = items.firstOrNull { it.id == id } ?: return
         if (WebPrefs.downloadWifiOnly && !onWifi()) {
-            Toast.makeText(app, "Waiting for Wi-Fi — resume when you're connected", Toast.LENGTH_LONG).show()
+            com.example.liquidsurf.ui.localToast(app, "Waiting for Wi-Fi — resume when you're connected", Toast.LENGTH_LONG).show()
             d.status = DownloadStatus.PAUSED; save(); show(d); return
         }
         stops[id]?.set(true)

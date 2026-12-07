@@ -33,3 +33,12 @@ class LogicTest {
         assertEquals(null, settingsParent("privacy"))
     }
 }
+
+class SiteNamesTest {
+    @org.junit.Test fun readableNames() {
+        org.junit.Assert.assertEquals("Wikipedia", com.example.liquidsurf.web.SiteNames.name("en.wikipedia.org"))
+        org.junit.Assert.assertEquals("10.0.2.2", com.example.liquidsurf.web.SiteNames.name("10.0.2.2"))
+        org.junit.Assert.assertEquals("Hurriyet", com.example.liquidsurf.web.SiteNames.name("www.hurriyet.com.tr"))
+        org.junit.Assert.assertTrue(com.example.liquidsurf.web.SiteNames.isJunk("https://consent.google.com/ml?x=1"))
+    }
+}

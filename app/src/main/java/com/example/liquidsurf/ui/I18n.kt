@@ -37,6 +37,12 @@ object Languages {
 }
 
 /** Looks an English UI string up in the dictionary; unknown strings stay English. */
+/** A toast in the app's language (system toasts don't pass through the translating [Text]). */
+fun localToast(context: android.content.Context, text: String, length: Int): android.widget.Toast {
+    val choice = context.applicationContext.getSharedPreferences("liquidsurf", android.content.Context.MODE_PRIVATE).getInt("appLanguage", 0)
+    return android.widget.Toast.makeText(context, I18n.tr(text, Languages.effective(choice)), length)
+}
+
 object I18n {
     private val index = mapOf("tr" to 0, "de" to 1, "es" to 2)
 
@@ -601,6 +607,17 @@ object I18n {
         e("Close", "Kapat", "Schließen", "Cerrar"),
         e("Bookmarked", "Yer imlerine eklendi", "Lesezeichen gesetzt", "Añadido a marcadores"),
         e("Copy", "Kopyala", "Kopieren", "Copiar"),
+        e("Startup", "Başlangıç", "Start", "Inicio"),
+        e("Tabs you close will appear here.", "Kapattığınız sekmeler burada görünür.", "Geschlossene Tabs erscheinen hier.", "Las pestañas que cierres aparecerán aquí."),
+        e("Copied", "Kopyalandı", "Kopiert", "Copiado"),
+        e("Couldn't rename the file", "Dosya yeniden adlandırılamadı", "Datei konnte nicht umbenannt werden", "No se pudo renombrar el archivo"),
+        e("Turn on Sync in Settings first", "Önce Ayarlar'dan eşitlemeyi açın", "Aktiviere zuerst die Synchronisierung", "Primero activa la sincronización"),
+        e("Voice search isn't available on this device", "Bu cihazda sesli arama yok", "Sprachsuche ist hier nicht verfügbar", "La búsqueda por voz no está disponible"),
+        e("Couldn't start download", "İndirme başlatılamadı", "Download konnte nicht starten", "No se pudo iniciar la descarga"),
+        e("Waiting for Wi-Fi — resume when you're connected", "Wi-Fi bekleniyor — bağlanınca sürdürün", "Warte auf WLAN — nach dem Verbinden fortsetzen", "Esperando Wi-Fi: reanuda al conectarte"),
+        e("Pinned to Start Page", "Başlangıç Sayfasına sabitlendi", "An Startseite angeheftet", "Fijado en la página de inicio"),
+        e("Removed from Start Page", "Başlangıç Sayfasından kaldırıldı", "Von Startseite entfernt", "Quitado de la página de inicio"),
+        e("This site doesn't support HTTPS — opening it unsecured", "Bu site HTTPS desteklemiyor — güvensiz açılıyor", "Diese Seite unterstützt kein HTTPS — wird unsicher geöffnet", "Este sitio no admite HTTPS: se abre sin protección"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),

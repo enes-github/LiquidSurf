@@ -94,6 +94,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var judgePopup: ((String) -> Boolean)? = null
     /** An address that tried to take over this page and was stopped. */
     var onBlockedNavigation: ((String) -> Unit)? = null
+    /** An address that only redirected on (to be dropped from history). */
+    var onBounced: ((String) -> Unit)? = null
 
     // Redirect traps: pages that moved on by themselves, which Back must step over.
     private val bouncers = HashSet<String>()
@@ -104,7 +106,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     private fun noteNavigation(next: String) {
         val now = android.os.SystemClock.uptimeMillis()
         val previous = startedUrl
-        if (previous != null && previous != next && now - startedAt < 3500 && touchedAt < startedAt) bouncers.add(previous)
+        if (previous != null && previous != next && now - startedAt < 3500 && touchedAt < startedAt) { bouncers.add(previous); onBounced?.invoke(previous) }
         startedUrl = next
         startedAt = now
     }
@@ -228,7 +230,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 val up = upgraded
                 if (request.isForMainFrame && up != null && request.url.toString() == up.first) {
                     upgraded = null
-                    Toast.makeText(view.context, "This site doesn't support HTTPS — opening it unsecured", Toast.LENGTH_SHORT).show()
+                    com.example.liquidsurf.ui.localToast(view.context, "This site doesn't support HTTPS — opening it unsecured", Toast.LENGTH_SHORT).show()
                     view.loadUrl(up.second)
                 } else if (request.isForMainFrame && request.url.scheme?.startsWith("http") == true) {
                     loadError = error.description?.toString()?.removePrefix("net::").orEmpty()
@@ -267,6 +269,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             override fun onPageCommitVisible(view: WebView, u: String?) {
                 // Not when offline: then the remembered page stays up (the error screen is covered by it).
                 if (loadError == null) { restoring = false; restoredShot = null }
+                if (u != "about:blank") pageShown(true)
                 injectInset()
                 if (AdBlock.enabledFor(pageHost)) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
@@ -288,7 +291,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 title = if (url.isBlank()) "" else view.title ?: title
                 canGoBack = view.canGoBack()
                 canGoForward = view.canGoForward()
-                if (url.isNotBlank()) onPageCommitted?.invoke(url, title)
+                // Failed loads and consent walls aren't places you've been.
+                if (url.isNotBlank() && loadError == null && !SiteNames.isJunk(url)) onPageCommitted?.invoke(url, title)
                 readThemeColor(view)
             }
         }
@@ -573,6 +577,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun goHome() {
         loadError = null
+        pageShown(false)
         restoredShot = null; restoring = false
         if (WebPrefs.homepage.isNotBlank()) { load(WebPrefs.homepage); return }
         pendingUrl = null
@@ -625,21 +630,39 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         pageShot = bmp
         ShotBudget.touch(this)
         val scale = (900f / bmp.width).coerceAtMost(1f)
+        if (loadError != null || isFlat(bmp)) return
         thumbnail = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
     }
 
     /** Fallback grid thumbnail via a software draw (used when a screen copy isn't possible). */
+    /** Behind the page: the app's colour while nothing is shown, then white like every browser, so pages that
+     *  set no background of their own keep their black text readable in dark mode. */
+    var themeBackground = 0
+        set(value) { field = value; paintBackground() }
+    private var painted = false
+    private fun paintBackground() {
+        webView.setBackgroundColor(if (painted && !WebPrefs.forceDarkPages) android.graphics.Color.WHITE else themeBackground)
+    }
+    internal fun pageShown(shown: Boolean) { painted = shown; paintBackground() }
+
+    /** A picture that is all one colour is a view that hadn't drawn yet, not the page. */
+    private fun isFlat(bmp: Bitmap): Boolean {
+        val first = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+        for (x in 1..7) for (y in 1..11) if (bmp.getPixel(bmp.width * x / 8, bmp.height * y / 12) != first) return false
+        return true
+    }
+
     fun capture() {
         val w = webView.width
         val h = webView.height
-        if (w <= 0 || h <= 0) return
+        if (w <= 0 || h <= 0 || loadError != null) return
         runCatching {
             val scale = (900f / w).coerceAtMost(1f)
             val bmp = createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
             val canvas = Canvas(bmp)
             canvas.scale(scale, scale)
             webView.draw(canvas)
-            thumbnail = bmp
+            if (!isFlat(bmp)) thumbnail = bmp
         }
     }
 
@@ -681,6 +704,9 @@ class BrowserModel(
     private val appContext: Context,
     restored: List<com.example.liquidsurf.data.SavedTab> = emptyList(),
     restoredIndex: Int = 0,
+    restoredGroups: List<com.example.liquidsurf.data.SavedGroup> = emptyList(),
+    private val onBounce: ((String) -> Unit)? = null,
+    private val onPersistGroups: ((List<com.example.liquidsurf.data.SavedGroup>) -> Unit)? = null,
     private val onHistory: ((String, String) -> Unit)? = null,
     private val onPersist: ((List<com.example.liquidsurf.data.SavedTab>, Int) -> Unit)? = null,
 ) {
@@ -741,11 +767,12 @@ class BrowserModel(
 
     fun renameGroup(groupId: Long, name: String) {
         groups.firstOrNull { it.id == groupId }?.name = name.ifBlank { "Group" }
+        persist()
     }
 
-    fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned }
+    fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; persist() }
 
-    fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex }
+    fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex; persist() }
 
     /** Close every tab in a group and remove the group. */
     fun closeGroup(groupId: Long) {
@@ -801,6 +828,7 @@ class BrowserModel(
 
     fun togglePinGroup(groupId: Long) {
         groups.firstOrNull { it.id == groupId }?.let { it.pinned = !it.pinned }
+        persist()
     }
 
     /** Dissolve any group that has fallen to fewer than two tabs. */
@@ -838,10 +866,16 @@ class BrowserModel(
     init {
         runCatching { CookieManager.getInstance().setAcceptCookie(WebPrefs.acceptCookies) }
         if (restored.isNotEmpty()) {
+            restoredGroups.forEach { g ->
+                groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned })
+                if (g.id > groupIds.get()) groupIds.set(g.id)
+            }
             restored.forEach { saved ->
                 val tab = BrowserTab(ids.incrementAndGet(), appContext)
                 wire(tab)
                 tab.prime(saved.url, saved.title)
+                tab.groupId = saved.groupId?.takeIf { id -> groups.any { it.id == id } }
+                tab.pinned = saved.pinned
                 tabs.add(tab)
             }
             currentIndex = restoredIndex.coerceIn(0, tabs.lastIndex)
@@ -884,6 +918,7 @@ class BrowserModel(
 
     private fun wire(tab: BrowserTab) {
         tab.onRendererGone = { rebuild(tab) }
+        tab.onBounced = { if (!tab.incognito) onBounce?.invoke(it) }
         tab.onPageCommitted = { u, t ->
             if (!tab.incognito && WebPrefs.saveHistory) onHistory?.invoke(u, t)
             persist()
@@ -1035,6 +1070,7 @@ class BrowserModel(
 
     /** Keep the open pages' last look for the next launch. */
     fun savePreviews() {
+        persist()
         val open = tabs.filter { !it.incognito && it.url.isNotBlank() }.map { it.url to it.thumbnail }
         Thread { TabPreviews.save(appContext, open) }.start()
     }
@@ -1046,7 +1082,8 @@ class BrowserModel(
 
     private fun persist() {
         val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
-            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title) }
+            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned) }
+        onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned) })
         val curIdx = current?.let { c -> tabs.filter { !it.incognito && it.url.isNotBlank() }.indexOf(c) }
             ?.coerceAtLeast(0) ?: 0
         onPersist?.invoke(saved, curIdx)

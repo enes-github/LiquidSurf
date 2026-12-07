@@ -233,7 +233,7 @@ private fun RenameDialog(d: Download, onDone: () -> Unit) {
         confirmButton = {
             Text("Save", style = AppTheme.type.headline, color = c.accent, modifier = Modifier.clickable {
                 if (Downloader.rename(context, d.id, name)) onDone()
-                else android.widget.Toast.makeText(context, "Couldn't rename the file", android.widget.Toast.LENGTH_SHORT).show()
+                else com.example.liquidsurf.ui.localToast(context, "Couldn't rename the file", android.widget.Toast.LENGTH_SHORT).show()
             }.padding(8.dp))
         },
         dismissButton = { Text("Cancel", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clickable(onClick = onDone).padding(8.dp)) },
