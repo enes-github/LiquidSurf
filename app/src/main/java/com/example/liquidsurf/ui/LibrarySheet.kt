@@ -189,14 +189,25 @@ fun LibrarySheet(
                 if (shown.isEmpty()) {
                     EmptyLibrary(Icons.Rounded.History, if (query.isBlank()) "No History" else "No Matches", if (query.isBlank()) "Pages you visit will show up here." else "Try a different search.")
                 } else {
+                    // Grouped by day (search results too, so you can see when each visit happened).
+                    val locale = java.util.Locale.forLanguageTag(LocalLang.current)
+                    val clock = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
+                    val days = shown.groupBy { historyDay(it.time, locale) }
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(shown, key = { it.url + it.time }) { h ->
-                            LibraryRow(
-                                title = h.title,
-                                url = h.url,
-                                onOpen = { onOpen(h.url) },
-                                onDelete = { library.removeHistory(h) },
-                            )
+                        days.forEach { (day, visits) ->
+                            item(key = "day-" + day) {
+                                Text(day, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
+                                    modifier = Modifier.padding(start = Gutter, top = 14.dp, bottom = 4.dp))
+                            }
+                            items(visits, key = { it.url + it.time }) { h ->
+                                LibraryRow(
+                                    title = h.title,
+                                    url = h.url,
+                                    onOpen = { onOpen(h.url) },
+                                    onDelete = { library.removeHistory(h) },
+                                    time = clock.format(java.util.Date(h.time)),
+                                )
+                            }
                         }
                         item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
                     }
@@ -241,7 +252,7 @@ private fun RowScope.Segment(label: String, icon: ImageVector, selected: Boolean
 }
 
 @Composable
-private fun LibraryRow(title: String, url: String, onOpen: () -> Unit, onDelete: (() -> Unit)?) {
+private fun LibraryRow(title: String, url: String, onOpen: () -> Unit, onDelete: (() -> Unit)?, time: String? = null) {
     val c = AppTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = Gutter, end = 10.dp, top = 11.dp, bottom = 11.dp),
@@ -257,7 +268,7 @@ private fun LibraryRow(title: String, url: String, onOpen: () -> Unit, onDelete:
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(displayHost(url), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (time == null) displayHost(url) else "$time · ${displayHost(url)}", style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onDelete != null) {
         Spacer(Modifier.width(8.dp))

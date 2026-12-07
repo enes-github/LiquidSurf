@@ -563,6 +563,9 @@ object I18n {
         e("Share Links", "Bağlantıları Paylaş", "Links teilen", "Compartir enlaces"),
         e("Copy All Links", "Tüm Bağlantıları Kopyala", "Alle Links kopieren", "Copiar todos los enlaces"),
         e("Voice search", "Sesli arama", "Sprachsuche", "Búsqueda por voz"),
+        e("Today", "Bugün", "Heute", "Hoy"),
+        e("Yesterday", "Dün", "Gestern", "Ayer"),
+        e("Importing…", "İçe aktarılıyor…", "Importieren…", "Importando…"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
