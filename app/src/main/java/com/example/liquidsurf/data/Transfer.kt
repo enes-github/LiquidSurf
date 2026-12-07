@@ -2,9 +2,13 @@ package com.example.liquidsurf.data
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 /**
@@ -78,44 +82,74 @@ fun exportHistoryJson(history: List<HistoryEntry>): String {
 
 // ------------------------------------------------------------------ files
 
-private fun looksLikeBookmarks(name: String, text: String) =
-    name.endsWith(".html", true) || name.endsWith(".htm", true) || text.contains("NETSCAPE-Bookmark-file", true)
+/** What an import file holds, parsed but not yet added to the library. */
+class ParsedImport(val bookmarks: List<Bookmark>, val history: List<HistoryEntry>)
 
-private fun applyFile(name: String, text: String, library: Library, tally: IntArray) {
-    if (looksLikeBookmarks(name, text)) {
-        tally[0] += library.importBookmarks(parseBookmarksHtml(text))
-    } else if (name.endsWith(".json", true)) {
-        tally[1] += library.importHistory(parseHistoryJson(text))
+/** Files bigger than this inside an export are not bookmarks or history. */
+private const val MAX_FILE = 80 * 1024 * 1024
+
+/** The rest of [input] as text, or null if it is larger than [MAX_FILE]. */
+private fun readCapped(input: InputStream): String? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) return out.toString("UTF-8")
+        if (out.size() + n > MAX_FILE) return null
+        out.write(buffer, 0, n)
     }
 }
 
-/** Import a bookmarks .html, a history .json, or a Takeout .zip chosen by the user. */
-fun importFromUri(context: Context, uri: Uri, library: Library): ImportResult {
-    val tally = IntArray(2)
-    return runCatching {
-        val name = (uri.lastPathSegment ?: "").substringAfterLast('/').lowercase()
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Couldn't open the file")
-        val isZip = bytes.size > 3 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-        if (isZip) {
-            ZipInputStream(bytes.inputStream()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    val n = e.name.lowercase()
-                    val wanted = !e.isDirectory && (n.endsWith("bookmarks.html") || n.endsWith("history.json") || n.endsWith("browserhistory.json"))
-                    if (wanted) {
-                        val out = ByteArrayOutputStream()
-                        zip.copyTo(out)
-                        applyFile(n, out.toString("UTF-8"), library, tally)
-                    }
-                }
-            }
-        } else {
-            applyFile(name, String(bytes, Charsets.UTF_8), library, tally)
+private fun isReadingList(name: String) =
+    listOf("reading", "okuma", "leseliste", "lectura").any { name.substringAfterLast('/').contains(it, ignoreCase = true) }
+
+/**
+ * Parse a bookmarks .html, a history .json, or a Takeout .zip. Files are recognised by what is inside them,
+ * not by their names (Takeout names them in the account's language), and a zip is read one entry at a
+ * time so a large export never has to fit in memory.
+ */
+fun readImport(source: InputStream): ParsedImport {
+    val input = BufferedInputStream(source)
+    input.mark(4)
+    val isZip = input.read() == 'P'.code && input.read() == 'K'.code
+    input.reset()
+    val bookmarks = ArrayList<Bookmark>()
+    val history = ArrayList<HistoryEntry>()
+    fun take(text: String, strict: Boolean) {
+        val head = text.take(4096)
+        if (head.contains("NETSCAPE-Bookmark-file", ignoreCase = true)) bookmarks.addAll(parseBookmarksHtml(text))
+        // Inside a zip only Chrome's history layout counts; other JSON files may also mention addresses.
+        else if (!strict || text.contains("\"Browser History\"")) {
+            val first = head.trimStart().firstOrNull()
+            if (first == '{' || first == '[') history.addAll(parseHistoryJson(text))
+            else if (!strict) bookmarks.addAll(parseBookmarksHtml(text))
         }
-        if (tally[0] == 0 && tally[1] == 0) ImportResult(0, 0, "Nothing new found in that file")
-        else ImportResult(tally[0], tally[1], "Imported ${tally[0]} bookmarks and ${tally[1]} history entries")
-    }.getOrElse { ImportResult(0, 0, "Import failed: ${it.message}") }
+    }
+    if (isZip) {
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                val n = e.name.lowercase()
+                if (e.isDirectory || !(n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".json")) || isReadingList(n)) continue
+                readCapped(zip)?.let { take(it, strict = true) }
+            }
+        }
+    } else {
+        take(readCapped(input) ?: error("The file is too large"), strict = false)
+    }
+    return ParsedImport(bookmarks, history)
 }
+
+/** Import the chosen file: reading happens in the background, the library is updated on the calling thread. */
+suspend fun importFromUri(context: Context, uri: Uri, library: Library): ImportResult = runCatching {
+    val parsed = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { readImport(it) } ?: error("Couldn't open the file")
+    }
+    val b = library.importBookmarks(parsed.bookmarks)
+    val h = library.importHistory(parsed.history)
+    if (b == 0 && h == 0) ImportResult(0, 0, "Nothing new found in that file")
+    else ImportResult(b, h, "Imported $b bookmarks and $h history entries")
+}.getOrElse { ImportResult(0, 0, "Import failed: ${it.message}") }
 
 fun writeText(context: Context, uri: Uri, text: String): Boolean = runCatching {
     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null

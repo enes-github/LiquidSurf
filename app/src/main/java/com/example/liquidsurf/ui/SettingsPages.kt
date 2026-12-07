@@ -710,7 +710,13 @@ internal fun ColumnScope.DataPage(onClear: () -> Unit) {
     fun toast(m: String) = android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show()
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) toast(com.example.liquidsurf.data.importFromUri(context, uri, store.library).message) }
+    ) { uri ->
+        if (uri != null) {
+            toast("Importing…")
+            // Not tied to this screen, so leaving Settings doesn't abandon the import.
+            kotlinx.coroutines.MainScope().launch { toast(com.example.liquidsurf.data.importFromUri(context, uri, store.library).message) }
+        }
+    }
     val exportBookmarks = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/html"),
     ) { uri -> if (uri != null) toast(if (com.example.liquidsurf.data.writeText(context, uri, com.example.liquidsurf.data.exportBookmarksHtml(store.library.bookmarks.toList()))) "Bookmarks exported" else "Export failed") }

@@ -76,6 +76,7 @@ dependencies {
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded copies too.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")   // the real JSON classes for unit tests
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
