@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
                     // Open a URL handed in by a VIEW intent (shortcut / default browser) as a new tab.
                     androidx.compose.runtime.LaunchedEffect(pendingUrl.value) {
                         pendingUrl.value?.let { u ->
+                            model.switcherOpen = false      // a link from outside shows its page, not the tab grid
                             model.newTab(url = u, select = true)
                             pendingUrl.value = null
                         }
