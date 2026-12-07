@@ -401,9 +401,39 @@ internal fun ColumnScope.ToolbarPage() {
             SegmentedControl(listOf("Site Name", "Full Address"), if (st.showFullUrl) 1 else 0) { st.updateShowFullUrl(it == 1) }
         }
     }
-    GroupLabel("Gestures")
+    Group {
+        ToggleRow("Reload Button", "Show reload / stop inside the address bar", st.barReload) { st.updateBarReload(it) }
+    }
+    GroupLabel("Folding")
     Group {
         ToggleRow("Collapse Toolbar When Scrolling", "Tuck the toolbar away as you read", st.hideBarOnScroll) { st.updateHideBarOnScroll(it) }
+        RowDivider()
+        ToggleRow("Fold Automatically", "Shrink to one line after a moment", st.autoMinimize) { st.updateAutoMinimize(it) }
+        if (st.autoMinimize) {
+            RowDivider()
+            PaddedRow { Text("Fold After", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f)) }
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                val times = listOf(1, 3, 5, 10)
+                SegmentedControl(listOf("1 s", "3 s", "5 s", "10 s"), times.indexOf(st.autoMinimizeSeconds).coerceAtLeast(0)) { st.updateAutoMinimizeSeconds(times[it]) }
+            }
+        }
+    }
+    GroupLabel("Look")
+    Group {
+        ToggleRow("Compact Folded Bar", "A lower one-line bar on every page", st.barCompact) { st.updateBarCompact(it) }
+        RowDivider()
+        ToggleRow("Fit Around Page Controls", "Keep video and app controls above a slim bar", st.barSlimOnPinned) { st.updateBarSlimOnPinned(it) }
+        RowDivider()
+        ToggleRow("Floating Back Button", "Show Back beside the folded bar", st.barFloatingBack) { st.updateBarFloatingBack(it) }
+        RowDivider()
+        PaddedRow { Text("Middle Button", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f)) }
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+            SegmentedControl(listOf("Home", "New Tab", "Bookmark", "Reload"), st.barMiddleButton.coerceIn(0, 3)) { st.updateBarMiddleButton(it) }
+        }
+    }
+    GroupLabel("Gestures")
+    Group {
+        ToggleRow("Slide Down to Hide", "Drag the address bar down to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
         RowDivider()
         ToggleRow("Swipe Address Bar to Switch Tabs", "Slide the address bar left or right", st.swipeAddressBar) { st.updateSwipeAddressBar(it) }
         RowDivider()

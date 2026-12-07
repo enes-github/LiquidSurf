@@ -181,7 +181,8 @@ internal fun BottomChrome(
     slim: Boolean = false,
 ) {
     // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
-    val low = slim && minimized
+    val prefs = LocalStore.current.settings
+    val low = (slim || prefs.barCompact) && minimized
     val pillHeight by animateDpAsState(if (low) 36.dp else 44.dp, label = "pillHeight")
     val capsulePad by animateDpAsState(if (low) 3.dp else 7.dp, label = "capsulePad")
     val circle by animateDpAsState(if (low) 42.dp else TabsCircleSize, label = "circle")
@@ -206,7 +207,7 @@ internal fun BottomChrome(
             val backP = animateFloatAsState(
                 // With the bar expanded, Back lives inside it (first toolbar button); the floating
                 // circle exists only while the bar is minimized — it slides out from under the pill.
-                if (tab.canGoBack && minimized) 1f else 0f,
+                if (tab.canGoBack && minimized && prefs.barFloatingBack) 1f else 0f,
                 spring(dampingRatio = 1f, stiffness = 380f),
                 label = "backSlot",
             )
@@ -317,7 +318,18 @@ internal fun BottomChrome(
                     ) {
                         ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack) { tab.webView.goBack() }
                         ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward) { tab.webView.goForward() }
-                        ToolbarButton(Icons.Rounded.Home, "Home", enabled = !tab.isBlank) { tab.goHome() }
+                        when (prefs.barMiddleButton) {
+                            1 -> ToolbarButton(Icons.Rounded.Add, "New Tab") { onNewTab() }
+                            2 -> {
+                                val library = LocalStore.current.library
+                                val saved = !tab.isBlank && library.isBookmarked(tab.url)
+                                ToolbarButton(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Bookmark", enabled = !tab.isBlank) {
+                                    library.toggleBookmark(tab.url, tab.title)
+                                }
+                            }
+                            3 -> ToolbarButton(Icons.Rounded.Refresh, "Reload", enabled = !tab.isBlank) { tab.webView.reload() }
+                            else -> ToolbarButton(Icons.Rounded.Home, "Home", enabled = !tab.isBlank) { tab.goHome() }
+                        }
                         ToolbarButton(Icons.Rounded.IosShare, "Share") { shareUrl(tab) }
                         ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { onMenu() }
                     }
@@ -836,7 +848,7 @@ internal fun AddressPill(
         }
         }
         // Reload / stop on the trailing edge.
-        if (!tab.isBlank) {
+        if (!tab.isBlank && LocalStore.current.settings.barReload) {
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)

@@ -64,6 +64,14 @@ class AppSettings(private val prefs: SharedPreferences) {
     var swipeAddressBar by mutableStateOf(prefs.getBoolean("swipeAddressBar", true)); private set
     var pullToRefresh by mutableStateOf(prefs.getBoolean("pullToRefresh", true)); private set
     var showFullUrl by mutableStateOf(prefs.getBoolean("showFullUrl", false)); private set
+    var autoMinimize by mutableStateOf(prefs.getBoolean("autoMinimize", true)); private set
+    var barCompact by mutableStateOf(prefs.getBoolean("barCompact", false)); private set
+    var barSlimOnPinned by mutableStateOf(prefs.getBoolean("barSlimOnPinned", true)); private set
+    var barFloatingBack by mutableStateOf(prefs.getBoolean("barFloatingBack", true)); private set
+    var barSwipeHide by mutableStateOf(prefs.getBoolean("barSwipeHide", true)); private set
+    var barReload by mutableStateOf(prefs.getBoolean("barReload", true)); private set
+    var autoMinimizeSeconds by mutableStateOf(prefs.getInt("autoMinimizeSeconds", 1)); private set
+    var barMiddleButton by mutableStateOf(prefs.getInt("barMiddleButton", 0)); private set
     var httpsOnly by mutableStateOf(prefs.getBoolean("httpsOnly", false)); private set
     var externalApps by mutableStateOf(prefs.getBoolean("externalApps", true)); private set
     var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
@@ -178,6 +186,14 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateSwipeAddressBar(v: Boolean) { swipeAddressBar = v; putBool("swipeAddressBar", v) }
     fun updatePullToRefresh(v: Boolean) { pullToRefresh = v; putBool("pullToRefresh", v) }
     fun updateShowFullUrl(v: Boolean) { showFullUrl = v; putBool("showFullUrl", v) }
+    fun updateAutoMinimize(v: Boolean) { autoMinimize = v; putBool("autoMinimize", v) }
+    fun updateBarCompact(v: Boolean) { barCompact = v; putBool("barCompact", v) }
+    fun updateBarSlimOnPinned(v: Boolean) { barSlimOnPinned = v; putBool("barSlimOnPinned", v) }
+    fun updateBarFloatingBack(v: Boolean) { barFloatingBack = v; putBool("barFloatingBack", v) }
+    fun updateBarSwipeHide(v: Boolean) { barSwipeHide = v; putBool("barSwipeHide", v) }
+    fun updateBarReload(v: Boolean) { barReload = v; putBool("barReload", v) }
+    fun updateAutoMinimizeSeconds(v: Int) { autoMinimizeSeconds = v; putInt("autoMinimizeSeconds", v) }
+    fun updateBarMiddleButton(v: Int) { barMiddleButton = v; putInt("barMiddleButton", v) }
     fun updateHttpsOnly(v: Boolean) { httpsOnly = v; putBool("httpsOnly", v) }
     fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }
     fun updateGlobalPrivacyControl(v: Boolean) { globalPrivacyControl = v; putBool("globalPrivacyControl", v) }
@@ -194,6 +210,8 @@ class AppSettings(private val prefs: SharedPreferences) {
 
     /** Put every preference back to its default (bookmarks, history and site permissions are untouched). */
     fun resetAll() {
+        updateAutoMinimize(true); updateAutoMinimizeSeconds(1); updateBarCompact(false); updateBarSlimOnPinned(true)
+        updateBarFloatingBack(true); updateBarSwipeHide(true); updateBarReload(true); updateBarMiddleButton(0); updateGlassClarity(1)
         updateThemeMode(0); updateAccentIndex(0); updateGlassRefraction(true)
         updateSearchEngine(0); updateJavaScript(true); updateBlockPopups(true); updateAcceptCookies(true)
         updateBlockThirdPartyCookies(true); updateTextZoom(100); updateRestoreTabs(true); updateSearchSuggestions(true)

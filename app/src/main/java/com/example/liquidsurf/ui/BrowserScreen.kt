@@ -366,10 +366,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // The bar folds into a single line a second after it opens (longer when you opened it yourself).
     var openedByTap by remember { mutableStateOf(false) }
-    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen) {
+    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds) {
         if (minimized) { openedByTap = false; return@LaunchedEffect }
-        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.hideBarOnScroll) return@LaunchedEffect
-        kotlinx.coroutines.delay(if (openedByTap) 3500L else 1000L)
+        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.autoMinimize) return@LaunchedEffect
+        val wait = store.settings.autoMinimizeSeconds * 1000L
+        kotlinx.coroutines.delay(if (openedByTap) maxOf(3500L, wait) else wait)
         minimized = true
     }
 
@@ -389,7 +390,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         }
     }
-    val slim = pinnedBottom && !homeMode
+    val slim = pinnedBottom && !homeMode && store.settings.barSlimOnPinned
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
     // Over such a page the bar doesn't sample the page live: it frosts the margin's own colour.
     val solid = com.example.liquidsurf.ui.glass.rememberSolidBackdrop(pinnedColor)
@@ -525,7 +526,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     detach = detach,
                     chromeTint = tab.themeColor?.let { Color(it) },
                     // Tapping the single-line bar opens it up; tapping the open bar's address starts typing.
-                    onOpenOmni = { if (minimized && !homeMode && store.settings.hideBarOnScroll) { openedByTap = true; minimized = false } else omniOpen = true },
+                    onOpenOmni = { if (minimized && !homeMode) { openedByTap = true; minimized = false } else omniOpen = true },
                     onOpenTabs = {
                         snapper[0]?.invoke()
                         tab.capture()
@@ -535,7 +536,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onSwipeBegin = { withinGroup -> beginSwipe(withinGroup) },
                     onSwipeTab = { dir -> keepBarOnSwitch = true; model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
-                    onHide = { chromeHidden = true },
+                    onHide = { if (store.settings.barSwipeHide) chromeHidden = true },
                     modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
                         val h = hideP.value
                         translationY = h * (size.height + 40.dp.toPx())
