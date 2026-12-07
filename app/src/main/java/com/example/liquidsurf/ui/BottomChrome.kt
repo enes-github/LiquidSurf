@@ -265,7 +265,7 @@ internal fun BottomChrome(
                     .padding(horizontal = if (low) 4.dp else 8.dp, vertical = capsulePad),
             ) {
                 // Which neighbours exist for an address-bar swipe (within the group if grouped).
-                val swipeList = tab.groupId?.let { gid -> model.tabsInGroup(gid) } ?: model.tabs.toList()
+                val swipeList = model.peers(tab)
                 val swipeIdx = swipeList.indexOf(tab)
                 // On the Start Page this pill lifts out of the navbar (it becomes the page's own search bar).
                 Box(
@@ -374,7 +374,7 @@ internal fun HomeSearchBar(
     val show by remember { derivedStateOf { detach.value > 0.01f } }
     if (!show) return
     val style = chromeGlass(c.isDark)
-    val swipeList = tab.groupId?.let { gid -> model.tabsInGroup(gid) } ?: model.tabs.toList()
+    val swipeList = model.peers(tab)
     val swipeIdx = swipeList.indexOf(tab)
     val settings = LocalStore.current.settings
     Box(

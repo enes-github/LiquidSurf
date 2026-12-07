@@ -839,12 +839,19 @@ class BrowserModel(
     }
 
     /**
+     * The tabs an address-bar swipe can reach from [tab]: its own group, or the other ungrouped tabs.
+     * Private and normal tabs never mix.
+     */
+    fun peers(tab: BrowserTab): List<BrowserTab> =
+        tabs.filter { it.groupId == tab.groupId && (tab.groupId != null || it.incognito == tab.incognito) }
+
+    /**
      * Switch to the tab [delta] steps from the current one. When [withinGroup] and the
      * current tab is grouped, moves only among that group's tabs; otherwise across all tabs.
      */
     fun switchRelative(delta: Int, withinGroup: Boolean) {
         val cur = current ?: return
-        val list = if (withinGroup && cur.groupId != null) tabsInGroup(cur.groupId!!) else tabs.toList()
+        val list = peers(cur)
         val i = list.indexOf(cur)
         if (i < 0) return
         val ni = (i + delta).coerceIn(0, list.lastIndex)
@@ -857,7 +864,7 @@ class BrowserModel(
      */
     fun neighbor(delta: Int, withinGroup: Boolean): BrowserTab? {
         val cur = current ?: return null
-        val list = if (withinGroup && cur.groupId != null) tabsInGroup(cur.groupId!!) else tabs.toList()
+        val list = peers(cur)
         val i = list.indexOf(cur)
         if (i < 0) return null
         return list.getOrNull(i + delta)

@@ -245,35 +245,28 @@ fun StartPage(
             sheet.animateTo(target, sheetSpring, initialVelocity = (-vy * 0.55f / travel).coerceIn(-6f, 6f))
         }
 
-        // Pulling up past the end of the Start Page: slow = it resists, fast = it gives way. The harder and
-        // faster you swipe, the less it holds you back — and the release speed counts toward opening.
+        // Swiping up past the end of the Start Page opens the feed. The header stays put while you move around
+        // the page; the feed only goes when the swipe means it: fast, or a long deliberate drag.
+        val screenPx = with(density) { maxHeight.toPx() }
         val pullUp = remember(travel) {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                private var pulled = 0f
                 override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
                     if (source == UserInput && available.y < -0.5f && sheet.value < 1f) {
-                        val speed = meter.update(available.y)
-                        val give = 0.10f + 0.80f * (speed / 4200f).coerceIn(0f, 1f)          // faster = easier
-                        nudge((-available.y) * give * (1f - 0.35f * sheet.value) / travel, 0.3f)
+                        pulled += -available.y
                         return Offset(0f, available.y)
                     }
+                    if (available.y > 0.5f || consumed.y > 0.5f) pulled = 0f
                     return Offset.Zero
                 }
-                override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                    if (source == UserInput && available.y > 0.5f && sheet.value > 0f) {
-                        val speed = meter.update(available.y)
-                        nudge(-available.y * (0.3f + 0.6f * (speed / 4200f).coerceIn(0f, 1f)) / travel, 0.3f)
-                        return Offset(0f, available.y)
-                    }
-                    return Offset.Zero
-                }
-                private suspend fun settle(vy: Float) { meter.reset(); settleTo(if (projected(vy) > 0.4f) 1f else 0f, vy) }
                 override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                    if (sheet.value > 0f && sheet.value < 1f) { settle(available.y); return available }
-                    meter.reset(); return androidx.compose.ui.unit.Velocity.Zero
-                }
-                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                    if (sheet.value > 0f && sheet.value < 1f) settle(available.y)
-                    meter.reset(); return androidx.compose.ui.unit.Velocity.Zero
+                    val distance = pulled
+                    pulled = 0f
+                    if (distance <= 0f || sheet.value >= 1f) return androidx.compose.ui.unit.Velocity.Zero
+                    val fast = -available.y > 2200f && distance > screenPx * 0.05f
+                    val long = distance > screenPx * 0.42f
+                    if (fast || long) { tick(); settleTo(1f, available.y) }
+                    return available
                 }
             }
         }
