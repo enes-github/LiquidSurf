@@ -630,6 +630,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         pageShot = bmp
         ShotBudget.touch(this)
         val scale = (900f / bmp.width).coerceAtMost(1f)
+        if (isBlank) {
+            val shot = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+            thumbnail = shot
+            TabPreviews.startShot = shot
+            return
+        }
         if (loadError != null || isFlat(bmp)) return
         thumbnail = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
     }
@@ -655,7 +661,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun capture() {
         val w = webView.width
         val h = webView.height
-        if (w <= 0 || h <= 0 || loadError != null) return
+        if (w <= 0 || h <= 0 || loadError != null || isBlank) return
         runCatching {
             val scale = (900f / w).coerceAtMost(1f)
             val bmp = createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
@@ -872,6 +878,10 @@ class BrowserModel(
 
     init {
         runCatching { CookieManager.getInstance().setAcceptCookie(WebPrefs.acceptCookies) }
+        Thread {
+            val shot = TabPreviews.load(appContext, TabPreviews.START_KEY) ?: return@Thread
+            android.os.Handler(android.os.Looper.getMainLooper()).post { if (TabPreviews.startShot == null) TabPreviews.startShot = shot }
+        }.start()
         if (restored.isNotEmpty()) {
             restoredGroups.forEach { g ->
                 groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned })
@@ -1078,7 +1088,8 @@ class BrowserModel(
     /** Keep the open pages' last look for the next launch. */
     fun savePreviews() {
         persist()
-        val open = tabs.filter { !it.incognito && it.url.isNotBlank() }.map { it.url to it.thumbnail }
+        val open = tabs.filter { !it.incognito && it.url.isNotBlank() }.map { it.url to it.thumbnail } +
+            (TabPreviews.START_KEY to TabPreviews.startShot)
         Thread { TabPreviews.save(appContext, open) }.start()
     }
 

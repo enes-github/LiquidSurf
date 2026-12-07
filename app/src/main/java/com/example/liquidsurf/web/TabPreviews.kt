@@ -3,6 +3,8 @@ package com.example.liquidsurf.web
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.security.MessageDigest
 
@@ -11,6 +13,10 @@ import java.security.MessageDigest
  * closed. Private tabs are never saved.
  */
 object TabPreviews {
+    /** The Start Page's latest look; every Start Page tab shows it. */
+    var startShot by androidx.compose.runtime.mutableStateOf<Bitmap?>(null)
+    const val START_KEY = "liquidsurf:start"
+
     private fun dir(context: Context) = File(context.filesDir, "tab-previews")
 
     private fun file(context: Context, url: String): File {

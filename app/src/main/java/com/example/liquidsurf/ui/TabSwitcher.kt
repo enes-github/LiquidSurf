@@ -850,7 +850,7 @@ private fun GroupCard(
                                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(11.dp)).background(cellGray),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val thumb = t?.thumbnail
+                                val thumb = if (t?.isBlank == true) com.example.liquidsurf.web.TabPreviews.startShot else t?.thumbnail
                                 when {
                                     thumb != null -> Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                                     t != null -> Icon(Icons.Rounded.Language, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
@@ -1086,11 +1086,11 @@ private fun TabCard(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val thumb = tab.thumbnail
+            val thumb = if (tab.isBlank) com.example.liquidsurf.web.TabPreviews.startShot else tab.thumbnail
             val locked = tab.incognito && com.example.liquidsurf.data.LocalStore.current.settings.lockPrivate && !com.example.liquidsurf.web.PrivateLock.unlocked
             when {
                 locked -> Icon(Icons.Rounded.Lock, "Locked", tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
-                thumb != null && !tab.isBlank -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                thumb != null -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 tab.isBlank -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))
