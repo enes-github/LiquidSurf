@@ -56,6 +56,8 @@ object Startup {
     @Volatile var overlayDrawn = false
     /** True once the browser UI is on screen behind the launch screen. */
     @Volatile var browserReady = false
+    /** True once the launch screen has left (also when it never showed). */
+    @Volatile var splashGone = false
 }
 
 /**
@@ -86,6 +88,7 @@ fun LaunchOverlay(onFinished: () -> Unit) {
         progress = 1f
         trace.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         exit.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        Startup.splashGone = true
         onFinished()
     }
     // Between steps the line keeps creeping forward a little, so it never looks frozen.

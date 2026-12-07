@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
                         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     }
                     var splashDone by remember { androidx.compose.runtime.mutableStateOf(savedInstanceState != null) }
+                    if (savedInstanceState != null) com.example.liquidsurf.ui.Startup.splashGone = true
                     Box(Modifier.fillMaxSize()) {
                         BrowserScreen(model)
                         androidx.compose.runtime.LaunchedEffect(Unit) {

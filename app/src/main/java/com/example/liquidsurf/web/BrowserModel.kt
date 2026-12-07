@@ -631,6 +631,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         ShotBudget.touch(this)
         val scale = (900f / bmp.width).coerceAtMost(1f)
         if (isBlank) {
+            // An all-one-colour copy was taken mid-switch or behind the launch screen: keep the good one.
+            if (isFlat(bmp) || !com.example.liquidsurf.ui.Startup.splashGone) return
             val shot = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
             thumbnail = shot
             TabPreviews.startShot = shot

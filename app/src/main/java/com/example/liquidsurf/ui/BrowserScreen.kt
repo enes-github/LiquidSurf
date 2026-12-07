@@ -251,6 +251,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(tab?.id, tab?.url, tab?.loading) {
         kotlinx.coroutines.delay(450)
         if (model.current?.loading == false) snapper[0]?.invoke()
+        // The Start Page again once the launch screen and its entrance have finished.
+        if (model.current?.isBlank == true) { kotlinx.coroutines.delay(2800); if (model.current?.isBlank == true) snapper[0]?.invoke() }
     }
     LaunchedEffect(tab?.id) {
         scrollPulse.collectLatest {
