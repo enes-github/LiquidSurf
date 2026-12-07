@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -144,12 +145,13 @@ fun settingsParent(p: String?): String? = when (p) {
     else -> null
 }
 
+/** Settings home, then each page down to [page]. */
+private fun settingsChain(page: String?): List<String?> =
+    listOf<String?>(null) + generateSequence(page) { settingsParent(it) }.toList().reversed()
+
 /** Remembers that the Start Page settings were opened from Appearance, so Back returns there. */
 object SettingsNav {
     var fromAppearance = false
-    private val scrolls = HashMap<String, androidx.compose.foundation.ScrollState>()
-    /** One scroll state per settings page, kept for the life of the app so each page reopens where you left it. */
-    fun scroll(key: String) = scrolls.getOrPut(key) { androidx.compose.foundation.ScrollState(0) }
 }
 
 @Composable
@@ -199,35 +201,38 @@ fun SettingsScreen(
             }
         
     }
+    var shown by remember { mutableStateOf(settingsChain(page)) }
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }      // how far off-screen the top page is
+    androidx.compose.runtime.LaunchedEffect(page) {
+        val target = settingsChain(page)
+        when {
+            BackSwipe.swapping || target == shown -> { shown = target; slide.snapTo(0f) }
+            target.size > shown.size -> { slide.snapTo(1f); shown = target; slide.animateTo(0f, tween(280)) }
+            else -> { slide.animateTo(1f, tween(240)); shown = target; slide.snapTo(0f) }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(screenBg)) {
-        // Predictive back inside a sub-page: the page shrinks away and the PARENT settings page shows through
-        // (not the website behind Settings).
-        val sub = page != null
-        if (sub && backProgress() > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - backProgress()) }) { pageBody(settingsParent(page)) }
-        Box(Modifier.fillMaxSize().then(if (sub) Modifier.predictiveBackLook(backProgress).background(screenBg) else Modifier)) {
-        AnimatedContent(
-                targetState = page,
-                transitionSpec = {
-                if (BackSwipe.swapping) return@AnimatedContent androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                    // Forward = going deeper (Settings → page → sub-page); anything else slides back.
-                    fun depth(p: String?) = when (p) {
-                    null -> 0
-                    "newsfeed" -> if (SettingsNav.fromAppearance) 3 else 2
-                    "guide" -> 2
-                    "startpage" -> if (SettingsNav.fromAppearance) 2 else 1
-                    else -> 1
-                }
-                    if (depth(targetState) > depth(initialState)) {
-                        (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(160)))
-                    } else {
-                        (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(tween(260)) { it / 3 } + fadeOut(tween(160)))
-                    }
-                },
-                label = "settingsPage",
-            ) { p ->
-                pageBody(p)
+        // The pages form a stack that stays composed: going back only removes the top one, so the page
+        // underneath (what the back swipe shows) is the very same one you land on — nothing is rebuilt.
+        val layers = if (BackSwipe.swapping) settingsChain(page) else shown
+        layers.forEachIndexed { i, p ->
+            androidx.compose.runtime.key(p) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            val top = layers.lastIndex
+                            val off = if (top > 0) maxOf(slide.value, backProgress()) else 0f
+                            when {
+                                i == top -> { translationX = size.width * off; if (off > 0.001f) shadowElevation = 24.dp.toPx() }
+                                i == top - 1 -> { translationX = -size.width * 0.25f * (1f - off); alpha = if (off > 0.001f) 1f else 0f }
+                                else -> alpha = 0f
+                            }
+                        }
+                        .background(screenBg)
+                        .pointerInput(Unit) {},          // touches never fall through to a covered page
+                ) { pageBody(p) }
             }
-    
         }
 
         AnimatedVisibility(clearOpen, enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
@@ -248,7 +253,7 @@ fun SettingsScreen(
 internal fun SettingsHome(signedIn: Boolean, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(SettingsNav.scroll("home"))) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -314,7 +319,7 @@ internal fun NavRow(cat: Cat, onClick: () -> Unit) {
 @Composable
 internal fun SettingsPage(title: String, onBack: () -> Unit, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = AppTheme.colors
-    Column(Modifier.fillMaxSize().verticalScroll(SettingsNav.scroll(title))) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = Gutter, top = 14.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
