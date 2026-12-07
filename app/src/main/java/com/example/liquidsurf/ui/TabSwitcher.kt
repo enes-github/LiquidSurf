@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.animation.core.Animatable
@@ -1144,7 +1145,18 @@ private fun ColumnScope.GroupMenuContent(model: BrowserModel, group: TabGroup, d
     SwitcherMenuRow("Rename Group", Icons.Rounded.Edit) { dismiss(); onRename() }
     SwitcherMenuRow(if (colorsOpen) "Hide Colors" else "Change Color", Icons.Rounded.Palette) { colorsOpen = !colorsOpen }
     if (colorsOpen) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // All colours fit the menu; tap one, or slide a finger along the row.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .pointerInput(group.id) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val i = (change.position.x / size.width * GroupColors.size).toInt().coerceIn(0, GroupColors.lastIndex)
+                        model.setGroupColor(group.id, i)
+                    }
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             GroupColors.forEachIndexed { i, col ->
                 val selected = i == ((group.colorIndex % GroupColors.size) + GroupColors.size) % GroupColors.size
                 Box(
