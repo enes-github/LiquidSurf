@@ -409,7 +409,10 @@ fun TabSwitcher(
                 Spacer(Modifier.weight(1f))
                 val countAlpha by animateFloatAsState(if (pillOpen) 0f else 1f, tween(160), label = "countAlpha")
                 Row(
-                    Modifier.graphicsLayer { alpha = countAlpha }.clip(CircleShape)
+                    // Its own backing, so it stays readable over whatever tab card is behind it.
+                    Modifier.graphicsLayer { alpha = countAlpha }.height(44.dp).clip(CircleShape)
+                        .liquidGlass(backdrop, chromeGlass(c.isDark))
+                        .background(c.background.copy(alpha = 0.55f))
                         .onGloballyPositioned { closeAllAnchor = it.boundsInRoot() }
                         .clickable(enabled = !pillOpen, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
@@ -423,15 +426,15 @@ fun TabSwitcher(
                                 SwitcherMenuRow(I18n.closeAll(model.tabs.size, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         I18n.tabs(model.tabs.size, LocalLang.current),
-                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
-                        color = c.secondaryLabel,
+                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.label,
                     )
-                    Icon(Icons.Rounded.MoreVert, "More", tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.MoreVert, "More", tint = c.label, modifier = Modifier.size(18.dp))
                 }
             }
 
