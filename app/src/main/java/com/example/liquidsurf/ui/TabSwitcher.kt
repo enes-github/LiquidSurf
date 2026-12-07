@@ -431,6 +431,15 @@ fun TabSwitcher(
                         android.widget.Toast.makeText(linkContext, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
                         endSelect()
                     },
+                    onCopy = {
+                        // Private tabs are left out on purpose.
+                        val text = tabLinks(chosen)
+                        if (text.isNotEmpty()) {
+                            (linkContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("links", text))
+                        }
+                        endSelect()
+                    },
                     onShare = {
                         val text = tabLinks(chosen)
                         if (text.isNotEmpty()) linkContext.startActivity(android.content.Intent.createChooser(
@@ -472,12 +481,6 @@ fun TabSwitcher(
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
                                 SwitcherMenuRow("Select Tabs", Icons.Rounded.CheckCircle) { dismiss(); selecting = true }
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
-                                SwitcherMenuRow("Copy All Links", Icons.Rounded.ContentCopy) {
-                                    dismiss()
-                                    // Private tabs are left out on purpose.
-                                    (linkContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                        .setPrimaryClip(android.content.ClipData.newPlainText("links", tabLinks(model.tabs.toList())))
-                                }
                                 SwitcherMenuRow(I18n.closeAll(model.tabs.size, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
                             }
                         }
@@ -1447,6 +1450,7 @@ private fun SelectionBar(
     onDone: () -> Unit,
     onGroup: () -> Unit,
     onBookmark: () -> Unit,
+    onCopy: () -> Unit,
     onShare: () -> Unit,
     onPin: () -> Unit,
     onClose: () -> Unit,
@@ -1471,6 +1475,7 @@ private fun SelectionBar(
             val on = count > 0
             SelectionAction("Group", Icons.Rounded.CreateNewFolder, on, Modifier.weight(1f), onClick = onGroup)
             SelectionAction("Bookmark", Icons.Rounded.BookmarkBorder, on, Modifier.weight(1f), onClick = onBookmark)
+            SelectionAction("Copy", Icons.Rounded.ContentCopy, on, Modifier.weight(1f), onClick = onCopy)
             SelectionAction("Share", Icons.Rounded.IosShare, on, Modifier.weight(1f), onClick = onShare)
             SelectionAction(if (allPinned) "Unpin" else "Pin", Icons.Rounded.PushPin, on, Modifier.weight(1f), onClick = onPin)
             SelectionAction("Close", Icons.Rounded.Close, on, Modifier.weight(1f), tint = Color(0xFFFF453A), onClick = onClose)

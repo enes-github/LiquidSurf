@@ -600,6 +600,7 @@ object I18n {
         e("Bookmark", "Yer İmi", "Lesezeichen", "Marcador"),
         e("Close", "Kapat", "Schließen", "Cerrar"),
         e("Bookmarked", "Yer imlerine eklendi", "Lesezeichen gesetzt", "Añadido a marcadores"),
+        e("Copy", "Kopyala", "Kopieren", "Copiar"),
         // --- new in this release
         e("News", "Haberler", "Nachrichten", "Noticias"),
         e("Language", "Dil", "Sprache", "Idioma"),
