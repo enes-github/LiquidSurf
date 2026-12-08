@@ -161,6 +161,14 @@ import androidx.lifecycle.repeatOnLifecycle
 fun BrowserScreen(model: BrowserModel) {
     val syncManager = LocalStore.current.sync
     val sync = rememberSyncController(syncManager)
+    // The live line: what another device sends arrives at once, also while the browser is in the
+    // background (for as long as Android keeps it running).
+    LaunchedEffect(syncManager.enabled) {
+        while (syncManager.enabled) {
+            syncManager.listen { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { sync.syncNow() } }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     // While the browser is on screen: sync on return and then every half minute.
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(syncManager.enabled, owner) {
@@ -707,6 +715,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onOpen = { url ->
                         libraryOpen = false
                         openUrl(url)
+                        // Without a connection, a saved reading-list page is shown instead.
+                        val context = model.current?.webView?.context?.applicationContext
+                        if (context != null && com.example.liquidsurf.data.Reader.offline(context)) {
+                            com.example.liquidsurf.data.Reader.saved(context, url)?.let { html ->
+                                model.current?.webView?.let { w -> w.postDelayed({ com.example.liquidsurf.data.Reader.show(w, url, html) }, 600) }
+                            }
+                        }
                     },
                     onDismiss = { libraryOpen = false },
                 )

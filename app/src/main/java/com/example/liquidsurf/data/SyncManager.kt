@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,6 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+
+/** Somewhere this account is signed in. */
+data class AccountSession(val id: String, val name: String, val kind: String, val seen: Long, val current: Boolean)
 
 /** The tabs open on one of your other devices. */
 data class DeviceTabs(val name: String, val time: Long, val tabs: List<SavedTab>)
@@ -29,13 +34,13 @@ data class SentPage(val id: String, val fromDevice: String, val url: String, val
  * sign-ins, encrypted. [SyncRules] decides what moves which way.
  */
 class SyncManager(
-    context: Context,
+    private val appContext: Context,
     private val library: Library,
     private val favorites: FavoritesStore,
     private val settings: AppSettings,
     private val prefs: SharedPreferences,
 ) {
-    private val secrets = SecretBox(context)
+    private val secrets = SecretBox(appContext)
     private var token: String? = secrets.get("token")?.let { String(it) }
 
     var signedIn by mutableStateOf(token != null); private set
@@ -57,7 +62,9 @@ class SyncManager(
     @Volatile var localTabs: List<SavedTab> = emptyList()
 
     private val deviceId: String = prefs.getString("sync_device", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("sync_device", it).apply() }
-    private val deviceName: String = (Build.MODEL ?: "Android").take(24)
+    // The name you gave the phone in Android's settings, else its maker and model.
+    private val deviceName: String = (android.provider.Settings.Global.getString(appContext.contentResolver, "device_name")?.takeIf { it.isNotBlank() }
+        ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}").take(60)
     private val lock = Mutex()
 
     // ----------------------------------------------------------- what was last in step
@@ -69,7 +76,7 @@ class SyncManager(
         val cookieHosts = HashSet<String>()
     }
 
-    private val file = File(context.filesDir, "yilan_sync.json")
+    private val file = File(appContext.filesDir, "yilan_sync.json")
     private var state = load()
 
     private fun load(): State = State().also { s ->
@@ -105,14 +112,14 @@ class SyncManager(
         accept(
             YilanApi.call(
                 if (create) "/auth/register" else "/auth/login",
-                body = JSONObject().put("username", name.trim()).put("password", password).put("client", "phone"),
+                body = JSONObject().put("username", name.trim()).put("password", password).put("client", "phone").put("device_name", "$deviceName · LiquidSurf"),
             ),
         )
     }
 
     /** A signed-in browser showed a "sign this phone in" code. */
     suspend fun claim(code: String): String? = attempt {
-        accept(YilanApi.call("/pair/claim", body = JSONObject().put("code", code).put("client", "phone")))
+        accept(YilanApi.call("/pair/claim", body = JSONObject().put("code", code).put("client", "phone").put("device_name", "$deviceName · LiquidSurf")))
     }
 
     /** The name of a browser that is asking to be signed in. */
@@ -188,6 +195,48 @@ class SyncManager(
             }
         } catch (e: Exception) {
             "No connection"
+        }
+    }
+
+    // ----------------------------------------------------------- devices and the live line
+
+    suspend fun sessions(): List<AccountSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            val a = YilanApi.call("/sessions", token).getJSONArray("sessions")
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> AccountSession(o.getString("id"), o.optString("name"), o.optString("kind"), o.optLong("seen"), o.optBoolean("current")) } }
+                .sortedWith(compareByDescending<AccountSession> { it.current }.thenByDescending { it.seen })
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun removeSession(id: String) = withContext(Dispatchers.IO) { runCatching { YilanApi.call("/sessions/$id/remove", token, JSONObject()) }; Unit }
+
+    /**
+     * Holds a line open to the server, so a page sent from another device arrives at once.
+     * Returns when the line drops; call again to reconnect.
+     */
+    suspend fun listen(onChange: suspend () -> Unit) {
+        val key = token ?: return
+        var connection: java.net.HttpURLConnection? = null
+        kotlinx.coroutines.coroutineScope {
+            val reading = launch(Dispatchers.IO) {
+                runCatching {
+                    YilanApi.call("/sessions/name", key, JSONObject().put("name", "$deviceName · LiquidSurf"))
+                    val query = "?app=liquidsurf&type=phone&device=" + deviceId.take(36) + "&name=" + java.net.URLEncoder.encode(deviceName, "UTF-8")
+                    val c = java.net.URL(YilanApi.BASE + "/live" + query).openConnection() as java.net.HttpURLConnection
+                    connection = c
+                    c.setRequestProperty("Authorization", "Bearer $key")
+                    c.connectTimeout = 10_000
+                    c.readTimeout = 35_000
+                    c.inputStream.bufferedReader().use { lines ->
+                        while (isActive) {
+                            val line = lines.readLine() ?: break
+                            if (line.startsWith("data: ") && line.contains("\"sync\"")) onChange()
+                        }
+                    }
+                }
+            }
+            // Reading blocks: closing the connection is what lets a cancel through.
+            try { reading.join() } finally { connection?.let { c -> Thread { c.disconnect() }.start() } }
         }
     }
 
@@ -425,7 +474,19 @@ class SyncManager(
         val pages = incoming.filter { it.getString("kind") == "ls.send" && !it.optBoolean("deleted") }.map { it.getJSONObject("value") }
             .filter { it.optString("from") != deviceId && it.optString("id") !in handled && it.optLong("time") >= weekAgo }
             .map { SentPage(it.getString("id"), it.optString("name", "another device"), it.getString("url"), it.optString("title"), it.optLong("time")) }
-        withContext(Dispatchers.Main) { pages.forEach { p -> if (received.none { it.id == p.id }) received.add(p) } }
+        withContext(Dispatchers.Main) { pages.forEach { p -> if (received.none { it.id == p.id }) { received.add(p); notifySent(p) } } }
+    }
+
+    private fun notifySent(page: SentPage) = runCatching {
+        val manager = appContext.getSystemService(android.app.NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel("sent", "Pages from your devices", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(page.url)).setClass(appContext, com.example.liquidsurf.MainActivity::class.java)
+        val tap = android.app.PendingIntent.getActivity(appContext, page.id.hashCode(), open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        manager.notify(
+            page.id.hashCode(),
+            android.app.Notification.Builder(appContext, "sent").setSmallIcon(android.R.drawable.ic_menu_share)
+                .setContentTitle(page.title.ifBlank { page.url }).setContentText(page.fromDevice).setContentIntent(tap).setAutoCancel(true).build(),
+        )
     }
 
     private suspend fun showDevices() {

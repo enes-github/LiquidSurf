@@ -304,6 +304,24 @@ internal fun ColumnScope.AccountSyncPage() {
             }
         }
         if (sync.email.isNotEmpty()) Note(sync.email)
+        GroupLabel("Signed-in Devices")
+        var sessions by remember { mutableStateOf(emptyList<com.example.liquidsurf.data.AccountSession>()) }
+        androidx.compose.runtime.LaunchedEffect(Unit) { sessions = sync.sessions() }
+        Group {
+            sessions.forEachIndexed { i, s ->
+                if (i > 0) RowDivider()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        androidx.compose.material3.Text(s.name.ifBlank { if (s.kind == "phone") "App" else "Browser" }, style = AppTheme.type.callout, color = c.label)
+                        Text(if (s.current) "This phone" else android.text.format.DateUtils.getRelativeTimeSpanString(s.seen).toString(),
+                            style = AppTheme.type.footnote, color = if (s.current) c.accent else c.secondaryLabel)
+                    }
+                    if (!s.current) Text("Sign Out", style = AppTheme.type.subhead, color = Color(0xFFFF453A),
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { scope.launch { sync.removeSession(s.id); sessions = sync.sessions() } }.padding(8.dp))
+                }
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
         Group { ActionRow("Sign Out", Icons.AutoMirrored.Rounded.Logout, destructive = true) { work({ sync.signOut(); null }) } }
         Note("Signing out keeps everything on this phone.")

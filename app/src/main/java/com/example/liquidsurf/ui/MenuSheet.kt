@@ -240,7 +240,15 @@ internal fun MenuSheet(
             }
             val inReading = hasPage && library.isInReadingList(tab!!.url)
             MenuRow(if (inReading) "Remove from Reading List" else "Add to Reading List", Icons.Rounded.Bookmarks, enabled = hasPage) {
-                onDismiss(); tab?.let { library.toggleReadingList(it.url, it.title) }
+                onDismiss()
+                tab?.let { t ->
+                    val app = t.webView.context.applicationContext
+                    val url = t.url
+                    if (library.toggleReadingList(url, t.title)) {
+                        // Keep a readable copy for when there is no connection.
+                        com.example.liquidsurf.data.Reader.extract(t.webView) { html -> if (html != null) com.example.liquidsurf.data.Reader.keep(app, url, html) }
+                    } else com.example.liquidsurf.data.Reader.forget(app, url)
+                }
             }
             MenuDivider()
             MenuRow("Find on Page", Icons.Rounded.FindInPage, enabled = hasPage) {
