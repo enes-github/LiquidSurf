@@ -90,13 +90,13 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         if (am.isMusicActive && !isInPictureInPictureMode) {
-            runCatching { startForegroundService(Intent(this, com.example.liquidsurf.web.MediaKeepAliveService::class.java)) }
+            com.example.liquidsurf.web.MediaKeepAliveService.start(this)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        runCatching { stopService(Intent(this, com.example.liquidsurf.web.MediaKeepAliveService::class.java)) }
+        com.example.liquidsurf.web.MediaKeepAliveService.stop(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -17,14 +17,16 @@ object Reader {
     private const val EXTRACT = """
 (function(){try{
  var best=null,score=0;
- var weigh=function(e){var ps=e.querySelectorAll('p'),n=0;for(var j=0;j<ps.length;j++)n+=ps[j].innerText.trim().length;return n;};
+ // Folded sections (mobile Wikipedia) have no innerText, so fall back to the plain text.
+ var text=function(e){return (e.innerText||e.textContent||'').trim();};
+ var weigh=function(e){var ps=e.querySelectorAll('p'),n=0;for(var j=0;j<ps.length;j++)n+=text(ps[j]).length;return n;};
  // A page's own article or main area first, whole: it holds the introduction too.
  var named=document.querySelectorAll('article,[role=main],main');
  for(var m=0;m<named.length;m++){var w=weigh(named[m]);if(w>score){score=w;best=named[m];}}
  var blocks=score<400?document.querySelectorAll('section,div'):[];
  for(var i=0;i<blocks.length;i++){
   var ps=blocks[i].querySelectorAll(':scope > p, :scope > div > p'),n=0;
-  for(var j=0;j<ps.length;j++)n+=ps[j].innerText.trim().length;
+  for(var j=0;j<ps.length;j++)n+=text(ps[j]).length;
   if(n>score){score=n;best=blocks[i];}
  }
  if(!best||score<400)return '';
@@ -34,7 +36,7 @@ object Reader {
   var e=parts[k];
   if(e.closest('nav,aside,footer,header form'))continue;
   if(e.tagName==='IMG'){var r=e.currentSrc||e.src;if(r&&r.indexOf('http')===0&&e.naturalWidth>200)out+='<img src="'+esc(r)+'">';continue;}
-  var t=e.innerText.trim();if(!t)continue;
+  var t=text(e);if(!t)continue;
   if(e.tagName==='LI'&&t.length<30)continue;
   var tag=e.tagName.toLowerCase();if(tag==='h1')tag='h2';
   out+='<'+tag+'>'+esc(t)+'</'+tag+'>';
