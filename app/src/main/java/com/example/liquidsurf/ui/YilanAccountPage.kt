@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -258,7 +260,7 @@ internal fun ColumnScope.AccountSyncPage() {
                     RowDivider()
                     Field(repeat, { repeat = it }, "Repeat passphrase", secret = true)
                     RowDivider()
-                    ActionRow(if (busy) "One moment…" else "Turn On", null) {
+                    BigButton(if (busy) "One moment…" else "Turn On", !busy) {
                         when {
                             passphrase.length < 8 -> error = "At least 8 characters"
                             passphrase != repeat -> error = "The passwords don't match"
@@ -279,17 +281,17 @@ internal fun ColumnScope.AccountSyncPage() {
         var again by remember { mutableStateOf("") }
         Column(Modifier.animateContentSize()) {
             Group {
-                ActionRow(if (sync.email.isEmpty()) "Add Email" else "Change Email", null) { emailOpen = !emailOpen }
+                ActionRow(if (sync.email.isEmpty()) "Add Email" else "Change Email", Icons.Rounded.Email, chip = c.accent) { emailOpen = !emailOpen }
                 if (emailOpen) {
                     Field(email, { email = it }, "Email", email = true)
-                    ActionRow("Save", null) { work({ sync.setEmail(email) }) { emailOpen = false } }
+                    BigButton("Save", !busy) { work({ sync.setEmail(email) }) { emailOpen = false } }
                 }
                 RowDivider()
-                ActionRow("Change Password", null) { passwordOpen = !passwordOpen }
+                ActionRow("Change Password", Icons.Rounded.Key, chip = c.accent) { passwordOpen = !passwordOpen }
                 if (passwordOpen) {
                     Field(password, { password = it }, "New password", secret = true)
                     Field(again, { again = it }, "Repeat password", secret = true)
-                    ActionRow("Save New Password", null) {
+                    BigButton("Save New Password", !busy) {
                         when {
                             password.length < 8 -> error = "At least 8 characters"
                             password != again -> error = "The passwords don't match"
@@ -298,7 +300,7 @@ internal fun ColumnScope.AccountSyncPage() {
                     }
                 }
                 RowDivider()
-                ActionRow("Sign In a Browser (Scan QR)", Icons.Rounded.QrCodeScanner) { scan() }
+                ActionRow("Sign In a Browser (Scan QR)", Icons.Rounded.QrCodeScanner, chip = c.accent) { scan() }
             }
         }
         if (sync.email.isNotEmpty()) Note(sync.email)

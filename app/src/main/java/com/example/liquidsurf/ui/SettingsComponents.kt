@@ -256,6 +256,7 @@ internal fun ActionRow(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     destructive: Boolean = false,
+    chip: Color? = null,
     onClick: () -> Unit,
 ) {
     val c = AppTheme.colors
@@ -264,8 +265,14 @@ internal fun ActionRow(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (chip != null && icon != null) {
+            Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(chip), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(13.dp))
+        }
         Text(label, style = AppTheme.type.callout, color = tint, modifier = Modifier.weight(1f))
-        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        if (chip == null && icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -121,7 +121,7 @@ A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show e
 - **Predictive back**, picture-in-picture, background media with a Pause button, read-aloud and a themed icon.
 
 ### ☁️ Sync, import and updates
-- **Drive sync** between your own devices — see [Drive sync setup](#-drive-sync-setup).
+- **YılanSoft account sync** between your devices: bookmarks, reading list, history, favorites, settings, open tabs, sent pages, and optionally website sign-ins, end-to-end encrypted with your own passphrase.
 - **Import** a Chrome bookmarks file or a Google Takeout archive; **export** your bookmarks and history.
 - **Automatic update check** with in-place installation from GitHub, and a crash report you send only if you choose.
 
@@ -146,21 +146,6 @@ Android 12 or newer. After that, LiquidSurf can update itself from *Settings →
 Releases are built and signed by GitHub Actions: push a tag such as `v1.0.9` and the workflow in
 `.github/workflows/release.yml` attaches `LiquidSurf-1.0.9.apk` to a release. A local release build uses
 `keystore.properties` (not in the repo) if it exists, otherwise the debug key.
-
-## ☁️ Drive sync setup
-
-Drive sync uses a private app-data folder, so it needs a Google Cloud OAuth client. Only the person
-publishing the app does this once:
-
-1. In the [Google Cloud console](https://console.cloud.google.com/) create a project and enable the
-   **Google Drive API**.
-2. Configure the **OAuth consent screen** (add the scope `…/auth/drive.appdata`) and add your account as a
-   **test user**.
-3. Create an **OAuth client ID → Android** with package `io.github.enesgithub.liquidsurf` and the SHA-1 of the key
-   the APK is signed with. Official releases are signed with the LiquidSurf release key:
-   `66:02:8F:C9:63:EC:3C:F9:3D:34:31:C9:E8:B9:C6:3E:30:F0:CE:CA` (Settings → Sync shows the SHA-1 of the build you are running).
-
-If sign-in fails, the Sync row in Settings tells you which of these is missing.
 
 ## 🗂️ Project layout
 

@@ -1,5 +1,13 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.rotate
 import android.content.Intent
 import androidx.compose.material.icons.rounded.ContentCopy
 import kotlinx.coroutines.launch
@@ -749,6 +757,35 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
     }
 }
 
+private val Faq = listOf(
+    "How do I sync with another phone?" to "Open Settings → Account & Sync on both and sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.",
+    "Is this the same account as LiquidTube?" to "Yes. One YılanSoft account works in both apps. Each app keeps its own data.",
+    "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send. Website sign-ins only if you turn them on.",
+    "Can the server read my website sign-ins?" to "No. They are encrypted on your phone with your passphrase, which is never sent. If you forget it, they can't be recovered.",
+    "I forgot my password." to "If a phone is still signed in: Settings → Account & Sync → Change Password. The old one is not needed.",
+    "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim. Change this under Settings → Toolbar.",
+    "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
+    "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",
+)
+
+@Composable
+private fun FaqRow(question: String, answer: String) {
+    val c = AppTheme.colors
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize().padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(question, style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Icon(
+                Icons.Rounded.ExpandMore, null, tint = if (open) c.accent else c.tertiaryLabel,
+                modifier = Modifier.size(20.dp).rotate(if (open) 180f else 0f),
+            )
+        }
+        if (open) Text(answer, style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
 internal val FeedbackBody = """
 **What happened?**
 
@@ -804,17 +841,24 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
     fun open(url: String) { onDismiss(); model.newTab(url = url, select = true) }
     GroupLabel("Learn")
     Group {
-        ActionRow("Gesture Guide", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("guide") }
+        ActionRow("Gesture Guide", Icons.Rounded.TouchApp, chip = Color(0xFF5E5CE6)) { onOpenPage("guide") }
         RowDivider()
-        ActionRow("Welcome Tour", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { settings.updateOnboarded(false); onDismiss() }
+        ActionRow("Welcome Tour", Icons.Rounded.Explore, chip = Color(0xFF30D158)) { settings.updateOnboarded(false); onDismiss() }
     }
     Note("Short looping demos of every swipe, hold and drag in LiquidSurf.")
+    GroupLabel("Questions")
+    Group {
+        Faq.forEachIndexed { i, (question, answer) ->
+            if (i > 0) RowDivider()
+            FaqRow(question, answer)
+        }
+    }
     val crash = remember { com.example.liquidsurf.data.CrashLog.last(context) }
     var crashShown by remember { mutableStateOf(crash) }
     if (crashShown != null) {
         GroupLabel("Last Crash")
         Group {
-            ActionRow("Report This Crash", Icons.AutoMirrored.Rounded.OpenInNew) {
+            ActionRow("Report This Crash", Icons.Rounded.BugReport, chip = Color(0xFFFF9F0A)) {
                 val trace = crashShown!!.take(2500)
                 val url = UpdateManager.ISSUES_URL + "/new?title=" + Uri.encode("Crash: ") + "&labels=bug&body=" +
                     Uri.encode(FeedbackBody + "App: LiquidSurf $version\nAndroid: ${android.os.Build.VERSION.RELEASE}\n\n```\n$trace\n```\n")
@@ -827,16 +871,16 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
     }
     GroupLabel("Feedback")
     Group {
-        ActionRow("Report a Problem", Icons.AutoMirrored.Rounded.OpenInNew) { open(issue("Bug: ", "bug")) }
+        ActionRow("Report a Problem", Icons.Rounded.BugReport, chip = Color(0xFFFF453A)) { open(issue("Bug: ", "bug")) }
         RowDivider()
-        ActionRow("Suggest a Feature", Icons.AutoMirrored.Rounded.OpenInNew) { open(issue("Idea: ", "enhancement")) }
+        ActionRow("Suggest a Feature", Icons.Rounded.Lightbulb, chip = Color(0xFFFF9F0A)) { open(issue("Idea: ", "enhancement")) }
         RowDivider()
-        ActionRow("Browse Open Issues", Icons.AutoMirrored.Rounded.OpenInNew) { open(UpdateManager.ISSUES_URL) }
+        ActionRow("Browse Open Issues", Icons.Rounded.Forum, chip = Color(0xFF0A84FF)) { open(UpdateManager.ISSUES_URL) }
     }
     Note("Opens a new GitHub issue in a tab, already filled in with your app and Android version. You need a GitHub account to submit it.")
     GroupLabel("Project")
     Group {
-        ActionRow("LiquidSurf on GitHub", Icons.AutoMirrored.Rounded.OpenInNew) { open("https://github.com/" + UpdateManager.REPO) }
+        ActionRow("LiquidSurf on GitHub", Icons.Rounded.Code, chip = Color(0xFF8E8E93)) { open("https://github.com/" + UpdateManager.REPO) }
     }
 }
 

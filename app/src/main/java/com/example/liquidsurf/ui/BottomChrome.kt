@@ -813,7 +813,8 @@ internal fun AddressPill(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                // Room on both sides for the reload button, so a long address ends before it.
+                .padding(horizontal = if (!tab.isBlank && LocalStore.current.settings.barReload) 44.dp else 16.dp)
                 .graphicsLayer {
                     // The label rides the drag (damped), so the bar itself visibly responds.
                     if (swipe.active && !swipe.settling) translationX = swipe.offsetX.value * 0.12f

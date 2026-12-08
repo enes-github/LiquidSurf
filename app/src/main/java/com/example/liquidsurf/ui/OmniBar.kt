@@ -1,5 +1,8 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -226,11 +229,35 @@ fun OmniBar(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
+                // The field is as wide as its text inside a scroller of our own: Compose doesn't scroll a
+                // one-line field while the cursor handle is dragged to its edge.
+                val scroll = rememberScrollState()
+                var visible by remember { mutableStateOf(0) }
+                var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+                val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+                var before by remember { mutableStateOf(field.selection) }
+                LaunchedEffect(field.selection, layout, visible) {
+                    val text = layout ?: return@LaunchedEffect
+                    // Follow whichever end of the selection moved.
+                    val end = if (field.selection.end != before.end) field.selection.end else field.selection.start
+                    before = field.selection
+                    if (visible == 0 || end > text.layoutInput.text.length) return@LaunchedEffect
+                    val x = text.getCursorRect(end).left
+                    val target = when {
+                        x < scroll.value + margin -> x - margin
+                        x > scroll.value + visible - margin -> x - visible + margin
+                        else -> return@LaunchedEffect
+                    }
+                    scroll.animateScrollTo(target.toInt().coerceIn(0, scroll.maxValue))
+                }
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).onSizeChanged { visible = it.width }) {
                 BasicTextField(
                     value = field,
                     onValueChange = { field = it },
+                    onTextLayout = { layout = it },
                     modifier = Modifier
-                        .weight(1f)
+                        .horizontalScroll(scroll)
+                        .widthIn(min = maxWidth)
                         .focusRequester(focus),
                     singleLine = true,
                     textStyle = AppTheme.type.body.copy(color = c.label),
@@ -252,6 +279,7 @@ fun OmniBar(
                         inner()
                     },
                 )
+                }
                 if (field.text.isEmpty() || field.text == initialText) {
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Rounded.Mic, "Voice search", tint = c.accent, modifier = Modifier.size(22.dp).clickable { listen() })
