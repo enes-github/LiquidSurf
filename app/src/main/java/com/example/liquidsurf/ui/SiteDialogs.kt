@@ -2,6 +2,7 @@ package com.example.liquidsurf.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.verticalScroll
@@ -108,6 +109,46 @@ fun RecentlyClosedDialog(items: List<com.example.liquidsurf.data.SavedTab>, back
                     }
                 }
             }
+        }
+    }
+}
+
+/** Which device gets the page being sent. */
+@Composable
+fun SendToDeviceDialog(devices: List<com.example.liquidsurf.data.DeviceTabs>, backdrop: GlassBackdrop, onPick: (com.example.liquidsurf.data.DeviceTabs) -> Unit, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    DialogScrim(onDismiss) {
+        Column(
+            Modifier.padding(horizontal = 24.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .liquidGlass(backdrop, menuGlass(c.isDark), corner = 28.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(vertical = 14.dp),
+        ) {
+            Text("Send to Device", style = AppTheme.type.headline, color = c.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            Spacer(Modifier.height(6.dp))
+            if (devices.isEmpty()) {
+                Text("No other devices yet. Open LiquidSurf on another device signed in to this account.",
+                    style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                devices.forEach { d ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(d) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Devices, null, tint = c.accent, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            // Tells apart two devices with the same name.
+                            Text(android.text.format.DateUtils.getRelativeTimeSpanString(d.time).toString(), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Text("Cancel", style = AppTheme.type.headline, color = c.accent,
+                modifier = Modifier.align(Alignment.End).padding(end = 12.dp).clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp))
         }
     }
 }

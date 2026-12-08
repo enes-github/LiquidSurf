@@ -405,6 +405,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
     }
     val slim = pinnedBottom && !homeMode && store.settings.barSlimOnPinned
+    // Read by the scroll callback, which can outlive this pass.
+    val slimNow = androidx.compose.runtime.rememberUpdatedState(slim)
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
     // The margin takes the colour actually on screen along the page's bottom edge (images, video and
     // gradients included), read from the pixels rather than guessed from the page's styles.
@@ -489,6 +491,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 if (dy != 0 && (dy > 0) != (scrollAcc[0] > 0f)) scrollAcc[0] = 0f
                                 scrollAcc[0] += dy
                                 when {
+                                    // The slim bar opens only when tapped; scrolling down folds it again.
+                                    slimNow.value -> if (scrollAcc[0] > 48f) minimized = true
                                     atTop -> minimized = false
                                     scrollAcc[0] > 48f -> if (store.settings.hideBarOnScroll) minimized = true
                                     scrollAcc[0] < -32f -> minimized = false
@@ -783,6 +787,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         }
 
+        // "Send to My Devices": pick which one. Drawn after the tab switcher, whose menu offers it too.
+        syncCtl?.picking?.let { page ->
+            SendToDeviceDialog(syncCtl.manager.devices, if (model.switcherOpen) tabBackdrop else backdrop, onPick = { syncCtl.sendTo(page, it) }) { syncCtl.picking = null }
+        }
+
         // A page another device sent us.
         val incoming = store.sync.received.firstOrNull()
         AnimatedVisibility(
@@ -822,6 +831,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     BackHandler(enabled = linkUrl != null) { tab?.longPressedUrl = null }
     BackHandler(enabled = recentOpen) { recentOpen = false }
+    BackHandler(enabled = syncCtl?.picking != null) { syncCtl?.picking = null }
     // A site asking for the camera / microphone / location: Back = "Block".
     BackHandler(enabled = sitePrompt != null) { sitePrompt?.decide?.invoke(false); tab?.sitePrompt = null }
     BackHandler(enabled = siteSettingsOpen) { siteSettingsOpen = false }

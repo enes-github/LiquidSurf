@@ -4,6 +4,9 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.liquidsurf.data.SyncManager
@@ -27,15 +30,29 @@ class SyncController(
         scope.launch { manager.run() }
     }
 
-    /** Send a page to the user's other devices. */
+    /** The page waiting for a device to be picked. */
+    var picking by mutableStateOf<com.example.liquidsurf.data.SavedTab?>(null)
+
+    /** Asks which of the user's devices should get a page. */
     fun sendPage(url: String, title: String) {
         if (!manager.enabled) {
             localToast(context, "Sign in under Settings → Account & Sync first", Toast.LENGTH_SHORT).show()
             return
         }
-        manager.queueSend(url, title)
-        localToast(context, "Sending to your other devices…", Toast.LENGTH_SHORT).show()
+        picking = com.example.liquidsurf.data.SavedTab(url, title)
+        // The list fills in while it is open.
         syncNow()
+    }
+
+    fun sendTo(page: com.example.liquidsurf.data.SavedTab, device: com.example.liquidsurf.data.DeviceTabs) {
+        picking = null
+        manager.queueSend(page.url, page.title, device.id)
+        localToast(context, "Sending…", Toast.LENGTH_SHORT).show()
+        // A sync already under way would not take the new page with it.
+        scope.launch {
+            while (manager.busy) kotlinx.coroutines.delay(200)
+            syncNow()
+        }
     }
 }
 

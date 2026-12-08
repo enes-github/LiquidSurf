@@ -23,7 +23,7 @@ import java.util.UUID
 data class AccountSession(val id: String, val name: String, val kind: String, val seen: Long, val current: Boolean)
 
 /** The tabs open on one of your other devices. */
-data class DeviceTabs(val name: String, val time: Long, val tabs: List<SavedTab>)
+data class DeviceTabs(val id: String, val name: String, val time: Long, val tabs: List<SavedTab>)
 
 /** A page sent from another LiquidSurf device. */
 data class SentPage(val id: String, val fromDevice: String, val url: String, val title: String, val time: Long)
@@ -273,11 +273,11 @@ class SyncManager(
 
     // ----------------------------------------------------------- sync
 
-    /** Queue a page for the user's other devices; it is uploaded on the next sync. */
-    fun queueSend(url: String, title: String) {
+    /** Queue a page for one of the user's other devices; it is uploaded on the next sync. */
+    fun queueSend(url: String, title: String, to: String) {
         val box = JSONArray(prefs.getString("sync_outbox", "[]"))
         box.put(JSONObject().put("id", UUID.randomUUID().toString()).put("from", deviceId).put("name", deviceName)
-            .put("url", url).put("title", title).put("time", System.currentTimeMillis()))
+            .put("url", url).put("title", title).put("time", System.currentTimeMillis()).put("to", to))
         prefs.edit().putString("sync_outbox", box.toString()).apply()
     }
 
@@ -473,6 +473,8 @@ class SyncManager(
         val handled = handledIds()
         val pages = incoming.filter { it.getString("kind") == "ls.send" && !it.optBoolean("deleted") }.map { it.getJSONObject("value") }
             .filter { it.optString("from") != deviceId && it.optString("id") !in handled && it.optLong("time") >= weekAgo }
+            // Pages are addressed to one device; older versions sent them without an address.
+            .filter { it.optString("to").let { to -> to.isEmpty() || to == deviceId } }
             .map { SentPage(it.getString("id"), it.optString("name", "another device"), it.getString("url"), it.optString("title"), it.optLong("time")) }
         withContext(Dispatchers.Main) { pages.forEach { p -> if (received.none { it.id == p.id }) { received.add(p); notifySent(p) } } }
     }
@@ -491,9 +493,9 @@ class SyncManager(
 
     private suspend fun showDevices() {
         val monthAgo = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
-        val others = state.tabs.filter { it.key != deviceId && it.value.optLong("time") > monthAgo }.values.map { o ->
+        val others = state.tabs.filter { it.key != deviceId && it.value.optLong("time") > monthAgo }.map { (id, o) ->
             val a = o.optJSONArray("tabs") ?: JSONArray()
-            DeviceTabs(o.optString("name", "Device"), o.optLong("time"), (0 until a.length()).mapNotNull { i ->
+            DeviceTabs(id, o.optString("name", "Device"), o.optLong("time"), (0 until a.length()).mapNotNull { i ->
                 a.optJSONObject(i)?.let { SavedTab(it.optString("u"), it.optString("t")) }?.takeIf { it.url.isNotBlank() }
             })
         }.sortedByDescending { it.time }
