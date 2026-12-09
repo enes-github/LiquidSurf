@@ -451,9 +451,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             blockNetworkImage = !WebPrefs.loadImages
             mediaPlaybackRequiresUserGesture = !WebPrefs.autoplay
             runCatching { safeBrowsingEnabled = WebPrefs.safeBrowsing }
+            // In dark mode, sites with a dark design use it and the others are darkened; in light mode
+            // this does nothing.
             runCatching {
-                if (android.os.Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = WebPrefs.forceDarkPages
-                else @Suppress("DEPRECATION") { forceDark = if (WebPrefs.forceDarkPages) WebSettings.FORCE_DARK_ON else WebSettings.FORCE_DARK_OFF }
+                if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.ALGORITHMIC_DARKENING)) {
+                    androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, true)
+                }
             }
         }
         refreshLayout.isEnabled = WebPrefs.pullToRefresh
@@ -649,7 +652,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         set(value) { field = value; paintBackground() }
     private var painted = false
     private fun paintBackground() {
-        webView.setBackgroundColor(if (painted && !WebPrefs.forceDarkPages) android.graphics.Color.WHITE else themeBackground)
+        val night = webView.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        webView.setBackgroundColor(if (painted && !dark) android.graphics.Color.WHITE else themeBackground)
     }
     internal fun pageShown(shown: Boolean) { painted = shown; paintBackground() }
 

@@ -218,6 +218,16 @@ class MainActivity : ComponentActivity() {
                 2 -> true
                 else -> isSystemInDarkTheme()
             }
+            // The app's Light / Dark / System choice applies to the whole app as Android sees it, pages included.
+            androidx.compose.runtime.LaunchedEffect(settings.themeMode) {
+                context.getSystemService(android.app.UiModeManager::class.java)?.setApplicationNightMode(
+                    when (settings.themeMode) {
+                        1 -> android.app.UiModeManager.MODE_NIGHT_NO
+                        2 -> android.app.UiModeManager.MODE_NIGHT_YES
+                        else -> android.app.UiModeManager.MODE_NIGHT_AUTO
+                    },
+                )
+            }
             val accent = AccentPalette[settings.accentIndex.coerceIn(0, AccentPalette.lastIndex)].second
             androidx.compose.runtime.SideEffect { com.example.liquidsurf.data.Downloader.updateAccent(accent.toArgb()) }
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -88,7 +89,6 @@ fun OmniBar(
     var field by remember {
         mutableStateOf(TextFieldValue(initialText, TextRange(0, initialText.length)))
     }
-    val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -116,11 +116,6 @@ fun OmniBar(
         }
     }
 
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
-    }
-
     // Live Google suggestions, debounced.
     LaunchedEffect(field.text) {
         val q = field.text.trim()
@@ -133,7 +128,9 @@ fun OmniBar(
         suggestions = r.first; navHosts = r.second
     }
 
+    val hostView = androidx.compose.ui.platform.LocalView.current
     fun go(text: String) {
+        hostView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(hostView.windowToken, 0)
         focusManager.clearFocus()
         keyboard?.hide()
         onSubmit(text)
@@ -229,57 +226,12 @@ fun OmniBar(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                // The field is as wide as its text inside a scroller of our own: Compose doesn't scroll a
-                // one-line field while the cursor handle is dragged to its edge.
-                val scroll = rememberScrollState()
-                var visible by remember { mutableStateOf(0) }
-                var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-                val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
-                var before by remember { mutableStateOf(field.selection) }
-                LaunchedEffect(field.selection, layout, visible) {
-                    val text = layout ?: return@LaunchedEffect
-                    // Follow whichever end of the selection moved.
-                    val end = if (field.selection.end != before.end) field.selection.end else field.selection.start
-                    before = field.selection
-                    if (visible == 0 || end > text.layoutInput.text.length) return@LaunchedEffect
-                    val x = text.getCursorRect(end).left
-                    val target = when {
-                        x < scroll.value + margin -> x - margin
-                        x > scroll.value + visible - margin -> x - visible + margin
-                        else -> return@LaunchedEffect
-                    }
-                    scroll.animateScrollTo(target.toInt().coerceIn(0, scroll.maxValue))
-                }
-                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).onSizeChanged { visible = it.width }) {
-                BasicTextField(
+                AddressField(
                     value = field,
                     onValueChange = { field = it },
-                    onTextLayout = { layout = it },
-                    modifier = Modifier
-                        .horizontalScroll(scroll)
-                        .widthIn(min = maxWidth)
-                        .focusRequester(focus),
-                    singleLine = true,
-                    textStyle = AppTheme.type.body.copy(color = c.label),
-                    cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { go(field.text) }),
-                    decorationBox = { inner ->
-                        if (field.text.isEmpty()) {
-                            Text(
-                                "Search or enter website",
-                                style = AppTheme.type.body,
-                                color = c.tertiaryLabel,
-                                maxLines = 1,
-                            )
-                        }
-                        inner()
-                    },
+                    onGo = { go(field.text) },
+                    modifier = Modifier.weight(1f),
                 )
-                }
                 if (field.text.isEmpty() || field.text == initialText) {
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Rounded.Mic, "Voice search", tint = c.accent, modifier = Modifier.size(22.dp).clickable { listen() })
@@ -300,6 +252,72 @@ fun OmniBar(
             }
         }
     }
+}
+
+/**
+ * Android's own one-line field. Dragging its cursor handle moves smoothly and scrolls at the
+ * edges, which Compose's text field does not do for a long address.
+ */
+@Composable
+private fun AddressField(value: TextFieldValue, onValueChange: (TextFieldValue) -> Unit, onGo: () -> Unit, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    val style = AppTheme.type.body
+    val typeface = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+        .resolve(style.fontFamily, style.fontWeight ?: androidx.compose.ui.text.font.FontWeight.Normal).value as? android.graphics.Typeface
+    val hint = I18n.tr("Search or enter website", LocalLang.current)
+    val changed by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    val go by androidx.compose.runtime.rememberUpdatedState(onGo)
+    val accent = c.accent.toArgb()
+
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            android.widget.EditText(context).apply {
+                background = null
+                setPadding(0, 0, 0, 0)
+                isSingleLine = true
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                setText(value.text)
+                selectAll()
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(t: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(t: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(t: android.text.Editable?) {
+                        val now = t?.toString().orEmpty()
+                        changed(TextFieldValue(now, TextRange(selectionEnd.coerceIn(0, now.length))))
+                    }
+                })
+                setOnEditorActionListener { _, _, _ -> go(); true }
+                post {
+                    requestFocus()
+                    context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(this, 0)
+                }
+            }
+        },
+        update = { view ->
+            view.typeface = typeface
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
+            view.setTextColor(c.label.toArgb())
+            view.setHintTextColor(c.tertiaryLabel.toArgb())
+            view.hint = hint
+            view.highlightColor = c.accent.copy(alpha = 0.32f).toArgb()
+            val density = view.resources.displayMetrics.density
+            view.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                setSize((2 * density).toInt(), 0)
+                setColor(accent)
+            }
+            view.textSelectHandle?.mutate()?.let { it.setTint(accent); view.setTextSelectHandle(it) }
+            view.textSelectHandleLeft?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleLeft(it) }
+            view.textSelectHandleRight?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleRight(it) }
+            // Set from outside (a suggestion's fill arrow, the clear button): show it, cursor at the end.
+            if (view.text.toString() != value.text) {
+                view.setText(value.text)
+                view.setSelection(view.text.length)
+            }
+        },
+    )
 }
 
 @Composable
@@ -410,8 +428,8 @@ internal sealed class Suggest {
 private val SEARCH_PARAMS = listOf("q", "query", "text", "p", "search_query", "k")
 
 internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: String): List<Suggest> {
-    if (q.length < 2 || q.startsWith("http")) return emptyList()
-    val n = q.lowercase().removePrefix("www.")
+    val n = q.lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.")
+    if (n.length < 2) return emptyList()
     // Sites: group history + bookmarks by host; prefer hosts that start with what you typed, then by visits.
     val byHost = LinkedHashMap<String, MutableList<Pair<String, String>>>()
     (lib.bookmarks.map { it.url to it.title } + lib.history.map { it.url to it.title }).forEach { (u, t) ->
@@ -428,6 +446,14 @@ internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: Strin
                 ?: l.first().second
             Suggest.Site("https://$h", h, title.take(60))
         }
+    // Pages deeper inside sites, with their whole address, so one profile or article can be told apart.
+    val pages = byHost.values.flatten()
+        .filter { (u, _) -> u.startsWith("http") && pageAddress(u).contains('/') && !isSearchPage(u) }
+        .groupBy { (u, _) -> pageAddress(u) }.entries
+        .filter { (address, l) -> address.lowercase().contains(n) || (n.length >= 3 && l.any { it.second.lowercase().contains(n) }) }
+        .sortedWith(compareByDescending<Map.Entry<String, List<Pair<String, String>>>> { it.key.lowercase().startsWith(n) }.thenByDescending { it.value.size })
+        .take(3)
+        .map { (address, l) -> Suggest.Site(l.first().first, address, l.first().second.take(60)) }
     // Past searches: the query of search-engine pages you visited.
     val seen = HashSet<String>()
     val past = ArrayList<Suggest.Past>()
@@ -435,11 +461,22 @@ internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: Strin
         val uri = runCatching { android.net.Uri.parse(e.url) }.getOrNull() ?: continue
         val term = SEARCH_PARAMS.firstNotNullOfOrNull { k -> uri.getQueryParameter(k) }?.trim() ?: continue
         if (term.length < 2 || !term.lowercase().contains(n) || !seen.add(term.lowercase())) continue
-        if (uri.host?.let { h -> listOf("google", "bing", "duckduckgo", "yahoo", "yandex", "ecosia", "brave", "startpage").any { h.contains(it) } } != true) continue
+        if (!isSearchPage(e.url)) continue
         past.add(Suggest.Past(term)); if (past.size >= 3) break
     }
-    return sites + past
+    // A typed path ("github.com/some…") means a page, so those come first.
+    return (if (n.contains('/')) pages + sites else sites + pages) + past
 }
+
+private fun isSearchPage(url: String): Boolean {
+    val uri = android.net.Uri.parse(url)
+    val engine = uri.host?.let { h -> listOf("google", "bing", "duckduckgo", "yahoo", "yandex", "ecosia", "brave", "startpage").any { h.contains(it) } } == true
+    return engine && SEARCH_PARAMS.any { uri.getQueryParameter(it) != null }
+}
+
+/** The address as people read it: no "https://", no "www.", no trailing slash. */
+internal fun pageAddress(url: String): String =
+    url.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
 
 /** (most visited sites, recently visited pages) from the history. */
 private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Suggest.Site>, List<Suggest.Site>> {
@@ -451,7 +488,7 @@ private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Su
         .take(5)
         .map { (h, visits) -> Suggest.Site("https://" + android.net.Uri.parse(visits.first().url).host, h!!, com.example.liquidsurf.web.SiteNames.name(h)) }
     val recent = history.distinctBy { it.url }.take(4)
-        .map { Suggest.Site(it.url, host(it.url).orEmpty(), it.title.ifBlank { host(it.url).orEmpty() }) }
+        .map { Suggest.Site(it.url, pageAddress(it.url), it.title.ifBlank { host(it.url).orEmpty() }) }
     return most to recent
 }
 

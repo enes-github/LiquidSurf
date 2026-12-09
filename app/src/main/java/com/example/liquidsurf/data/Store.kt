@@ -52,7 +52,6 @@ private val SYNCED = setOf(
     "stripTracking",
     "blocklistUpdates",
     "glassClarity",
-    "forceDarkPages",
     "hapticFeedback",
     "hideBarOnScroll",
     "swipeAddressBar",
@@ -138,7 +137,6 @@ class AppSettings(private val prefs: SharedPreferences) {
     /** 0 = Clear (more see-through), 1 = Balanced, 2 = Frosted (most readable). */
     var glassClarity by mutableStateOf(prefs.getInt("glassClarity", 1)); private set
 
-    var forceDarkPages by mutableStateOf(prefs.getBoolean("forceDarkPages", false)); private set
     var hapticFeedback by mutableStateOf(prefs.getBoolean("hapticFeedback", true)); private set
     var hideBarOnScroll by mutableStateOf(prefs.getBoolean("hideBarOnScroll", true)); private set
     var swipeAddressBar by mutableStateOf(prefs.getBoolean("swipeAddressBar", true)); private set
@@ -264,7 +262,6 @@ class AppSettings(private val prefs: SharedPreferences) {
         blocklistUpdates = prefs.getBoolean("blocklistUpdates", true)
         blocklistUpdated = prefs.getLong("blocklistUpdated", 0L)
         glassClarity = prefs.getInt("glassClarity", 1)
-        forceDarkPages = prefs.getBoolean("forceDarkPages", false)
         hapticFeedback = prefs.getBoolean("hapticFeedback", true)
         hideBarOnScroll = prefs.getBoolean("hideBarOnScroll", true)
         swipeAddressBar = prefs.getBoolean("swipeAddressBar", true)
@@ -383,7 +380,6 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateBlocklistUpdates(v: Boolean) { blocklistUpdates = v; putBool("blocklistUpdates", v) }
     fun updateBlocklistUpdated(v: Long) { blocklistUpdated = v; prefs.edit().putLong("blocklistUpdated", v).apply() }
     fun updateGlassClarity(v: Int) { glassClarity = v; putInt("glassClarity", v) }
-    fun updateForceDarkPages(v: Boolean) { forceDarkPages = v; putBool("forceDarkPages", v) }
     fun updateHapticFeedback(v: Boolean) { hapticFeedback = v; putBool("hapticFeedback", v) }
     fun updateHideBarOnScroll(v: Boolean) { hideBarOnScroll = v; putBool("hideBarOnScroll", v) }
     fun updateSwipeAddressBar(v: Boolean) { swipeAddressBar = v; putBool("swipeAddressBar", v) }
@@ -446,7 +442,6 @@ class AppSettings(private val prefs: SharedPreferences) {
         updateStartReadingCount(3)
         updateStartBookmarkCount(5)
         updateStartTileShape(1)
-        updateForceDarkPages(false)
         updateHapticFeedback(true)
         updateHideBarOnScroll(true)
         updateSwipeAddressBar(true)

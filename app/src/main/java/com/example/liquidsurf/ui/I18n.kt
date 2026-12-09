@@ -140,8 +140,6 @@ object I18n {
         e("Cross-site cookies blocked", "Siteler arası çerezler engellendi", "Seitenübergreifende Cookies blockiert", "Cookies entre sitios bloqueadas"),
         e("Custom", "Özel", "Benutzerdefiniert", "Personalizado"),
         e("Dark", "Koyu", "Dunkel", "Oscuro"),
-        e("Dark Mode for Pages", "Sayfalar için Koyu Mod", "Dunkelmodus für Seiten", "Modo oscuro para páginas"),
-        e("Darken light websites (works when the device is in dark mode)", "Açık siteleri karartır (cihaz koyu moddayken çalışır)", "Helle Websites abdunkeln (funktioniert im Dunkelmodus des Geräts)", "Oscurece los sitios claros (funciona con el dispositivo en modo oscuro)"),
         e("Data", "Veri", "Daten", "Datos"),
         e("Date", "Tarih", "Datum", "Fecha"),
         e("Default search & suggestions", "Varsayılan arama ve öneriler", "Standardsuche & Vorschläge", "Búsqueda predeterminada y sugerencias"),

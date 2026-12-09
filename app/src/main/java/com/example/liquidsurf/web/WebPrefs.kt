@@ -27,7 +27,6 @@ object WebPrefs {
     @Volatile var externalApps: Boolean = true
     @Volatile var globalPrivacyControl: Boolean = false
     @Volatile var saveHistory: Boolean = true
-    @Volatile var forceDarkPages: Boolean = false
     @Volatile var pullToRefresh: Boolean = true
     @Volatile var desktopByDefault: Boolean = false
     @Volatile var openInBackground: Boolean = false
@@ -78,7 +77,6 @@ fun syncWebPrefs(settings: com.example.liquidsurf.data.AppSettings) {
     WebPrefs.externalApps = settings.externalApps
     WebPrefs.globalPrivacyControl = settings.globalPrivacyControl
     WebPrefs.saveHistory = settings.saveHistory
-    WebPrefs.forceDarkPages = settings.forceDarkPages
     WebPrefs.pullToRefresh = settings.pullToRefresh
     WebPrefs.desktopByDefault = settings.desktopByDefault
     WebPrefs.openInBackground = settings.openInBackground

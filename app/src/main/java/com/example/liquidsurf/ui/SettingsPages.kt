@@ -346,10 +346,6 @@ internal fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String
         }
     }
     Note("Frosted is the easiest to read; Clear shows more of the page behind the bars.")
-    GroupLabel("Web Content")
-    Group {
-        ToggleRow("Dark Mode for Pages", "Darken light websites (works when the device is in dark mode)", st.forceDarkPages) { st.updateForceDarkPages(it); applyAll(model, st) }
-    }
 }
 
 @Composable
