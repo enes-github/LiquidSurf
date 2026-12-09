@@ -63,6 +63,7 @@ import com.example.liquidsurf.ui.glass.blurredBackdrop
 import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.ui.theme.menuGlass
+import com.example.liquidsurf.ui.theme.quiet
 import com.example.liquidsurf.web.WebPrefs
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.foundation.rememberScrollState
@@ -193,7 +194,7 @@ fun OmniBar(
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .liquidGlass(backdrop, menuGlass(c.isDark), corner = 24.dp)
+                        .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 24.dp)
                         .padding(vertical = 6.dp),
                 ) {
                     rows.forEach { r ->
@@ -215,7 +216,7 @@ fun OmniBar(
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .liquidGlass(backdrop, menuGlass(c.isDark), corner = 26.dp)
+                    .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 26.dp)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -497,7 +498,7 @@ private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>
     val c = AppTheme.colors
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .liquidGlass(backdrop, menuGlass(c.isDark), corner = 24.dp)
+            .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 24.dp)
             // Scrolls if the keyboard leaves little room.
             .heightIn(max = 380.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)
             .padding(vertical = 8.dp),
@@ -526,7 +527,7 @@ private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>
                         Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onOpen(m.url) }.padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        SiteIcon(m.url, Modifier.size(44.dp), corner = 13.dp, fetch = true)
+                        SiteIcon(m.url, Modifier.size(48.dp), corner = 24.dp, fetch = true, soft = true)
                         Spacer(Modifier.height(5.dp))
                         Text(m.title, style = AppTheme.type.caption, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

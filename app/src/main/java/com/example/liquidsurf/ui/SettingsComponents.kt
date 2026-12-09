@@ -291,11 +291,11 @@ internal fun ToggleRow(title: String, subtitle: String? = null, checked: Boolean
             checked = checked,
             onCheckedChange = onToggle,
             enabled = enabled,
-            // iOS-style toggle (matching LiquidTube): green track, bright white dot in both states.
+            // iOS-style toggle (matching LiquidTube): accent track, bright white dot in both states.
             colors = SwitchDefaults.colors(
-                checkedTrackColor = SwitchGreen,
+                checkedTrackColor = c.accent,
                 checkedThumbColor = Color.White,
-                checkedBorderColor = SwitchGreen,
+                checkedBorderColor = c.accent,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
                 uncheckedBorderColor = Color.Transparent,
@@ -303,9 +303,6 @@ internal fun ToggleRow(title: String, subtitle: String? = null, checked: Boolean
         )
     }
 }
-
-/** iOS system green, used for switches (ported from LiquidTube's toggle style). */
-internal val SwitchGreen = Color(0xFF34C759)
 
 @Composable
 internal fun RadioRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {

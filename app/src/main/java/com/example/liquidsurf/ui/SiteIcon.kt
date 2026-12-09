@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +25,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.liquidsurf.data.FaviconCache
 import com.example.liquidsurf.ui.theme.AppTheme
+import com.example.liquidsurf.ui.theme.softEdge
+import com.example.liquidsurf.ui.theme.softFill
 import com.example.liquidsurf.web.displayHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +36,7 @@ import kotlinx.coroutines.withContext
  * tile derived deterministically from the host — always offline, never a network call.
  */
 @Composable
-fun SiteIcon(url: String, modifier: Modifier = Modifier, corner: Dp = 10.dp, fetch: Boolean = false, iconPadding: Dp = 6.dp) {
+fun SiteIcon(url: String, modifier: Modifier = Modifier, corner: Dp = 10.dp, fetch: Boolean = false, iconPadding: Dp = 6.dp, soft: Boolean = false) {
     val context = LocalContext.current
     val host = displayHost(url)
     val icon by produceState<Bitmap?>(initialValue = null, url) {
@@ -46,6 +49,26 @@ fun SiteIcon(url: String, modifier: Modifier = Modifier, corner: Dp = 10.dp, fet
     // Light logos sit on a dark tile, dark logos on a light one — never white-on-white (or black-on-black).
     val lightIcon = remember(icon) { icon?.let { b -> lightCache.getOrPut(b) { isLightIcon(b) } } ?: false }
     val tile = if (icon == null) tint else if (lightIcon) Color(0xFF2C2C2E) else Color.White
+    if (soft) {
+        // A round button like the + beside the tabs, with the logo sitting inside it.
+        val dark = AppTheme.colors.isDark
+        // A black logo with see-through parts would vanish on dark grey, so it gets a white button.
+        val inky = remember(icon) { icon?.let { isInkOnClear(it) } ?: false }
+        Box(
+            modifier.clip(CircleShape)
+                .background(if (inky) Color.White else softFill(dark))
+                .border(0.75.dp, softEdge(dark), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = icon
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(0.52f).clip(RoundedCornerShape(7.dp)), filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+            } else {
+                Text(letter, style = AppTheme.type.title2.copy(fontWeight = FontWeight.ExtraBold), color = tint)
+            }
+        }
+        return
+    }
 
     Box(
         modifier
@@ -76,6 +99,22 @@ fun SiteIcon(url: String, modifier: Modifier = Modifier, corner: Dp = 10.dp, fet
 }
 
 private val lightCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Bitmap, Boolean>())
+
+/** A dark mark on a transparent ground. */
+private fun isInkOnClear(bmp: Bitmap): Boolean = runCatching {
+    val s = Bitmap.createScaledBitmap(bmp, 16, 16, true)
+    var seen = 0f
+    var light = 0f
+    var clear = 0
+    for (x in 0 until 16) for (y in 0 until 16) {
+        val p = s.getPixel(x, y)
+        val a = (p ushr 24) / 255f
+        if (a < 0.2f) clear++
+        seen += a
+        light += a * (0.299f * (p shr 16 and 255) + 0.587f * (p shr 8 and 255) + 0.114f * (p and 255)) / 255f
+    }
+    clear > 24 && seen > 0f && light / seen < 0.3f
+}.getOrDefault(false)
 
 /** Is the icon's visible part mostly light? (alpha-weighted average luminance) */
 private fun isLightIcon(bmp: Bitmap): Boolean = runCatching {

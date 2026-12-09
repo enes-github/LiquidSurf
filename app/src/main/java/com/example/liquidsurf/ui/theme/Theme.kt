@@ -174,6 +174,17 @@ private fun GlassStyle.tuned(): GlassStyle = when (GlassTuning.level) {
     else -> this
 }
 
+/**
+ * The same glass without its shine, for the Start Page and the search screen: no top gloss, no bright
+ * rim and no lens highlight, so over a plain wallpaper it reads as soft frosted material.
+ */
+fun GlassStyle.quiet() = copy(sheen = 0f, rim = 0f, chroma = 0f, refraction = 0.dp)
+
+/** Flat fills of the Start Page: pill-shaped things, and the grouped lists. */
+fun softFill(dark: Boolean) = if (dark) Color(0xC738383F) else Color(0xD1FFFFFF)
+fun softEdge(dark: Boolean) = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+fun groupFill(dark: Boolean) = if (dark) Color(0xFF1C1C1E) else Color.White
+
 /** Liquid Glass material for floating chrome (tab bar, address bar, buttons). */
 fun chromeGlass(dark: Boolean) = chromeGlassBase(dark).tuned()
 

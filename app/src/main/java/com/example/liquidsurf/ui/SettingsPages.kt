@@ -103,6 +103,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -300,6 +301,71 @@ internal fun ColumnScope.DownloadsPage(onDownloads: () -> Unit) {
     Note("Files are saved to your device's Downloads folder.")
 }
 
+/**
+ * The account's backgrounds: one swipeable row per category, so the whole choice stays on one screen.
+ * Titles match the other rows of the card; "None" leads the first row.
+ */
+@Composable
+internal fun BackgroundPicker() {
+    val st = LocalStore.current.settings
+    // A style is a position in the server's list; categories only change where it is shown.
+    val all = com.example.liquidsurf.data.Backgrounds.list
+    val groups = all.sortedBy { it.rank }.groupBy { it.group }.toList()
+    Column(Modifier.padding(bottom = 6.dp)) {
+        groups.forEachIndexed { n, (title, washes) ->
+            if (n > 0) RowDivider()
+            PaddedRow { Text(title, style = AppTheme.type.callout, color = AppTheme.colors.label, modifier = Modifier.weight(1f)) }
+            val choices: List<com.example.liquidsurf.data.Wash?> = if (n == 0) listOf(null) + washes else washes
+            val chosen = choices.indexOfFirst { if (it == null) !st.startWash else st.startWash && all.indexOf(it) == st.startWashStyle }
+            // A row opens with its chosen background in view.
+            val row = androidx.compose.foundation.lazy.rememberLazyListState((chosen - 1).coerceAtLeast(0))
+            androidx.compose.foundation.lazy.LazyRow(
+                state = row,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                items(choices.size) { i -> BackgroundTile(choices[i], i == chosen, all) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundTile(wash: com.example.liquidsurf.data.Wash?, selected: Boolean, all: List<com.example.liquidsurf.data.Wash>) {
+    val c = AppTheme.colors
+    val st = LocalStore.current.settings
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.width(66.dp).bounceClick(pressedScale = 0.94f) {
+            if (wash == null) st.updateStartWash(false) else { st.updateStartWash(true); st.updateStartWashStyle(all.indexOf(wash)) }
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The chosen one gets an accent ring with a little air inside it, like the accent colour dots.
+        Box(
+            Modifier.size(width = 62.dp, height = 90.dp)
+                .border(2.dp, if (selected) c.accent else Color.Transparent, RoundedCornerShape(17.dp))
+                .padding(4.dp),
+        ) {
+            val accent = c.accent
+            Box(
+                Modifier.fillMaxSize().clip(shape)
+                    .background(wash?.let { com.example.liquidsurf.data.Backgrounds.base(it, c.background, c.isDark) } ?: c.background)
+                    .drawBehind { if (wash != null) with(com.example.liquidsurf.data.Backgrounds) { paint(wash, accent, c.isDark) } }
+                    .border(0.5.dp, c.separator.copy(alpha = 0.5f), shape),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            wash?.name ?: "None",
+            style = AppTheme.type.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (selected) c.label else c.secondaryLabel,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 internal fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String) -> Unit) {
     val c = AppTheme.colors
@@ -325,11 +391,14 @@ internal fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String
             }
         }
     }
+    GroupLabel("Background")
+    Group { BackgroundPicker() }
+    Note("Used on the Start Page and follows your account to the web.")
     GroupLabel("Start Page")
     Group {
         ActionRow("Customize Start Page", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("startpage") }
     }
-    Note("Favorites, news, sections, icon shape and background colours.")
+    Note("Favorites, news, sections and icon shape.")
     GroupLabel("Toolbar")
     Group {
         ActionRow("Customize Toolbar & Gestures", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("toolbar") }
@@ -472,7 +541,7 @@ internal fun NavToggleRow(title: String, subtitle: String, checked: Boolean, onT
             checked = checked,
             onCheckedChange = onToggle,
             colors = SwitchDefaults.colors(
-                checkedTrackColor = SwitchGreen, checkedThumbColor = Color.White, checkedBorderColor = SwitchGreen,
+                checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = c.accent,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
                 uncheckedBorderColor = Color.Transparent,
@@ -510,7 +579,7 @@ internal fun ColumnScope.StartPageSettings(onOpenPage: (String) -> Unit) {
     }
     GroupLabel("Sections")
     Group {
-        ToggleRow("Frequently Visited", "Big cards for the sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
+        ToggleRow("Frequently Visited", "The sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
         PaddedRow { Text("Cards", style = AppTheme.type.callout, color = if (st.startFrequent) AppTheme.colors.label else AppTheme.colors.tertiaryLabel, modifier = Modifier.weight(1f)) }
         Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             SegmentedControl(listOf("2", "4", "6"), listOf(2, 4, 6).indexOf(st.startFrequentCount).coerceAtLeast(0)) { st.updateStartFrequentCount(listOf(2, 4, 6)[it]) }
@@ -532,31 +601,7 @@ internal fun ColumnScope.StartPageSettings(onOpenPage: (String) -> Unit) {
     }
     GroupLabel("Look")
     Group {
-        ToggleRow("Background Colors", "The soft colour wash behind the page", st.startWash) { st.updateStartWash(it) }
-        RowDivider()
-        PaddedRow { Text("Color Style", style = AppTheme.type.callout, color = if (st.startWash) AppTheme.colors.label else AppTheme.colors.tertiaryLabel, modifier = Modifier.weight(1f)) }
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            WashPalettes.names.forEachIndexed { i, name ->
-                val (c1, c2, c3) = WashPalettes.colors(i, AppTheme.colors.accent)
-                val selected = st.startWashStyle == i
-                Column(
-                    Modifier.clip(RoundedCornerShape(14.dp)).bounceClick(pressedScale = 0.92f, enabled = st.startWash) { st.updateStartWashStyle(i) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.size(46.dp).clip(CircleShape)
-                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2, c3)))
-                            .then(if (selected) Modifier.border(3.dp, AppTheme.colors.label.copy(alpha = 0.85f), CircleShape) else Modifier.border(0.5.dp, AppTheme.colors.separator, CircleShape)),
-                        contentAlignment = Alignment.Center,
-                    ) { if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                    Spacer(Modifier.height(5.dp))
-                    Text(name, style = AppTheme.type.caption, color = if (selected) AppTheme.colors.label else AppTheme.colors.secondaryLabel)
-                }
-            }
-        }
+        BackgroundPicker()
     }
     Note("Turn a section off and it disappears from the Start Page. Pinned favorites are kept either way.")
 }

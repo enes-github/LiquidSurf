@@ -152,6 +152,7 @@ import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.ui.glass.rememberGlassBackdrop
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.ui.theme.chromeGlass
+import com.example.liquidsurf.ui.theme.quiet
 import com.example.liquidsurf.web.BrowserModel
 import com.example.liquidsurf.web.BrowserTab
 import com.example.liquidsurf.web.displayHost
@@ -190,7 +191,9 @@ internal fun BottomChrome(
     val corner by animateDpAsState(if (minimized) 26.dp else 30.dp, spring(dampingRatio = 1f, stiffness = 380f), label = "corner")
     val base = chromeGlass(c.isDark)
     // Let the page's own theme-color bleed faintly into the glass, like Safari.
-    val style = if (chromeTint != null) base.copy(tint = tintGlass(base.tint, chromeTint)) else base
+    val tinted = if (chromeTint != null) base.copy(tint = tintGlass(base.tint, chromeTint)) else base
+    // On the Start Page the bars lose their shine; over web pages they keep it.
+    val style = if (tab.isBlank) tinted.quiet() else tinted
 
     Box(
         modifier
@@ -373,7 +376,7 @@ internal fun HomeSearchBar(
     val c = AppTheme.colors
     val show by remember { derivedStateOf { detach.value > 0.01f } }
     if (!show) return
-    val style = chromeGlass(c.isDark)
+    val style = chromeGlass(c.isDark).quiet()
     val swipeList = model.peers(tab)
     val swipeIdx = swipeList.indexOf(tab)
     val settings = LocalStore.current.settings

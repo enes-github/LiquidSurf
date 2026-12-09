@@ -87,10 +87,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.liquidsurf.data.Bookmark
 import com.example.liquidsurf.ui.glass.liquidGlass
+import com.example.liquidsurf.data.Backgrounds
 import com.example.liquidsurf.data.Favorite
 import com.example.liquidsurf.data.LocalStore
 import com.example.liquidsurf.ui.glass.glassChip
 import com.example.liquidsurf.ui.glass.glassSource
+import com.example.liquidsurf.ui.theme.groupFill
+import com.example.liquidsurf.ui.theme.softEdge
+import com.example.liquidsurf.ui.theme.softFill
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.web.displayHost
 
@@ -142,9 +146,10 @@ fun StartPage(
     var dragSlot by remember { mutableStateOf(-1) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val cellRects = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
-    val dropSlot = if (dragSlot < 0) -1 else {
-        val center = cellRects[dragSlot]?.center?.plus(dragOffset)
-        if (center == null) -1 else cellRects.entries.firstOrNull { it.key != dragSlot && it.value.contains(center) }?.key ?: -1
+    var dropSlot by remember { mutableStateOf(-1) }
+    fun hover() {
+        val center = cellRects[dragSlot]?.center?.plus(dragOffset) ?: return
+        cellRects.entries.firstOrNull { it.value.contains(center) }?.let { dropSlot = it.key }
     }
     val card = if (c.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.72f)
     val cardEdge = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
@@ -180,16 +185,34 @@ fun StartPage(
     var cellCount = maxOf(favSlots, (maxSlot / 4 + 1) * 4)
     if (editMode && maxSlot >= cellCount - 4) cellCount += 4                 // always a free row to drop into
 
-    fun finishDrag() {
+    fun filled(slot: Int) = slot in occupied || slot in autoBySlot
+    // Where each tile would land if the dragged one were dropped now: the ones in between step aside.
+    fun landing(slot: Int): Int {
         val from = dragSlot
         val to = dropSlot
-        if (from >= 0 && to >= 0) {
-            val fav = occupied[from]
-            val auto = autoBySlot[from]
-            if (fav != null) favorites.moveTo(favorites.items.indexOf(fav), to)
-            else if (auto != null) favorites.add(com.example.liquidsurf.web.SiteNames.name(auto.host), "https://" + auto.host, to)
+        return when {
+            from < 0 || to < 0 || to == from -> slot
+            slot == from -> to
+            !filled(to) || !filled(slot) -> slot
+            to > from && slot in (from + 1)..to -> slot - 1
+            to < from && slot in to until from -> slot + 1
+            else -> slot
         }
-        dragSlot = -1; dragOffset = Offset.Zero
+    }
+
+    fun finishDrag() {
+        if (dragSlot >= 0 && dropSlot >= 0 && dropSlot != dragSlot) {
+            favorites.arrange(
+                // Only the tiles that moved: untouched suggestions stay suggestions, in the same cells.
+                (occupied.keys + autoBySlot.keys).filter { landing(it) != it }.map { slot ->
+                    val tile = occupied[slot] ?: autoBySlot.getValue(slot).let {
+                        Favorite(com.example.liquidsurf.web.SiteNames.name(it.host), "https://" + it.host)
+                    }
+                    tile.copy(slot = landing(slot))
+                },
+            )
+        }
+        dragSlot = -1; dropSlot = -1; dragOffset = Offset.Zero
     }
     // "Frequently visited": the next most-visited sites that aren't already tiles above.
     // (Only your own pinned favorites are left out — a suggestion tile above doesn't hide its card here.)
@@ -327,7 +350,13 @@ fun StartPage(
         val favoriteCell: @Composable (Int, Modifier) -> Unit = { slot, cellMod ->
             val fav = occupied[slot]
             val auto = autoBySlot[slot]
-                            val drag = dragSlot == slot
+            val drag = dragSlot == slot
+            // How far this tile has slid to make room for the dragged one.
+            val shift = if (drag || dragSlot < 0) Offset.Zero else {
+                val now = cellRects[slot]
+                val next = cellRects[landing(slot)]
+                if (now == null || next == null) Offset.Zero else next.topLeft - now.topLeft
+            }
             when {
                 fav != null -> {
                     val idx = favorites.items.indexOf(fav)
@@ -339,10 +368,10 @@ fun StartPage(
                         // ✕ removes it and stops suggesting it; the pin un-pins it (it may come back as a suggestion).
                         onRemove = { favorites.dismiss(displayHost(fav.url)); favorites.remove(idx) },
                         onUnpin = { favorites.remove(idx) },
-                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
+                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, shift = shift, sorting = dragSlot >= 0,
                         onBounds = { cellRects[slot] = it },
-                        onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
-                        onDrag = { dragOffset += it },
+                        onDragStart = { editMode = true; dragSlot = slot; dropSlot = slot; dragOffset = Offset.Zero },
+                        onDrag = { dragOffset += it; hover() },
                         onDragEnd = { finishDrag() },
                     )
                 }
@@ -357,10 +386,10 @@ fun StartPage(
                         onClick = { if (editMode) draft = FavDraft(-1, name, origin) else onOpen(origin) },
                         onLongClick = { if (!editMode) editMode = true },
                         onRemove = { favorites.dismiss(auto.host) },
-                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, dropTarget = dropSlot == slot,
+                        dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, shift = shift, sorting = dragSlot >= 0,
                         onBounds = { cellRects[slot] = it },
-                        onDragStart = { editMode = true; dragSlot = slot; dragOffset = Offset.Zero },
-                        onDrag = { dragOffset += it },
+                        onDragStart = { editMode = true; dragSlot = slot; dropSlot = slot; dragOffset = Offset.Zero },
+                        onDrag = { dragOffset += it; hover() },
                         onDragEnd = { finishDrag() },
                     )
                 }
@@ -368,28 +397,14 @@ fun StartPage(
             }
         }
 
-        // Cards on the page itself (a sent page) are glass over the wallpaper alone: glass that samples a
-        // picture containing itself, as [backdrop] does for anything on this page, crashes the renderer.
-        val wallpaper = com.example.liquidsurf.ui.glass.rememberGlassBackdrop()
         Box(Modifier.fillMaxSize().glassSource(backdrop, c.background)) {
         // Soft, colourful wash behind everything — the page's "wallpaper".
         Box(
-            Modifier.fillMaxSize().glassSource(wallpaper, c.background).drawBehind {
+            Modifier.fillMaxSize().drawBehind {
                 if (!st.startWash) return@drawBehind
-                val dark = c.isDark
-                val (c1, c2, c3) = WashPalettes.colors(st.startWashStyle, c.accent)
-                drawRect(Brush.radialGradient(
-                    listOf(c1.copy(alpha = if (dark) 0.34f else 0.22f), Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.04f), radius = size.width * 1.0f,
-                ))
-                drawRect(Brush.radialGradient(
-                    listOf(c2.copy(alpha = if (dark) 0.22f else 0.14f), Color.Transparent),
-                    center = Offset(size.width * 0.98f, size.height * 0.32f), radius = size.width * 0.85f,
-                ))
-                drawRect(Brush.radialGradient(
-                    listOf(c3.copy(alpha = if (dark) 0.16f else 0.10f), Color.Transparent),
-                    center = Offset(size.width * 0.1f, size.height * 0.78f), radius = size.width * 0.9f,
-                ))
+                val wash = Backgrounds.list.getOrNull(st.startWashStyle) ?: Backgrounds.list.firstOrNull() ?: return@drawBehind
+                drawRect(Backgrounds.base(wash, c.background, c.isDark))
+                with(Backgrounds) { paint(wash, c.accent, c.isDark) }
             },
         )
         LazyVerticalGrid(
@@ -405,13 +420,11 @@ fun StartPage(
                 },
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = bottomInset + 24.dp + peek),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            // Like Chrome, but within thumb's reach: a short page gathers at the bottom, by the search bar.
-            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // ---- Favorites
             fullSpan {
-                if (!st.startGreeting && !st.startDate) Spacer(Modifier.statusBarsPadding().height(14.dp))
-                else Column(Modifier.statusBarsPadding().padding(top = 26.dp)) {
+                Column(Modifier.statusBarsPadding().padding(top = 26.dp)) {
                     val now = remember { java.util.Calendar.getInstance() }
                     val greeting = when (now.get(java.util.Calendar.HOUR_OF_DAY)) {
                         in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; in 18..22 -> "Good evening"; else -> "Good night"
@@ -423,14 +436,15 @@ fun StartPage(
                 }
             }
             // ---- Pages sent from your other devices: they wait here until opened or dismissed,
-            // on the same glass card as in the desktop browser.
+            // on a flat pill.
             store.sync.received.toList().forEach { page ->
                 fullSpan {
                     Row(
                         Modifier.fillMaxWidth()
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                            .liquidGlass(wallpaper, com.example.liquidsurf.ui.theme.chromeGlass(c.isDark), corner = 18.dp)
-                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            .clip(CircleShape)
+                            .background(softFill(c.isDark))
+                            .border(0.75.dp, softEdge(c.isDark), CircleShape)
+                            .padding(start = 22.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -442,28 +456,22 @@ fun StartPage(
                             "Open", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.accent,
                             modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page); onOpen(page.url) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         )
-                        Text(
-                            "Dismiss", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
-                            modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page) }.padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
+                        Box(Modifier.size(38.dp).clip(CircleShape).clickable { store.sync.dismiss(page) }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
             if (st.startFavorites) fullSpan {
                 Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Favorites", style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label, modifier = Modifier.weight(1f))
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { draft = FavDraft(-1, "", "") },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Add, "Add favorite", tint = c.accent, modifier = Modifier.size(22.dp)) }
-                    Text(
-                        if (editMode) "Done" else "Edit",
-                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
-                        modifier = Modifier.clip(CircleShape)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { editMode = !editMode }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    PillChip(onClick = { draft = FavDraft(-1, "", "") }) {
+                        Icon(Icons.Rounded.Add, "Add favorite", tint = c.label, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PillChip(onClick = { editMode = !editMode }) {
+                        Text(if (editMode) "Done" else "Edit", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label)
+                    }
                 }
             }
             // One row: everything stays on that line and slides sideways instead of spilling onto another.
@@ -501,13 +509,13 @@ fun StartPage(
                 fullSpan { Box(Modifier.padding(top = 10.dp)) { SectionHeader("Frequently Visited", trailing = null) {} } }
                 if (frequent.isEmpty()) {
                     fullSpan {
-                        Box(Modifier.fillMaxWidth().glassChip(tint = card, corner = 22.dp, rim = 0.5f).padding(18.dp)) {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(groupFill(c.isDark)).padding(18.dp)) {
                             Text("Sites you visit often will appear here.", style = AppTheme.type.callout, color = c.secondaryLabel)
                         }
                     }
                 } else {
                     items(frequent.size, span = { GridItemSpan(2) }) { i ->
-                        FrequentCard(frequent[i], card, cardEdge) { onOpen(frequent[i].url) }
+                        FrequentCard(frequent[i]) { onOpen(frequent[i].url) }
                     }
                 }
             }
@@ -634,6 +642,8 @@ private fun NewsArt(item: com.example.liquidsurf.data.NewsItem, modifier: Modifi
 private fun NewsCard(
     item: com.example.liquidsurf.data.NewsItem,
     hero: Boolean,
+    first: Boolean,
+    last: Boolean,
     onOpen: (String) -> Unit,
     onOpenNewTab: (String) -> Unit,
 ) {
@@ -641,9 +651,10 @@ private fun NewsCard(
     val st = LocalStore.current.settings
     val context = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(22.dp)
-    val surface = if (c.isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.035f)
-    val edge = if (c.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+    val shape = RoundedCornerShape(
+        topStart = if (first) 22.dp else 0.dp, topEnd = if (first) 22.dp else 0.dp,
+        bottomStart = if (last) 22.dp else 0.dp, bottomEnd = if (last) 22.dp else 0.dp,
+    )
 
     @Composable
     fun Meta() {
@@ -684,9 +695,12 @@ private fun NewsCard(
     }
 
     Box(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(surface).border(0.5.dp, edge, shape)
-            .bounceClick(pressedScale = 0.985f) { onOpen(item.link) },
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(groupFill(c.isDark))
+            .bounceClick(pressedScale = 0.99f) { onOpen(item.link) },
     ) {
+        if (!last) androidx.compose.material3.HorizontalDivider(
+            Modifier.align(Alignment.BottomCenter).padding(start = 16.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f),
+        )
         if (hero && st.newsHero) {
             Column {
                 NewsArt(item, Modifier.fillMaxWidth().height(150.dp), big = true)
@@ -769,14 +783,13 @@ private fun NewsSheet(
         androidx.compose.foundation.lazy.LazyColumn(
             // At rest only the header shows; the stories fade in as the feed rises (not behind the bars).
             Modifier.fillMaxSize().graphicsLayer { alpha = (progress() * 3f).coerceIn(0f, 1f) }.nestedScroll(pullDown),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 2.dp, bottom = bottomInset + 24.dp),
         ) {
             when {
                 news == null -> item { Text("Loading the news…", style = AppTheme.type.callout, color = c.secondaryLabel, modifier = Modifier.padding(20.dp)) }
                 news.isEmpty() -> item { Text("Couldn't load the news. Check your connection and tap refresh.", style = AppTheme.type.callout, color = c.secondaryLabel, modifier = Modifier.padding(20.dp)) }
                 else -> items(news.size, key = { "${it}-${news[it].link}" }, contentType = { if (it == 0) 0 else 1 }) { i ->
-                    NewsCard(news[i], hero = i == 0, onOpen = onOpen, onOpenNewTab = onOpenNewTab)
+                    NewsCard(news[i], hero = i == 0, first = i == 0, last = i == news.lastIndex, onOpen = onOpen, onOpenNewTab = onOpenNewTab)
                 }
             }
         }
@@ -784,6 +797,17 @@ private fun NewsSheet(
 }
 
 private class FrequentSite(val host: String, val title: String, val url: String)
+
+/** A small pill-shaped button, like the ones beside the tabs. */
+@Composable
+private fun PillChip(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val dark = AppTheme.colors.isDark
+    Box(
+        Modifier.height(36.dp).clip(CircleShape).background(softFill(dark)).border(0.75.dp, softEdge(dark), CircleShape)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
 
 @Composable
 private fun SectionHeader(title: String, trailing: String?, onTrailing: () -> Unit) {
@@ -804,7 +828,7 @@ private fun SectionHeader(title: String, trailing: String?, onTrailing: () -> Un
 
 @Composable
 private fun ListCard(card: Color, edge: Color, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().glassChip(tint = card, corner = 22.dp, rim = 0.5f)) { content() }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(groupFill(AppTheme.colors.isDark))) { content() }
 }
 
 @Composable
@@ -865,20 +889,21 @@ private fun rememberIconColor(url: String): Color? {
 }
 
 @Composable
-private fun FrequentCard(site: FrequentSite, card: Color, edge: Color, onClick: () -> Unit) {
+private fun FrequentCard(site: FrequentSite, onClick: () -> Unit) {
     val c = AppTheme.colors
-    val tint = rememberIconColor(site.url) ?: c.accent
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        Modifier.fillMaxWidth().height(100.dp).clip(shape)
-            .background(Brush.linearGradient(listOf(tint.copy(alpha = if (c.isDark) 0.42f else 0.32f), tint.copy(alpha = 0.05f))))
-            .glassChip(tint = card.copy(alpha = if (c.isDark) 0.03f else 0.30f), corner = 22.dp, rim = 0.5f)
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).clip(CircleShape)
+            .background(softFill(c.isDark))
+            .border(0.75.dp, softEdge(c.isDark), CircleShape)
             .bounceClick(pressedScale = 0.96f, onClick = onClick)
-            .padding(14.dp),
+            .padding(start = 8.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteIcon(site.url, Modifier.size(34.dp).align(Alignment.TopStart), corner = 10.dp, fetch = true, iconPadding = 5.dp)
-        Column(Modifier.align(Alignment.BottomStart)) {
-            Text(site.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SiteIcon(site.url, Modifier.size(40.dp), corner = 20.dp, fetch = true, soft = true)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            val name = com.example.liquidsurf.web.SiteNames.name(site.host)
+            Text(name, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(site.host, style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -894,7 +919,7 @@ private fun FavoriteTile(
     fav: Favorite, index: Int, appeared: Boolean, editing: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onRemove: () -> Unit,
     auto: Boolean = false, onPin: () -> Unit = {}, onUnpin: () -> Unit = {},
-    dragging: Boolean = false, dragOffset: Offset = Offset.Zero, dropTarget: Boolean = false,
+    dragging: Boolean = false, dragOffset: Offset = Offset.Zero, shift: Offset = Offset.Zero, sorting: Boolean = false,
     onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onDragStart: () -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
 ) {
@@ -913,23 +938,28 @@ private fun FavoriteTile(
     val curStart = androidx.compose.runtime.rememberUpdatedState(onDragStart)
     val curDrag = androidx.compose.runtime.rememberUpdatedState(onDrag)
     val curEnd = androidx.compose.runtime.rememberUpdatedState(onDragEnd)
-    // Gentle wiggle while editing, like a home screen (still while it's being dragged).
-    val wiggle = rememberInfiniteTransition(label = "wiggle")
-    val angle by wiggle.animateFloat(
-        initialValue = -1.6f, targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(tween(130 + (index % 3) * 22, easing = LinearEasing), RepeatMode.Reverse), label = "angle",
+    // Tiles slide aside while one is dragged; once dropped they are simply where they are.
+    val slide by androidx.compose.animation.core.animateOffsetAsState(
+        shift,
+        if (sorting) androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f, visibilityThreshold = Offset(0.5f, 0.5f))
+        else androidx.compose.animation.core.snap(),
+        label = "slide",
     )
+    // Edit mode settles the tiles back a little instead of shaking them.
+    val rest by animateFloatAsState(if (editing) 0.92f else 1f, androidx.compose.animation.core.spring(0.7f, 500f), label = "rest")
+    // A new buzz each time the others make way.
+    LaunchedEffect(shift) { if (sorting && shift != Offset.Zero) buzz() }
     Column(
         modifier
             .zIndex(if (dragging) 5f else 0f)
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .graphicsLayer {
                 alpha = enter
-                val s = (0.86f + 0.14f * enter) * (if (dragging) 1.1f else 1f)
+                val s = (0.86f + 0.14f * enter) * (if (dragging) 1.12f else rest)
                 scaleX = s; scaleY = s
-                translationY = (1f - enter) * 26f + dragOffset.y
-                translationX = dragOffset.x
-                if (editing && !dragging) rotationZ = angle
+                val held = if (sorting) slide else Offset.Zero
+                translationY = (1f - enter) * 26f + dragOffset.y + held.y
+                translationX = dragOffset.x + held.x
             }
             .bounceClick(pressedScale = 0.92f, onClick = onClick)
             // One continuous gesture: hold a tile and it lifts, edit mode switches on, and you can keep
@@ -947,12 +977,11 @@ private fun FavoriteTile(
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    shadowElevation = (if (dragging) 20 else 4).dp.toPx(); shape = RoundedCornerShape(tileCorner); clip = false
+                    shadowElevation = (if (dragging) 20 else 0).dp.toPx(); shape = RoundedCornerShape(tileCorner); clip = false
                     ambientShadowColor = Color.Black.copy(alpha = 0.10f); spotShadowColor = Color.Black.copy(alpha = if (dragging) 0.28f else 0.14f)
                 },
             ) {
-                SiteIcon(fav.url, Modifier.fillMaxSize(), corner = tileCorner, fetch = true, iconPadding = 11.dp)
-                if (dropTarget) Box(Modifier.fillMaxSize().border(3.dp, c.accent, RoundedCornerShape(tileCorner)))
+                SiteIcon(fav.url, Modifier.fillMaxSize(), corner = tileCorner, fetch = true, iconPadding = 11.dp, soft = settings.startTileShape == 2)
             }
             if (editing) {
                 Box(
@@ -963,7 +992,7 @@ private fun FavoriteTile(
                 ) { Icon(Icons.Rounded.Close, if (auto) "Don't suggest" else "Remove", tint = Color.White, modifier = Modifier.size(14.dp)) }
             }
             // The pin: a filled accent pin = pinned (stays forever); an outlined pin = a suggestion — tap to pin it.
-            if (auto || editing) {
+            if (editing) {
                 Box(
                     Modifier.align(Alignment.TopEnd).size(24.dp).graphicsLayer { translationX = 6.dp.toPx(); translationY = -6.dp.toPx() }
                         .clip(CircleShape)
@@ -1127,17 +1156,3 @@ private class SpeedMeter {
 }
 
 /** Background colour washes for the Start Page. */
-object WashPalettes {
-    val names = listOf("Aurora", "Ocean", "Sunset", "Forest", "Sand", "Rose", "Mono")
-
-    /** Three blob colours for [style]; Aurora follows the accent. */
-    fun colors(style: Int, accent: Color): Triple<Color, Color, Color> = when (style) {
-        1 -> Triple(Color(0xFF0A84FF), Color(0xFF30D5C8), Color(0xFF64D2FF))
-        2 -> Triple(Color(0xFFFF9F0A), Color(0xFFFF375F), Color(0xFFBF5AF2))
-        3 -> Triple(Color(0xFF30D158), Color(0xFF00C7BE), Color(0xFFA8E063))
-        4 -> Triple(Color(0xFFF4C464), Color(0xFF50B6F7), Color(0xFFFFE0A0))
-        5 -> Triple(Color(0xFFFF375F), Color(0xFFFF9AC1), Color(0xFFBF5AF2))
-        6 -> Triple(Color(0xFF8E8E93), Color(0xFF636366), Color(0xFFAEAEB2))
-        else -> Triple(accent, Color(0xFFBF5AF2), Color(0xFF30D5C8))
-    }
-}

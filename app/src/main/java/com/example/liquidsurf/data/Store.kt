@@ -187,10 +187,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var startFrequentCount by mutableStateOf(prefs.getInt("startFrequentCount", 4)); private set
     var startReadingCount by mutableStateOf(prefs.getInt("startReadingCount", 3)); private set
     var startBookmarkCount by mutableStateOf(prefs.getInt("startBookmarkCount", 5)); private set
-    var startTileShape by mutableStateOf(prefs.getInt("startTileShape", 1)); private set
+    var startTileShape by mutableStateOf(prefs.getInt("startTileShape", 2)); private set
 
 
-    var newsHero by mutableStateOf(prefs.getBoolean("newsHero", true)); private set
+    var newsHero by mutableStateOf(prefs.getBoolean("newsHero", false)); private set
     var newsImages by mutableStateOf(prefs.getBoolean("newsImages", true)); private set
     var newsShowSource by mutableStateOf(prefs.getBoolean("newsShowSource", true)); private set
     var appLanguage by mutableStateOf(prefs.getInt("appLanguage", 0)); private set
@@ -304,8 +304,8 @@ class AppSettings(private val prefs: SharedPreferences) {
         startFrequentCount = prefs.getInt("startFrequentCount", 4)
         startReadingCount = prefs.getInt("startReadingCount", 3)
         startBookmarkCount = prefs.getInt("startBookmarkCount", 5)
-        startTileShape = prefs.getInt("startTileShape", 1)
-        newsHero = prefs.getBoolean("newsHero", true)
+        startTileShape = prefs.getInt("startTileShape", 2)
+        newsHero = prefs.getBoolean("newsHero", false)
         newsImages = prefs.getBoolean("newsImages", true)
         newsShowSource = prefs.getBoolean("newsShowSource", true)
         appLanguage = prefs.getInt("appLanguage", 0)
@@ -420,7 +420,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         updateDoNotTrack(false); updateClearOnExit(false); updateAdBlock(true)
         updateStartWashStyle(0)
         updatePrivateSecure(true); updateLockPrivate(false)
-        updateNewsHero(true)
+        updateNewsHero(false)
         updateNewsImages(true)
         updateNewsShowSource(true)
         updateNewsLanguage(0)
@@ -441,7 +441,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         updateStartFrequentCount(4)
         updateStartReadingCount(3)
         updateStartBookmarkCount(5)
-        updateStartTileShape(1)
+        updateStartTileShape(2)
         updateHapticFeedback(true)
         updateHideBarOnScroll(true)
         updateSwipeAddressBar(true)
@@ -771,6 +771,17 @@ class FavoritesStore(private val prefs: SharedPreferences) {
         items[i] = m.copy(slot = -2)         // lift it out of its cell first
         makeRoom(target)
         items[i] = m.copy(slot = target)
+        save()
+    }
+
+    /**
+     * The tiles that moved in a drag, each with its new cell. A suggestion that moved becomes a favorite.
+     */
+    fun arrange(tiles: List<Favorite>) {
+        for (t in tiles) {
+            val i = items.indexOfFirst { it.url == clean(t.url) && it.name == t.name }
+            if (i >= 0) items[i] = items[i].copy(slot = t.slot) else items.add(t.copy(url = clean(t.url)))
+        }
         save()
     }
 

@@ -207,6 +207,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         }
 
+        com.example.liquidsurf.data.Backgrounds.load(this)
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
