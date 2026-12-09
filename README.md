@@ -30,6 +30,7 @@ A greeting, one row of favorites, your most visited sites and the news at the en
 
 - **One sliding row of favorites** by default (or two or three). Hold a tile to rearrange it; icons come from each site.
 - **Pin any page** to the Start Page from the ••• menu, and get site suggestions while you type an address for a new favorite.
+- **Start Page backgrounds**: a catalogue of soft, modern washes in categories (Modern, Classic, Deep, Scenes) that grows without app updates and follows your YılanSoft account, so the web player and your other apps wear the same one.
 - **Frequently visited, Reading list and Bookmarks**, each switchable, with your own counts, icon shape and colour style.
 
 <p align="center">
