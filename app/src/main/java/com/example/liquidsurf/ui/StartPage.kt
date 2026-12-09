@@ -404,6 +404,30 @@ fun StartPage(
             // Like Chrome, but within thumb's reach: a short page gathers at the bottom, by the search bar.
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
         ) {
+            // ---- Pages sent from your other devices: they wait here until opened or dismissed.
+            store.sync.received.toList().forEach { page ->
+                fullSpan {
+                    Row(
+                        Modifier.statusBarsPadding().padding(top = 12.dp).fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                            .background(c.label.copy(alpha = 0.08f))
+                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${page.fromDevice} ${I18n.tr("sent you", LocalLang.current)}", style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
+                            Text(page.title.ifBlank { page.url }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        Text(
+                            "Open", style = AppTheme.type.headline, color = c.accent,
+                            modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page); onOpen(page.url) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        Box(Modifier.clip(CircleShape).clickable { store.sync.dismiss(page) }.padding(8.dp)) {
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
             // ---- Favorites
             fullSpan {
                 if (!st.startGreeting && !st.startDate) Spacer(Modifier.statusBarsPadding().height(14.dp))

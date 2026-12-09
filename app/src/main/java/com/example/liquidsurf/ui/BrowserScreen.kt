@@ -792,19 +792,35 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             SendToDeviceDialog(syncCtl.manager.devices, if (model.switcherOpen) tabBackdrop else backdrop, onPick = { syncCtl.sendTo(page, it) }) { syncCtl.picking = null }
         }
 
-        // A page another device sent us.
-        val incoming = store.sync.received.firstOrNull()
+        // A page another device sent us, announced over whatever page is showing. The start page has
+        // its own card for it, which stays until opened or dismissed.
+        val announced = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+        val incoming = store.sync.received.firstOrNull { it.id !in announced }
+            ?.takeIf { model.current?.isBlank != true || model.switcherOpen }
+        var lastSent by remember { mutableStateOf<com.example.liquidsurf.data.SentPage?>(null) }
+        var sentSwiped by remember { mutableStateOf(false) }
+        LaunchedEffect(incoming?.id) {
+            if (incoming != null) {
+                lastSent = incoming
+                sentSwiped = false
+                kotlinx.coroutines.delay(8000)
+                announced.add(incoming.id)
+            }
+        }
         AnimatedVisibility(
             visible = incoming != null,
             enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 520f)) { -it },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(190)) { -it },
+            exit = if (sentSwiped) androidx.compose.animation.ExitTransition.None else fadeOut(tween(140)) + slideOutVertically(tween(190)) { -it },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            if (incoming != null) {
-                ReceivedBar(
-                    page = incoming,
-                    onOpen = { model.newTab(url = incoming.url, select = true); store.sync.dismiss(incoming) },
-                    onDismiss = { store.sync.dismiss(incoming) },
+            lastSent?.let { page ->
+                UndoBar(
+                    backdrop = if (model.switcherOpen) tabBackdrop else backdrop, closedKey = page.id,
+                    onUndo = { model.newTab(url = page.url, select = true); model.switcherOpen = false; store.sync.dismiss(page) },
+                    onDismiss = { sentSwiped = true; store.sync.dismiss(page) },
+                    message = "${page.fromDevice} ${I18n.tr("sent you", LocalLang.current)}",
+                    detail = page.title.ifBlank { displayHost(page.url) },
+                    action = "Open", millis = 8000, atTop = true, closable = true,
                 )
             }
         }
@@ -1014,44 +1030,12 @@ internal fun WebViewHost(
 // ---------------------------------------------------------------- bottom chrome
 
 @Composable
-internal fun ReceivedBar(page: com.example.liquidsurf.data.SentPage, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val c = AppTheme.colors
-    Row(
-        Modifier
-            .statusBarsPadding()
-            .padding(top = 10.dp, start = 16.dp, end = 16.dp)
-            .graphicsLayer {
-                shadowElevation = 18.dp.toPx(); shape = RoundedCornerShape(24.dp); clip = false
-                ambientShadowColor = Color.Black.copy(alpha = 0.35f); spotShadowColor = Color.Black.copy(alpha = 0.4f)
-            }
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF2B2B30))
-            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f, fill = false)) {
-            Text("From ${page.fromDevice}", style = AppTheme.type.caption, color = Color.White.copy(alpha = 0.6f), maxLines = 1)
-            Text(
-                page.title.ifBlank { displayHost(page.url) },
-                style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = Color.White,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.clip(CircleShape).bounceClick(pressedScale = 0.9f, onClick = onOpen).padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Text("Open", style = AppTheme.type.headline, color = c.accent)
-        }
-        Box(Modifier.clip(CircleShape).bounceClick(pressedScale = 0.9f, onClick = onDismiss).padding(8.dp)) {
-            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
 internal fun UndoBar(
     backdrop: GlassBackdrop, closedKey: Any?, onUndo: () -> Unit, onDismiss: () -> Unit,
     message: String = "Tab closed", action: String = "Undo", millis: Int = 4500,
     atTop: Boolean = false,                 // the smaller one used for "Pop-up blocked"
+    detail: String? = null,                 // a second line under the message
+    closable: Boolean = false,              // adds a close button, which does what swiping does
 ) {
     val c = AppTheme.colors
     val scope = rememberCoroutineScope()
@@ -1132,12 +1116,24 @@ internal fun UndoBar(
                 .padding(start = if (atTop) 18.dp else 20.dp, end = if (atTop) 6.dp else 8.dp, top = if (atTop) 4.dp else 8.dp, bottom = if (atTop) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(message, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
+            if (detail == null) {
+                Text(message, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
+            } else {
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(message, style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Spacer(Modifier.width(14.dp))
             Box(
                 Modifier.clip(CircleShape).bounceClick(pressedScale = 0.9f, onClick = onUndo).padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(action, style = AppTheme.type.headline, color = c.accent)
+            }
+            if (closable) {
+                Box(Modifier.clip(CircleShape).bounceClick(pressedScale = 0.9f, onClick = onDismiss).padding(8.dp)) {
+                    Icon(Icons.Rounded.Close, "Dismiss", tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }

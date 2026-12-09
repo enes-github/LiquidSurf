@@ -208,7 +208,7 @@ internal fun MenuSheet(
                 .width(252.dp)
                 .heightIn(max = 540.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.menuGlass(c.isDark), corner = 22.dp)
+                .liquidGlass(backdrop, chromeGlass(c.isDark).copy(blur = 16.dp), corner = 22.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 6.dp),
         ) {
