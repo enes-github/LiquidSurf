@@ -72,6 +72,7 @@ object I18n {
     }
 
     private val D: Map<String, Array<String>> = mapOf(
+        e("Sent from", "Gönderen:", "Gesendet von", "Enviado desde"),
         e("sent you", "size gönderdi:", "hat dir gesendet:", "te envió"),
         e("About", "Hakkında", "Über", "Acerca de"),
         e("About LiquidSurf", "LiquidSurf Hakkında", "Über LiquidSurf", "Acerca de LiquidSurf"),

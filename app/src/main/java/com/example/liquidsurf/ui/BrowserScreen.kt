@@ -796,7 +796,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         // its own card for it, which stays until opened or dismissed.
         val announced = remember { androidx.compose.runtime.mutableStateListOf<String>() }
         val incoming = store.sync.received.firstOrNull { it.id !in announced }
-            ?.takeIf { model.current?.isBlank != true || model.switcherOpen }
+            ?.takeIf { (model.current?.isBlank != true || model.switcherOpen) && model.lastClosed == null }
         var lastSent by remember { mutableStateOf<com.example.liquidsurf.data.SentPage?>(null) }
         var sentSwiped by remember { mutableStateOf(false) }
         LaunchedEffect(incoming?.id) {
@@ -809,9 +809,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
         AnimatedVisibility(
             visible = incoming != null,
-            enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 520f)) { -it },
-            exit = if (sentSwiped) androidx.compose.animation.ExitTransition.None else fadeOut(tween(140)) + slideOutVertically(tween(190)) { -it },
-            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 520f)) { it },
+            exit = if (sentSwiped) androidx.compose.animation.ExitTransition.None else fadeOut(tween(140)) + slideOutVertically(tween(190)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             lastSent?.let { page ->
                 UndoBar(
@@ -820,7 +820,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onDismiss = { sentSwiped = true; store.sync.dismiss(page) },
                     message = "${page.fromDevice} ${I18n.tr("sent you", LocalLang.current)}",
                     detail = page.title.ifBlank { displayHost(page.url) },
-                    action = "Open", millis = 8000, atTop = true, closable = true,
+                    action = "Open", millis = 8000, closable = true,
                 )
             }
         }

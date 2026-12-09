@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.liquidsurf.data.Bookmark
+import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.data.Favorite
 import com.example.liquidsurf.data.LocalStore
 import com.example.liquidsurf.ui.glass.glassChip
@@ -404,30 +405,6 @@ fun StartPage(
             // Like Chrome, but within thumb's reach: a short page gathers at the bottom, by the search bar.
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
         ) {
-            // ---- Pages sent from your other devices: they wait here until opened or dismissed.
-            store.sync.received.toList().forEach { page ->
-                fullSpan {
-                    Row(
-                        Modifier.statusBarsPadding().padding(top = 12.dp).fillMaxWidth()
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                            .background(c.label.copy(alpha = 0.08f))
-                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${page.fromDevice} ${I18n.tr("sent you", LocalLang.current)}", style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
-                            Text(page.title.ifBlank { page.url }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                        Text(
-                            "Open", style = AppTheme.type.headline, color = c.accent,
-                            modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page); onOpen(page.url) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                        Box(Modifier.clip(CircleShape).clickable { store.sync.dismiss(page) }.padding(8.dp)) {
-                            Icon(Icons.Rounded.Close, "Dismiss", tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
             // ---- Favorites
             fullSpan {
                 if (!st.startGreeting && !st.startDate) Spacer(Modifier.statusBarsPadding().height(14.dp))
@@ -440,6 +417,33 @@ fun StartPage(
                     if (st.startDate) Text(date, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp), color = c.secondaryLabel)
                     if (st.startDate && st.startGreeting) Spacer(Modifier.height(2.dp))
                     if (st.startGreeting) Text(greeting, style = AppTheme.type.largeTitle.copy(fontWeight = FontWeight.Bold), color = c.label)
+                }
+            }
+            // ---- Pages sent from your other devices: they wait here until opened or dismissed,
+            // on the same glass card as in the desktop browser.
+            store.sync.received.toList().forEach { page ->
+                fullSpan {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                            .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.chromeGlass(c.isDark), corner = 18.dp)
+                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(page.title.ifBlank { page.url }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
+                            Text("${I18n.tr("Sent from", LocalLang.current)} ${page.fromDevice}", style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
+                        }
+                        Text(
+                            "Open", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.accent,
+                            modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page); onOpen(page.url) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                        Text(
+                            "Dismiss", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
+                            modifier = Modifier.clip(CircleShape).clickable { store.sync.dismiss(page) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
             if (st.startFavorites) fullSpan {
