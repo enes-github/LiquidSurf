@@ -368,10 +368,13 @@ fun StartPage(
             }
         }
 
+        // Cards on the page itself (a sent page) are glass over the wallpaper alone: glass that samples a
+        // picture containing itself, as [backdrop] does for anything on this page, crashes the renderer.
+        val wallpaper = com.example.liquidsurf.ui.glass.rememberGlassBackdrop()
         Box(Modifier.fillMaxSize().glassSource(backdrop, c.background)) {
         // Soft, colourful wash behind everything — the page's "wallpaper".
         Box(
-            Modifier.fillMaxSize().drawBehind {
+            Modifier.fillMaxSize().glassSource(wallpaper, c.background).drawBehind {
                 if (!st.startWash) return@drawBehind
                 val dark = c.isDark
                 val (c1, c2, c3) = WashPalettes.colors(st.startWashStyle, c.accent)
@@ -426,7 +429,7 @@ fun StartPage(
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                            .liquidGlass(backdrop, com.example.liquidsurf.ui.theme.chromeGlass(c.isDark), corner = 18.dp)
+                            .liquidGlass(wallpaper, com.example.liquidsurf.ui.theme.chromeGlass(c.isDark), corner = 18.dp)
                             .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
