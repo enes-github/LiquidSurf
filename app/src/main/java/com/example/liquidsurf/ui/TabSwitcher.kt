@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.layout.heightIn
@@ -159,6 +160,9 @@ fun TabSwitcher(
     onNewTab: () -> Unit,
     onNewPrivateTab: () -> Unit,
     onDone: () -> Unit,
+    /** The other devices signed in to the account, and what to do with a tab picked from one. */
+    devices: List<com.example.liquidsurf.data.DeviceTabs> = emptyList(),
+    onOpenRemote: (String) -> Unit = {},
 ) {
     val c = AppTheme.colors
     var openGroupId by remember { mutableStateOf<Long?>(null) }
@@ -191,6 +195,9 @@ fun TabSwitcher(
     var menuState by remember { mutableStateOf<SwitcherMenu?>(null) }
     // 0 = all tabs, 1 = private tabs only, 2 = tab groups only
     var filter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Whose tabs: 0 this device, 1 all devices, then each other device in order.
+    var deviceChoice by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val deviceFilter = if (devices.isEmpty()) 0 else deviceChoice.coerceAtMost(1 + devices.size)
     var pillOpen by remember { mutableStateOf(false) }
     // Multi-select (••• → Select Tabs).
     var selecting by remember { mutableStateOf(false) }
@@ -266,7 +273,7 @@ fun TabSwitcher(
                     .map { Entry.Single(it) }
                 2 -> model.groups.filter { g -> model.tabsInGroup(g.id).isNotEmpty() && (q.isEmpty() || g.name.contains(q, true)) }
                     .sortedByDescending { it.pinned }.map { Entry.Group(it) }
-                else -> allEntries
+                else -> if (deviceFilter >= 2) emptyList() else allEntries
             }
             val gridState = rememberLazyGridState()
 
@@ -317,7 +324,28 @@ fun TabSwitcher(
                         }
                     }
                 }
-                if (entries.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (devices.isNotEmpty() && filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val names = listOf("This device", "All devices") + devices.map { it.name }
+                        names.forEachIndexed { i, name ->
+                            val on = deviceFilter == i
+                            Text(
+                                name,
+                                style = AppTheme.type.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
+                                color = if (on) c.accent else c.secondaryLabel,
+                                maxLines = 1,
+                                modifier = Modifier.clip(CircleShape)
+                                    .background(if (on) c.accent.copy(alpha = 0.16f) else c.fill)
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { deviceChoice = i }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+                if (entries.isEmpty() && (deviceFilter == 0 || filter != 0 || devices.isEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             when (filter) { 1 -> Icons.Rounded.VisibilityOff; 2 -> Icons.Rounded.Folder; else -> Icons.Rounded.GridView },
@@ -396,6 +424,16 @@ fun TabSwitcher(
                             }
                             }
                         }
+                    }
+                }
+                // Tabs open on the account's other devices, kept apart from this device's own.
+                if (filter == 0 && deviceFilter >= 1) {
+                    val remote = devices.filterIndexed { i, _ -> deviceFilter == 1 || deviceFilter - 2 == i }
+                        .flatMap { d -> d.tabs.filter { it.url.isNotBlank() }.map { d.name to it } }
+                        .filter { q.isEmpty() || it.second.title.contains(q, true) || it.second.url.contains(q, true) }
+                    items(remote.size, key = { i -> "remote-$i-" + remote[i].second.url }) { i ->
+                        val (device, page) = remote[i]
+                        RemoteTabCard(device, page, onClick = { onOpenRemote(page.url); onDone() })
                     }
                 }
             }
@@ -853,6 +891,7 @@ private fun GroupCard(
                                 val thumb = if (t?.isBlank == true) com.example.liquidsurf.web.TabPreviews.startShot else t?.thumbnail
                                 when {
                                     thumb != null -> Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                                    t != null && t.url.isNotBlank() && !t.isBlank -> SiteIcon(t.url, Modifier.size(22.dp), corner = 6.dp, iconPadding = 2.dp)
                                     t != null -> Icon(Icons.Rounded.Language, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
                                     else -> {}
                                 }
@@ -860,6 +899,41 @@ private fun GroupCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A tab that is open on another device: no picture, since only its address and title travel. */
+@Composable
+private fun RemoteTabCard(device: String, page: com.example.liquidsurf.data.SavedTab, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SiteIcon(page.url, Modifier.size(16.dp), corner = 4.dp, iconPadding = 1.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                page.title.ifBlank { displayHost(page.url) },
+                style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+                color = c.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.74f).clip(shape).background(c.background)
+                .border(0.5.dp, c.separator.copy(alpha = 0.4f), shape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SiteIcon(page.url, Modifier.size(48.dp), corner = 12.dp, fetch = true)
+                Spacer(Modifier.height(10.dp))
+                Text(displayHost(page.url), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(device, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1)
             }
         }
     }
@@ -915,6 +989,9 @@ private fun TabCard(
                 }
             } else if (fav != null) {
                 Image(fav.asImageBitmap(), null, Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)))
+            } else if (!tab.isBlank && tab.url.isNotBlank()) {
+                // Restored and background tabs have no live icon yet: the cached one, or a monogram.
+                SiteIcon(tab.url, Modifier.size(16.dp), corner = 4.dp, iconPadding = 1.dp)
             } else {
                 Icon(Icons.Rounded.Language, null, tint = c.tertiaryLabel, modifier = Modifier.size(15.dp))
             }

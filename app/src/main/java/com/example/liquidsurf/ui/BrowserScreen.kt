@@ -783,6 +783,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         model.switcherOpen = false
                     },
                     onDone = { model.switcherOpen = false },
+                    devices = syncCtl?.manager?.devices?.toList() ?: emptyList(),
+                    onOpenRemote = { url -> model.newTab(url = url, select = true) },
                 )
             }
         }
