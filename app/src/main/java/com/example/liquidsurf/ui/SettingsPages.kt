@@ -192,7 +192,7 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
     Group {
         ToggleRow("Safe Browsing", "Warn about dangerous sites", st.safeBrowsing) { st.updateSafeBrowsing(it); apply() }
         RowDivider()
-        ToggleRow("Always Use Secure Connections", "Upgrade http:// pages to https:// when possible", st.httpsOnly) { st.updateHttpsOnly(it); apply() }
+        ToggleRow("Always Use Secure Connections", "Use https:// and ask before opening a page without it", st.httpsOnly) { st.updateHttpsOnly(it); apply() }
     }
     GroupLabel("Cookies")
     Group {
@@ -214,6 +214,13 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
         RowDivider()
         ToggleRow("Global Privacy Control", "Tell sites not to sell or share your data", st.globalPrivacyControl) { st.updateGlobalPrivacyControl(it); apply() }
     }
+    GroupLabel("Usage")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("liquidsurf", android.content.Context.MODE_PRIVATE) }
+    var usage by remember { androidx.compose.runtime.mutableStateOf(prefs.getBoolean("usageData", true)) }
+    Group {
+        ToggleRow("Anonymous Usage Data", "Totals such as time used and features. Never addresses or searches.", usage) { usage = it; prefs.edit().putBoolean("usageData", it).apply() }
+    }
     GroupLabel("Private Tabs")
     Group {
         ToggleRow("Hide Private Tabs in Recent Apps", "Blocks screenshots and blanks the app preview", st.privateSecure) { st.updatePrivateSecure(it) }
@@ -224,7 +231,7 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
     Group {
         ToggleRow("Save Browsing History", "Remember the pages you visit", st.saveHistory) { st.updateSaveHistory(it); apply() }
         RowDivider()
-        ToggleRow("Clear Data on Exit", "Wipe history & cookies when you quit", st.clearOnExit) { st.updateClearOnExit(it) }
+        ToggleRow("Clear Data on Exit", "Wipe history & cookies on this phone when you quit", st.clearOnExit) { st.updateClearOnExit(it) }
         RowDivider()
         ActionRow("Clear Browsing Data…", null, destructive = true, onClick = onClear)
     }
@@ -698,6 +705,13 @@ internal fun ColumnScope.TabsPage(model: BrowserModel) {
         RowDivider()
         ToggleRow("Open Links in Background", "New tabs open behind the current one", st.openInBackground) { st.updateOpenInBackground(it); applyAll(model, st) }
     }
+    GroupLabel("Set Aside Unused Tabs")
+    Group {
+        androidx.compose.foundation.layout.Box(Modifier.padding(12.dp)) {
+            val days = listOf(0, 7, 21, 60)
+            SegmentedControl(listOf("Never", "7 days", "21 days", "60 days"), days.indexOf(st.oldTabsDays).coerceAtLeast(0)) { st.updateOldTabsDays(days[it]) }
+        }
+    }
     GroupLabel("Links")
     Group {
         ToggleRow("Open Links in Other Apps", "Hand mailto:, tel: and app links to the matching app", st.externalApps) { st.updateExternalApps(it); applyAll(model, st) }
@@ -803,7 +817,7 @@ private val Faq = listOf(
     "Is this the same account as LiquidTube?" to "Yes. One YılanSoft account works in both apps. Each app keeps its own data.",
     "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send. Website sign-ins only if you turn them on.",
     "Can the server read my website sign-ins?" to "No. They are encrypted on your phone with your passphrase, which is never sent. If you forget it, they can't be recovered.",
-    "I forgot my password." to "If a phone is still signed in: Settings → Account & Sync → Change Password. The old one is not needed.",
+    "I forgot my password." to "Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
     "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim. Change this under Settings → Toolbar.",
     "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
     "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",

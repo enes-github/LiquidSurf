@@ -39,7 +39,7 @@ import com.example.liquidsurf.web.displayHost
 
 /** Shown instead of the engine's plain error page. */
 @Composable
-fun ErrorPage(address: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun ErrorPage(address: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier, onInsecure: (() -> Unit)? = null) {
     val c = AppTheme.colors
     Column(
         modifier.fillMaxSize().background(c.background)
@@ -58,6 +58,12 @@ fun ErrorPage(address: String, reason: String, onRetry: () -> Unit, modifier: Mo
         Spacer(Modifier.height(22.dp))
         Box(Modifier.clip(CircleShape).background(c.accent).clickable(onClick = onRetry).padding(horizontal = 30.dp, vertical = 12.dp)) {
             Text("Try Again", style = AppTheme.type.headline, color = Color.White)
+        }
+        if (onInsecure != null) {
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.clip(CircleShape).clickable(onClick = onInsecure).padding(horizontal = 24.dp, vertical = 10.dp)) {
+                Text("Open Anyway", style = AppTheme.type.subhead, color = c.secondaryLabel)
+            }
         }
     }
 }

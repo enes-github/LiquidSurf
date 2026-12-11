@@ -4,12 +4,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -92,49 +97,60 @@ fun OmniBar(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var navHosts by remember { mutableStateOf<List<String>>(emptyList()) }
     val library = LocalStore.current.library
-    // Your own history first: sites to jump straight to, and searches you've made before.
-    val local = remember(field.text, library.history.size, library.bookmarks.size) { localSuggestions(library, field.text.trim()) }
-    val sites = local.filterIsInstance<Suggest.Site>()
-    val past = local.filterIsInstance<Suggest.Past>()
-    // Sites for ANY name, not just ones you've visited: popular sites we know, plus the websites Google's
-    // own suggestions point at (so typing "you" offers youtube.com, not only a search for it).
-    val known = remember(field.text) { popularSites(field.text.trim()) }
-    val rows = remember(sites, past, suggestions, navHosts, known) {
-        val seen = HashSet<String>()
-        buildList<Suggest> {
-            val hosts = HashSet<String>()
-            val all = ArrayList<Suggest.Site>()
-            // Closest match first: a site you already use, else the most popular site that starts with the text.
-            (sites.filter { it.host.startsWith(field.text.trim().lowercase().removePrefix("www.")) } + known + sites + navHosts.map {
-                Suggest.Site("https://$it", it, "")
-            }).forEach { if (hosts.add(it.host)) all.add(it) }
-            all.take(3).forEach { add(it) }
-            past.take(2).forEach { if (seen.add(it.query.lowercase())) add(it) }
-            suggestions.forEach { if (size < 7 && seen.add(it.lowercase())) add(Suggest.Web(it)) }
-        }
-    }
+    var rows by remember { mutableStateOf<List<Suggest>>(emptyList()) }
+    // What Google last said. It stays until the next answer arrives, so the list doesn't shrink and
+    // grow again on every letter.
+    val web = remember { arrayOf(emptyList<String>(), emptyList<String>()) }
 
-    // Live Google suggestions, debounced.
-    LaunchedEffect(field.text) {
+    LaunchedEffect(field.text, library.history.size, library.bookmarks.size) {
         val q = field.text.trim()
-        if (!WebPrefs.searchSuggestions || q.isEmpty() || q.startsWith("http")) {
-            suggestions = emptyList(); navHosts = emptyList()
+        if (q.isEmpty()) {
+            web[0] = emptyList(); web[1] = emptyList(); rows = emptyList()
             return@LaunchedEffect
         }
+        // Your own history first: sites to jump straight to, and searches you've made before.
+        val bookmarks = library.bookmarks.toList()
+        val history = library.history.toList()
+        val local = withContext(Dispatchers.Default) { localSuggestions(bookmarks, history, q) }
+        val ask = WebPrefs.searchSuggestions && !q.startsWith("http")
+        if (!ask) { web[0] = emptyList(); web[1] = emptyList() }
+        rows = suggestionRows(q, local, web[0], web[1])
+        if (!ask) return@LaunchedEffect
         delay(140)
-        val r = fetchSuggestions(q)
-        suggestions = r.first; navHosts = r.second
+        val answer = fetchSuggestions(q)
+        web[0] = answer.first; web[1] = answer.second
+        rows = suggestionRows(q, local, web[0], web[1])
     }
 
     val hostView = androidx.compose.ui.platform.LocalView.current
-    fun go(text: String) {
+    val editor = remember { arrayOfNulls<android.widget.EditText>(1) }
+    fun hideKeyboard() {
+        editor[0]?.clearFocus()
         hostView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(hostView.windowToken, 0)
         focusManager.clearFocus()
         keyboard?.hide()
+    }
+    fun go(text: String) {
+        hideKeyboard()
         onSubmit(text)
+    }
+    // Back, a new tab from outside, anything else that removes the overlay.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { hideKeyboard() } }
+    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+    fun dismiss() {
+        // The field is still rising with the keyboard: a second tap meant for it must not close search.
+        if (android.os.SystemClock.uptimeMillis() - openedAt < 400) return
+        hideKeyboard()
+        onDismiss()
+    }
+    /** A tap anywhere on the bar belongs to the field. */
+    fun focusField() { editor[0]?.let(::raiseKeyboard) }
+    // Text put into the field by the app (clear, a suggestion's arrow). Typing never comes this way.
+    var replacement by remember { mutableStateOf(0 to initialText) }
+    fun replaceText(text: String) {
+        field = TextFieldValue(text, TextRange(text.length))
+        replacement = replacement.first + 1 to text
     }
 
     // Voice search uses the phone's speech recogniser (no microphone permission of our own).
@@ -160,7 +176,7 @@ fun OmniBar(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = { dismiss() },
             ),
     ) {
         Column(
@@ -169,8 +185,7 @@ fun OmniBar(
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(top = 10.dp),
         ) {
             // Nothing typed yet: your most visited and recent sites (they give way to results as you type).
             val untouched = field.text.isBlank() || field.text == initialText
@@ -180,7 +195,9 @@ fun OmniBar(
                 enter = fadeIn() + slideInVertically { it / 4 },
                 exit = fadeOut(),
             ) {
-                ZeroSuggestions(visited.first, visited.second, backdrop) { go(it) }
+                Box(Modifier.padding(start = 12.dp, end = 12.dp).consumeTaps()) {
+                    ZeroSuggestions(visited.first, visited.second, backdrop) { go(it) }
+                }
             }
 
             // Suggestions, closest to the field at the bottom.
@@ -191,10 +208,14 @@ fun OmniBar(
             ) {
                 Column(
                     Modifier
+                        .padding(start = 12.dp, end = 12.dp)
+                        .consumeTaps()
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 24.dp)
+                        // When the number of rows does change, it slides there instead of jumping.
+                        .animateContentSize(spring(stiffness = Spring.StiffnessMedium))
+                        .heightIn(max = ROW_HEIGHT * MAX_ROWS + 12.dp)
                         .padding(vertical = 6.dp),
                 ) {
                     rows.forEach { r ->
@@ -204,13 +225,27 @@ fun OmniBar(
                             sub = if (r is Suggest.Site && r.title.isNotBlank()) r.host else null,
                             icon = r,
                             onClick = { go(if (r is Suggest.Site) r.url else text) },
-                            onFill = { field = TextFieldValue(text, TextRange(text.length)) },
+                            onFill = { replaceText(text) },
+                            onHold = {
+                                // Forget where it came from: the visits to that page, or that search.
+                                val mine = library.history.filter { visit ->
+                                    when (r) {
+                                        is Suggest.Site -> pageAddress(visit.url) == pageAddress(r.url) ||
+                                            (!r.host.contains('/') && android.net.Uri.parse(visit.url).host?.removePrefix("www.") == r.host)
+                                        is Suggest.Past -> android.net.Uri.parse(visit.url).let { u -> u.isHierarchical && SEARCH_PARAMS.any { k -> u.getQueryParameter(k)?.trim().equals(r.query, true) } }
+                                        is Suggest.Web -> false
+                                    }
+                                }
+                                mine.forEach(library::removeHistory)
+                                localToast(context, if (mine.isEmpty()) "That one isn't from your history" else "Removed from history", android.widget.Toast.LENGTH_SHORT).show()
+                            },
                         )
                     }
                 }
             }
 
-            // The editable address field.
+            // The editable address field. The margin around it is part of the bar, not "outside".
+            Box(Modifier.fillMaxWidth().consumeTaps { focusField() }.padding(horizontal = 12.dp).padding(vertical = 10.dp)) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -228,39 +263,80 @@ fun OmniBar(
                 )
                 Spacer(Modifier.width(10.dp))
                 AddressField(
-                    value = field,
+                    replacement = replacement,
+                    onReady = { editor[0] = it },
                     onValueChange = { field = it },
                     onGo = { go(field.text) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
-                if (field.text.isEmpty() || field.text == initialText) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Rounded.Mic, "Voice search", tint = c.accent, modifier = Modifier.size(22.dp).clickable { listen() })
+                Spacer(Modifier.width(8.dp))
+                // One fixed place for the buttons, so the field never changes width while you type.
+                Row(Modifier.width(if (initialText.isEmpty()) 22.dp else 50.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (field.text.isEmpty() || field.text == initialText) {
+                        Icon(Icons.Rounded.Mic, "Voice search", tint = c.accent, modifier = Modifier.size(22.dp).clickable { listen() })
+                    }
+                    if (field.text.isNotEmpty()) {
+                        if (field.text == initialText) Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.Rounded.Cancel, "Clear",
+                            tint = c.tertiaryLabel,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { replaceText(""); focusField() },
+                        )
+                    }
                 }
-                if (field.text.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        Icons.Rounded.Cancel, "Clear",
-                        tint = c.tertiaryLabel,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { field = TextFieldValue("") },
-                    )
-                }
+            }
             }
         }
     }
 }
 
+private val ROW_HEIGHT = 50.dp
+private const val MAX_ROWS = 6
+
+/** The list under what is typed: sites to jump to, searches made before, then Google's ideas. */
+private fun suggestionRows(q: String, local: List<Suggest>, queries: List<String>, navigations: List<String>): List<Suggest> {
+    val sites = local.filterIsInstance<Suggest.Site>()
+    val past = local.filterIsInstance<Suggest.Past>()
+    // Sites for ANY name, not just ones you've visited: popular sites we know, plus the websites Google's
+    // own suggestions point at (so typing "you" offers youtube.com, not only a search for it).
+    val all = ArrayList<Suggest.Site>()
+    val hosts = HashSet<String>()
+    // Closest match first: a site you already use, else the most popular site that starts with the text.
+    (sites.filter { it.host.startsWith(q.lowercase().removePrefix("www.")) } + popularSites(q) + sites +
+        navigations.map { Suggest.Site("https://$it", it, "") }).forEach { if (hosts.add(it.host)) all.add(it) }
+    val seen = HashSet<String>()
+    return buildList {
+        all.take(3).forEach { add(it) }
+        past.take(2).forEach { if (seen.add(it.query.lowercase())) add(it) }
+        queries.forEach { if (size < MAX_ROWS && seen.add(it.lowercase())) add(Suggest.Web(it)) }
+    }
+}
+
+/** Keeps a tap from reaching the dimmed page behind, which would close search. */
+@Composable
+private fun Modifier.consumeTaps(onTap: () -> Unit = {}): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap)
+
 /**
  * Android's own one-line field. Dragging its cursor handle moves smoothly and scrolls at the
  * edges, which Compose's text field does not do for a long address.
+ *
+ * The field owns its text and cursor. Writing them back from Compose state while someone types
+ * made the cursor fall behind, so text only goes in when [replacement]'s number changes.
  */
 @Composable
-private fun AddressField(value: TextFieldValue, onValueChange: (TextFieldValue) -> Unit, onGo: () -> Unit, modifier: Modifier = Modifier) {
+private fun AddressField(
+    replacement: Pair<Int, String>,
+    onReady: (android.widget.EditText) -> Unit,
+    onValueChange: (TextFieldValue) -> Unit,
+    onGo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = AppTheme.colors
     val style = AppTheme.type.body
     val typeface = androidx.compose.ui.platform.LocalFontFamilyResolver.current
@@ -268,19 +344,25 @@ private fun AddressField(value: TextFieldValue, onValueChange: (TextFieldValue) 
     val hint = I18n.tr("Search or enter website", LocalLang.current)
     val changed by androidx.compose.runtime.rememberUpdatedState(onValueChange)
     val go by androidx.compose.runtime.rememberUpdatedState(onGo)
-    val accent = c.accent.toArgb()
+    val applied = remember { IntArray(1) }
+    val styled = remember { arrayOfNulls<Any>(1) }
 
     androidx.compose.ui.viewinterop.AndroidView(
         modifier = modifier,
         factory = { context ->
             android.widget.EditText(context).apply {
+                // A fixed size matters: with "wrap content" every letter asked for a new layout, which Compose
+                // runs after the field has already placed the cursor, leaving it drawn behind the text.
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                gravity = android.view.Gravity.CENTER_VERTICAL
                 background = null
                 setPadding(0, 0, 0, 0)
                 isSingleLine = true
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-                setText(value.text)
+                setText(replacement.second)
+                applied[0] = replacement.first
                 selectAll()
                 addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(t: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -291,44 +373,66 @@ private fun AddressField(value: TextFieldValue, onValueChange: (TextFieldValue) 
                     }
                 })
                 setOnEditorActionListener { _, _, _ -> go(); true }
-                post {
-                    requestFocus()
-                    context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(this, 0)
-                }
+                onReady(this)
+                post { raiseKeyboard(this) }
             }
         },
         update = { view ->
-            view.typeface = typeface
-            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
-            view.setTextColor(c.label.toArgb())
-            view.setHintTextColor(c.tertiaryLabel.toArgb())
-            view.hint = hint
-            view.highlightColor = c.accent.copy(alpha = 0.32f).toArgb()
-            val density = view.resources.displayMetrics.density
-            view.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
-                setSize((2 * density).toInt(), 0)
-                setColor(accent)
+            val look = listOf(typeface, style.fontSize.value, c.label, c.tertiaryLabel, c.accent, hint)
+            if (styled[0] != look) {
+                styled[0] = look
+                val accent = c.accent.toArgb()
+                view.typeface = typeface
+                view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
+                view.setTextColor(c.label.toArgb())
+                view.setHintTextColor(c.tertiaryLabel.toArgb())
+                view.hint = hint
+                view.highlightColor = c.accent.copy(alpha = 0.32f).toArgb()
+                val density = view.resources.displayMetrics.density
+                view.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                    setSize((2 * density).toInt(), 0)
+                    setColor(accent)
+                }
+                view.textSelectHandle?.mutate()?.let { it.setTint(accent); view.setTextSelectHandle(it) }
+                view.textSelectHandleLeft?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleLeft(it) }
+                view.textSelectHandleRight?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleRight(it) }
             }
-            view.textSelectHandle?.mutate()?.let { it.setTint(accent); view.setTextSelectHandle(it) }
-            view.textSelectHandleLeft?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleLeft(it) }
-            view.textSelectHandleRight?.mutate()?.let { it.setTint(accent); view.setTextSelectHandleRight(it) }
-            // Set from outside (a suggestion's fill arrow, the clear button): show it, cursor at the end.
-            if (view.text.toString() != value.text) {
-                view.setText(value.text)
+            // A suggestion's fill arrow or the clear button: show it, cursor at the end.
+            if (applied[0] != replacement.first) {
+                applied[0] = replacement.first
+                view.setText(replacement.second)
                 view.setSelection(view.text.length)
             }
         },
     )
 }
 
+/**
+ * Focus the field and bring up the keyboard. Asking while the app is still opening (the Search
+ * shortcut or widget) is silently ignored by Android, so it asks again until the keyboard is there.
+ */
+private fun raiseKeyboard(field: android.widget.EditText, triesLeft: Int = 8) {
+    if (!field.isAttachedToWindow) return
+    field.requestFocus()
+    if (field.hasWindowFocus()) {
+        field.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field, 0)
+    }
+    field.postDelayed({
+        val up = field.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        if (!up && triesLeft > 0 && field.isFocused) raiseKeyboard(field, triesLeft - 1)
+    }, 250)
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestionRow(text: String, sub: String?, icon: Suggest, onClick: () -> Unit, onFill: () -> Unit) {
+private fun SuggestionRow(text: String, sub: String?, icon: Suggest, onClick: () -> Unit, onFill: () -> Unit, onHold: () -> Unit) {
     val c = AppTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .height(ROW_HEIGHT)
+            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (icon) {
@@ -428,12 +532,16 @@ internal sealed class Suggest {
 
 private val SEARCH_PARAMS = listOf("q", "query", "text", "p", "search_query", "k")
 
-internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: String): List<Suggest> {
+internal fun localSuggestions(
+    bookmarks: List<com.example.liquidsurf.data.Bookmark>,
+    history: List<com.example.liquidsurf.data.HistoryEntry>,
+    q: String,
+): List<Suggest> {
     val n = q.lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.")
     if (n.length < 2) return emptyList()
     // Sites: group history + bookmarks by host; prefer hosts that start with what you typed, then by visits.
     val byHost = LinkedHashMap<String, MutableList<Pair<String, String>>>()
-    (lib.bookmarks.map { it.url to it.title } + lib.history.map { it.url to it.title }).forEach { (u, t) ->
+    (bookmarks.map { it.url to it.title } + history.map { it.url to it.title }).forEach { (u, t) ->
         val host = runCatching { android.net.Uri.parse(u).host }.getOrNull()?.removePrefix("www.") ?: return@forEach
         byHost.getOrPut(host) { mutableListOf() }.add(u to t)
     }
@@ -458,7 +566,7 @@ internal fun localSuggestions(lib: com.example.liquidsurf.data.Library, q: Strin
     // Past searches: the query of search-engine pages you visited.
     val seen = HashSet<String>()
     val past = ArrayList<Suggest.Past>()
-    for (e in lib.history) {
+    for (e in history) {
         val uri = runCatching { android.net.Uri.parse(e.url) }.getOrNull() ?: continue
         val term = SEARCH_PARAMS.firstNotNullOfOrNull { k -> uri.getQueryParameter(k) }?.trim() ?: continue
         if (term.length < 2 || !term.lowercase().contains(n) || !seen.add(term.lowercase())) continue

@@ -10,7 +10,6 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -29,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
 class AuthPrompt(val host: String, val proceed: (String, String) -> Unit, val cancel: () -> Unit)
 
 class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false) {
+    private var loadStartedAt = 0L
     var url by mutableStateOf("")
         internal set
     var title by mutableStateOf("")
@@ -54,6 +54,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** The tab group this tab belongs to, or null if it stands alone. */
     var groupId by mutableStateOf<Long?>(null)
+    /** When this tab was last in front. */
+    var used = System.currentTimeMillis()
+    /** This tab's name across devices once it has been pinned or grouped, and the group it was last in. */
+    var shareId: String? = null
+    var leftGroup: String? = null
     /** The tab this one was opened from (link / pop-up), so Back with no history can return to it. */
     var openerId: Long? = null
     /** This tab started on the Start Page and then loaded a page — so Back (with no history left) returns to the Start Page. */
@@ -66,10 +71,16 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** Long-pressed link/image URL, awaiting a context menu. */
     var longPressedUrl by mutableStateOf<String?>(null)
+    /** What else was under the finger: a picture, and the link's own words. */
+    var longPressedImage by mutableStateOf<String?>(null)
+    var longPressedText by mutableStateOf<String?>(null)
     var sitePrompt by mutableStateOf<SitePrompt?>(null)
     var authPrompt by mutableStateOf<AuthPrompt?>(null)
     /** Why the page couldn't be loaded (shows our error page), or null. */
     var loadError by mutableStateOf<String?>(null)
+    /** HTTPS-only: the http:// address the person may choose to open anyway. */
+    var insecureUrl by mutableStateOf<String?>(null)
+    private val insecureHosts = HashSet<String>()
     /** The engine's renderer for this tab died (usually out of memory): the model rebuilds the tab. */
     var onRendererGone: (() -> Unit)? = null
     /** Find-on-page: number of matches and the active one (1-based for display). */
@@ -145,6 +156,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     @SuppressLint("SetJavaScriptEnabled")
     val webView: WebView = WebView(context).apply {
+        if (incognito) PrivateProfile.attach(this) else PrivateProfile.attachUser(this)   // before anything else touches it
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -158,7 +170,14 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)          // target=_blank / window.open -> new tab
             setGeolocationEnabled(true)
-            allowFileAccess = true
+            allowFileAccess = false
+            // Passkeys, for whichever site is open. Untested: password managers may only accept
+            // browsers on Google's trusted list.
+            runCatching {
+                if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_AUTHENTICATION)) {
+                    androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(this, androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER)
+                }
+            }
             // Look like Chrome, not an embedded WebView: Google refuses to sign in inside "; wv" / "Version/4.0" agents.
             userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
             if (incognito) cacheMode = WebSettings.LOAD_NO_CACHE
@@ -191,6 +210,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         webView.setOnTouchListener { _, _ -> touchedAt = android.os.SystemClock.uptimeMillis(); false }
         mobileUa = webView.settings.userAgentString
         applyPrefs()
+        BlobDownload.prepare(webView)
         if (WebPrefs.desktopByDefault) {
             desktopSite = true
             webView.settings.apply { userAgentString = DESKTOP_UA; useWideViewPort = true; loadWithOverviewMode = true }
@@ -226,14 +246,25 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                // HTTPS-only: if the upgraded page can't load, fall back to the original http:// once.
+                // HTTPS-only: if the upgraded page can't load, ask before using the unsecured address.
                 val up = upgraded
-                if (request.isForMainFrame && up != null && request.url.toString() == up.first) {
-                    upgraded = null
-                    com.example.liquidsurf.ui.localToast(view.context, "This site doesn't support HTTPS — opening it unsecured", Toast.LENGTH_SHORT).show()
-                    view.loadUrl(up.second)
+                if (request.isForMainFrame && up != null && request.url.toString() == up.first && error.errorCode != ERROR_HOST_LOOKUP) {
+                    offerInsecure(up.second)
                 } else if (request.isForMainFrame && request.url.scheme?.startsWith("http") == true) {
                     loadError = error.description?.toString()?.removePrefix("net::").orEmpty()
+                    if (!incognito) com.example.liquidsurf.data.Usage.add("load_error")
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                handler.cancel()      // never continue past a bad certificate
+                // Also called for pictures and scripts; only the page itself gets the error screen.
+                if (Uri.parse(error.url).host == pageHost) {
+                    val up = upgraded
+                    if (up != null && error.url == up.first) { offerInsecure(up.second); return }
+                    loading = false
+                    loadError = "This connection is not private. The site's security certificate is not valid."
+                    if (!incognito) com.example.liquidsurf.data.Usage.add("load_error")
                 }
             }
 
@@ -252,9 +283,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) {
+                loadStartedAt = if (u != null && u != "about:blank") android.os.SystemClock.elapsedRealtime() else 0
                 if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
                 loading = true
-                loadError = null
+                // A failed https:// attempt may report a start after its error: keep the question up.
+                if (u != upgraded?.first || insecureUrl == null) { loadError = null; insecureUrl = null }
                 if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) view.stopLoading() }
                 // Treat about:blank as "no page", so the Start Page shows (Home button).
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
@@ -277,12 +310,21 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
             // Fires for every history change — redirects, link hops, pushState — unlike onPageFinished.
             override fun doUpdateVisitedHistory(view: WebView, u: String?, isReload: Boolean) {
-                if (u != null && u != "about:blank") pageHost = Uri.parse(u).host
+                if (u != null && u != "about:blank") {
+                    pageHost = Uri.parse(u).host
+                    // Back and forward don't pass through shouldOverrideUrlLoading.
+                    view.settings.javaScriptEnabled = javaScriptFor(pageHost)
+                }
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
                 if (u != null && u != "about:blank" && !isReload) url = u
             }
 
             override fun onPageFinished(view: WebView, u: String?) {
+                if (loadStartedAt > 0 && !incognito && loadError == null) {
+                    val took = android.os.SystemClock.elapsedRealtime() - loadStartedAt
+                    com.example.liquidsurf.data.Usage.add("load." + when { took < 1000 -> "1"; took < 3000 -> "3"; took < 10_000 -> "10"; else -> "more" })
+                }
+                loadStartedAt = 0
                 injectInset()
                 loading = false
                 progress = 0f
@@ -357,7 +399,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 if (kinds.isNotEmpty() && kinds.any { SitePrefs.get(host, it) != SitePrefs.ALLOW }) {
                     webView.post {
                         sitePrompt = SitePrompt(host, kinds) { allow ->
-                            kinds.forEach { SitePrefs.set(host, it, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK) }
+                            if (!incognito) kinds.forEach { SitePrefs.set(host, it, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK) }
                             if (allow) androidPermissionFlow(request) else request.deny()
                         }
                     }
@@ -391,7 +433,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     SitePrefs.ALLOW -> proceed()
                     else -> webView.post {
                         sitePrompt = SitePrompt(host, listOf(SitePrefs.LOCATION)) { allow ->
-                            SitePrefs.set(host, SitePrefs.LOCATION, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK)
+                            if (!incognito) SitePrefs.set(host, SitePrefs.LOCATION, if (allow) SitePrefs.ALLOW else SitePrefs.BLOCK)
                             if (allow) proceed() else callback.invoke(origin, false, false)
                         }
                     }
@@ -400,24 +442,30 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         }
 
         webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+            com.example.liquidsurf.data.Usage.feature("download")
             startDownload(downloadUrl, userAgent, contentDisposition, mimeType)
         }
 
         webView.setOnLongClickListener {
             val result = webView.hitTestResult
+            val type = result.type
+            val picture = type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && !picture) return@setOnLongClickListener false
             val extra = result.extra
-            when (result.type) {
-                WebView.HitTestResult.SRC_ANCHOR_TYPE,
-                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
-                WebView.HitTestResult.IMAGE_TYPE,
-                -> {
-                    if (!extra.isNullOrBlank() && extra.startsWith("http")) {
-                        longPressedUrl = extra
-                        true
-                    } else false
+            // The page says where the link goes, what it says and which picture it is.
+            val reply = android.os.Handler(android.os.Looper.getMainLooper()) { message ->
+                val link = message.data.getString("url")?.takeIf { it.startsWith("http") }
+                    ?: extra?.takeIf { type == WebView.HitTestResult.SRC_ANCHOR_TYPE && it.startsWith("http") }
+                val image = if (picture) message.data.getString("src")?.takeIf { it.isNotBlank() } ?: extra else null
+                if (link != null || image != null) {
+                    longPressedText = message.data.getString("title")?.trim()?.takeIf { it.isNotEmpty() }
+                    longPressedImage = image
+                    longPressedUrl = link ?: image
                 }
-                else -> false
+                true
             }
+            webView.requestFocusNodeHref(reply.obtainMessage())
+            true
         }
 
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
@@ -444,7 +492,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     /** Push the current global [WebPrefs] (JS, zoom, images, media, cookies…) onto this WebView. */
     fun applyPrefs() {
         webView.settings.apply {
-            javaScriptEnabled = WebPrefs.javaScript
+            javaScriptEnabled = javaScriptFor(pageHost)
             textZoom = zoomFor(pageHost)
             javaScriptCanOpenWindowsAutomatically = !WebPrefs.blockPopups
             loadsImagesAutomatically = WebPrefs.loadImages
@@ -462,7 +510,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         refreshLayout.isEnabled = WebPrefs.pullToRefresh
         val thirdParty = !incognito && !WebPrefs.blockThirdPartyCookies
         runCatching {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, thirdParty)
+            val jar = PrivateProfile.jar(incognito)
+            jar.setAcceptCookie(WebPrefs.acceptCookies)
+            jar.setAcceptThirdPartyCookies(webView, thirdParty)
         }
     }
 
@@ -488,19 +538,38 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun applyZoom() { webView.settings.textZoom = zoomFor(pageHost) }
 
+    private fun javaScriptFor(host: String?): Boolean =
+        when (host?.let { SitePrefs.get(it, SitePrefs.JS) }) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
+
     private fun applySiteRules(host: String?) {
         if (host.isNullOrEmpty()) return
         webView.settings.textZoom = zoomFor(host)
-        val js = SitePrefs.get(host, SitePrefs.JS)
-        webView.settings.javaScriptEnabled = when (js) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
+        webView.settings.javaScriptEnabled = javaScriptFor(host)
         val wantsDesktop = SitePrefs.get(host, SitePrefs.DESKTOP) == SitePrefs.ON
         if (wantsDesktop && !desktopSite) { autoDesktop = true; toggleDesktopSite() }
         else if (!wantsDesktop && autoDesktop && desktopSite) { autoDesktop = false; toggleDesktopSite() }
     }
 
+    private fun offerInsecure(http: String) {
+        loading = false
+        insecureUrl = http
+        loadError = "This site doesn't support a secure connection (HTTPS). Others may be able to see or change what you send."
+    }
+
+    /** "Open Anyway": allowed for this site, in this tab, until it is closed. */
+    fun openInsecure() {
+        val http = insecureUrl ?: return
+        Uri.parse(http).host?.let(insecureHosts::add)
+        upgraded = null
+        insecureUrl = null
+        loadError = null
+        loadInternal(http)
+    }
+
     private fun upgradeToHttps(u: String): String {
         if (!u.startsWith("http://")) return u
         val host = Uri.parse(u).host ?: return u
+        if (host in insecureHosts) return u
         if (host == "localhost" || host.endsWith(".local") || Regex("""^(\d{1,3}\.){3}\d{1,3}$""").matches(host)) return u
         val up = "https://" + u.removePrefix("http://")
         upgraded = up to u
@@ -516,11 +585,13 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
-        com.example.liquidsurf.data.Downloader.start(webView.context, url, userAgent, contentDisposition, mimeType, webView.url)
+        if (url.startsWith("blob:")) { BlobDownload.start(webView, url, mimeType); return }
+        com.example.liquidsurf.data.Downloader.start(webView.context, url, userAgent, contentDisposition, mimeType, webView.url, private = incognito)
     }
 
     /** Switch between the desktop and mobile user-agent, then reload. */
     fun toggleDesktopSite() {
+        com.example.liquidsurf.data.Usage.feature("desktop_site")
         desktopSite = !desktopSite
         webView.settings.apply {
             userAgentString = if (desktopSite) DESKTOP_UA else mobileUa
@@ -536,9 +607,37 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             readerMode = false
             webView.reload()
         } else {
-            webView.evaluateJavascript(READER_JS, null)
-            readerMode = true
+            webView.evaluateJavascript(READER_JS) { result ->
+                if (result == "true") {
+                    readerMode = true
+                    com.example.liquidsurf.data.Usage.feature("reader")
+                } else com.example.liquidsurf.ui.localToast(webView.context, "There is no article to read on this page", Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    /** Save a file the person picked from a menu (a link or a picture). */
+    fun save(address: String) {
+        com.example.liquidsurf.data.Usage.feature("download")
+        val guess = android.webkit.MimeTypeMap.getFileExtensionFromUrl(address)
+            .let { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+        startDownload(address, webView.settings.userAgentString, null, guess)
+    }
+
+    /** The pages Back (or Forward) would step through, nearest first, as (steps, title, address). */
+    fun trail(back: Boolean): List<Triple<Int, String, String>> {
+        val list = webView.copyBackForwardList()
+        val at = list.currentIndex
+        val range = if (back) (at - 1 downTo 0) else (at + 1 until list.size)
+        return range.map { list.getItemAtIndex(it) to it - at }
+            .filter { (item, _) -> item.url != "about:blank" }
+            .map { (item, steps) -> Triple(steps, item.title.orEmpty().ifBlank { item.url }, item.url) }
+            .take(10)
+    }
+
+    fun jump(steps: Int) {
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        webView.goBackOrForward(steps)
     }
 
     fun find(query: String) {
@@ -554,6 +653,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun clearFind() { webView.clearMatches(); findMatches = 0; findActive = 0 }
 
     fun load(raw: String) {
+        if (raw.isBlank()) return
+        // You asked for this one (address bar, bookmark…): the page you were on is not a redirect.
+        touchedAt = android.os.SystemClock.uptimeMillis()
         restoredShot = null; restoring = false
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
@@ -615,7 +717,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         val p = pendingUrl ?: return
         pendingUrl = null
         restoring = true
-        loadInternal(normalizeToUrl(p))
+        val target = normalizeToUrl(p)
+        Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
+        loadInternal(target)
     }
 
     /**
@@ -703,10 +807,10 @@ private object ShotBudget {
 }
 
 /** A closed tab held briefly so the user can undo the close. */
-class ClosedTab(val tab: BrowserTab, val index: Int)
+class ClosedTab(val tab: BrowserTab, val index: Int, val dissolved: TabGroup? = null, val others: List<BrowserTab> = emptyList())
 
 /** A named folder of tabs. [colorIndex] indexes the UI's group color palette. */
-class TabGroup(val id: Long, name: String, colorIndex: Int) {
+class TabGroup(val id: Long, name: String, colorIndex: Int, var shareId: String = java.util.UUID.randomUUID().toString().replace("-", "")) {
     var name by mutableStateOf(name)
     var colorIndex by mutableStateOf(colorIndex)
     var pinned by mutableStateOf(false)
@@ -722,7 +826,23 @@ class BrowserModel(
     private val onPersistGroups: ((List<com.example.liquidsurf.data.SavedGroup>) -> Unit)? = null,
     private val onHistory: ((String, String) -> Unit)? = null,
     private val onPersist: ((List<com.example.liquidsurf.data.SavedTab>, Int) -> Unit)? = null,
+    /** Set aside restored tabs unused this many days; 0 never. */
+    olderAfterDays: Int = 0,
+    setAside: List<com.example.liquidsurf.data.SavedTab> = emptyList(),
+    private val onPersistOlder: ((List<com.example.liquidsurf.data.SavedTab>) -> Unit)? = null,
 ) {
+    val older: SnapshotStateList<com.example.liquidsurf.data.SavedTab> = mutableStateListOf()
+
+    fun openOlder(tab: com.example.liquidsurf.data.SavedTab) {
+        older.remove(tab)
+        onPersistOlder?.invoke(older.toList())
+        newTab(url = tab.url, select = true)
+    }
+
+    fun clearOlder() {
+        older.clear()
+        onPersistOlder?.invoke(emptyList())
+    }
     val tabs: SnapshotStateList<BrowserTab> = mutableStateListOf()
     var currentIndex by mutableStateOf(0)
         private set
@@ -747,6 +867,7 @@ class BrowserModel(
 
     /** Put two tabs into a brand-new group (used by drag-a-tab-onto-another). */
     fun createGroup(a: BrowserTab, b: BrowserTab): TabGroup? {
+        com.example.liquidsurf.data.Usage.feature("tab_group")
         if (a === b) return null
         val g = TabGroup(groupIds.incrementAndGet(), "New Group", groups.size)
         groups.add(g)
@@ -758,6 +879,7 @@ class BrowserModel(
 
     /** Start a new group holding the current tab (or a fresh tab) and return it. */
     fun newGroup(): TabGroup {
+        com.example.liquidsurf.data.Usage.feature("tab_group")
         val g = TabGroup(groupIds.incrementAndGet(), "New Group", groups.size)
         groups.add(g)
         val t = current
@@ -783,7 +905,7 @@ class BrowserModel(
         persist()
     }
 
-    fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; persist() }
+    fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; if (tab.pinned) com.example.liquidsurf.data.Usage.feature("pin"); persist() }
 
     fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex; persist() }
 
@@ -797,7 +919,6 @@ class BrowserModel(
         groups.removeAll { it.id == groupId }
         if (tabs.isEmpty()) newTab(select = true)
         else currentIndex = (if (wasCurrent != null && wasCurrent in tabs) tabs.indexOf(wasCurrent) else currentIndex).coerceIn(0, tabs.lastIndex)
-        cleanupGroups()
         current?.wake()
         persist()
     }
@@ -816,11 +937,11 @@ class BrowserModel(
     /** Close every tab except [keep]. */
     fun closeOthers(keep: BrowserTab) {
         finalizeClose()
-        val others = tabs.filter { it !== keep }
+        val others = tabs.filter { it !== keep && !isKept(it) }
         tabs.removeAll(others)
         others.forEach { rememberClosed(it); it.destroy() }
         currentIndex = tabs.indexOf(keep).coerceAtLeast(0)
-        cleanupGroups()
+        cleanupGroups(others.map { it.groupId })
         persist()
     }
 
@@ -834,8 +955,9 @@ class BrowserModel(
     }
 
     fun removeFromGroup(tab: BrowserTab) {
+        val old = tab.groupId
         tab.groupId = null
-        cleanupGroups()
+        cleanupGroups(listOf(old))
         persist()
     }
 
@@ -845,8 +967,8 @@ class BrowserModel(
     }
 
     /** Dissolve any group that has fallen to fewer than two tabs. */
-    private fun cleanupGroups() {
-        val dead = groups.filter { g -> tabs.count { it.groupId == g.id } < 2 }
+    private fun cleanupGroups(lost: Collection<Long?>) {
+        val dead = groups.filter { g -> g.id in lost && tabs.count { it.groupId == g.id } < 2 }
         dead.forEach { g -> tabs.filter { it.groupId == g.id }.forEach { it.groupId = null } }
         groups.removeAll(dead)
     }
@@ -889,9 +1011,17 @@ class BrowserModel(
             val shot = TabPreviews.load(appContext, TabPreviews.START_KEY) ?: return@Thread
             android.os.Handler(android.os.Looper.getMainLooper()).post { if (TabPreviews.startShot == null) TabPreviews.startShot = shot }
         }.start()
+        // Pinned and grouped tabs, and the one you were on, are never set aside.
+        val cutoff = System.currentTimeMillis() - olderAfterDays * 24L * 3600 * 1000
+        val stale = restored.filterIndexed { i, t -> olderAfterDays > 0 && i != restoredIndex && !t.pinned && t.groupId == null && t.used in 1 until cutoff }
+        older.addAll(stale + setAside)
+        if (stale.isNotEmpty()) onPersistOlder?.invoke(older.toList())
+        val front = restored.getOrNull(restoredIndex)
+        @Suppress("NAME_SHADOWING") val restored = restored.filterNot { t -> stale.any { it === t } }
+        @Suppress("NAME_SHADOWING") val restoredIndex = restored.indexOfFirst { it === front }.coerceAtLeast(0)
         if (restored.isNotEmpty()) {
             restoredGroups.forEach { g ->
-                groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned })
+                groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned; g.shareId?.let { id -> it.shareId = id } })
                 if (g.id > groupIds.get()) groupIds.set(g.id)
             }
             restored.forEach { saved ->
@@ -900,6 +1030,9 @@ class BrowserModel(
                 tab.prime(saved.url, saved.title)
                 tab.groupId = saved.groupId?.takeIf { id -> groups.any { it.id == id } }
                 tab.pinned = saved.pinned
+                tab.shareId = saved.shareId
+                tab.leftGroup = saved.leftGroup
+                if (saved.used > 0) tab.used = saved.used
                 tabs.add(tab)
             }
             currentIndex = restoredIndex.coerceIn(0, tabs.lastIndex)
@@ -918,6 +1051,8 @@ class BrowserModel(
         wire(fresh)
         fresh.groupId = dead.groupId
         fresh.pinned = dead.pinned
+        fresh.shareId = dead.shareId
+        fresh.leftGroup = dead.leftGroup
         fresh.openerId = dead.openerId
         val address = dead.url
         val title = dead.title
@@ -944,6 +1079,12 @@ class BrowserModel(
         tab.onRendererGone = { rebuild(tab) }
         tab.onBounced = { if (!tab.incognito) onBounce?.invoke(it) }
         tab.onPageCommitted = { u, t ->
+            // Counts only: never the address, and nothing from private tabs.
+            if (!tab.incognito) {
+                com.example.liquidsurf.data.Usage.add("pages")
+                val search = currentSearchEngine().query
+                if (search.isNotEmpty() && u.startsWith(search)) com.example.liquidsurf.data.Usage.feature("search")
+            }
             if (!tab.incognito && WebPrefs.saveHistory) onHistory?.invoke(u, t)
             persist()
         }
@@ -963,7 +1104,7 @@ class BrowserModel(
                 popup.judgePopup = null
                 val host = Uri.parse(target).host
                 val listed = AdBlock.enabledFor(tab.pageHost) && AdBlock.isListed(host)
-                val trusted = host != null && (PopupRules.sameSite(host, tab.pageHost) || PopupRules.isSignIn(host))
+                val trusted = host != null && (PopupRules.sameSite(host, tab.pageHost) || PopupRules.isSignIn(target))
                 val drop = listed || (judge && !trusted && target.startsWith("http"))
                 // Removing a WebView from inside its own callback isn't allowed, so do it just after.
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -980,6 +1121,7 @@ class BrowserModel(
     }
 
     fun newTab(url: String? = null, select: Boolean = true, incognito: Boolean = false, opener: BrowserTab? = null): BrowserTab {
+        com.example.liquidsurf.data.Usage.feature(if (incognito) "private_tab" else "new_tab")
         val tab = BrowserTab(ids.incrementAndGet(), appContext, incognito)
         tab.openerId = opener?.id
         wire(tab)
@@ -991,12 +1133,26 @@ class BrowserModel(
         return tab
     }
 
+    /** A page that arrived from outside: use the blank tab in front rather than leaving it behind. */
+    fun openFromOutside(url: String): BrowserTab {
+        val front = current
+        if (front != null && !front.incognito && front.url.isBlank() && !front.awaitingPopup && front.groupId == null && !front.pinned && !front.canGoBack) {
+            front.load(url)
+            front.cameFromHome = false
+            persist()
+            return front
+        }
+        return newTab(url = url, select = true)
+    }
+
     fun selectTab(index: Int, snapshot: Boolean = true) {
         if (index in tabs.indices) {
             // Snapshot the tab we're leaving so it has a fresh preview for the swipe pager.
             // (Skipped for swipe switches: drawing the WebView to a bitmap mid-gesture would hitch the frame.)
             if (snapshot && index != currentIndex) current?.capture()
+            current?.used = System.currentTimeMillis()
             currentIndex = index
+            current?.used = System.currentTimeMillis()
             current?.wake()
             persist()
         }
@@ -1010,13 +1166,17 @@ class BrowserModel(
         val idx = tabs.indexOf(tab)
         if (idx < 0) return
         finalizeClose()                 // commit any earlier pending close first
+        val front = current
+        val group = groupOf(tab)
+        val members = group?.let { g -> tabsInGroup(g.id) }.orEmpty()
         tabs.removeAt(idx)
-        lastClosed = ClosedTab(tab, idx)
-        cleanupGroups()
+        cleanupGroups(listOf(tab.groupId))
+        // Kept for Undo: if this close dissolved the group, undoing it brings the group back.
+        lastClosed = ClosedTab(tab, idx, group?.takeIf { it !in groups }, members.filter { it !== tab })
         if (tabs.isEmpty()) {
             newTab(select = true)
         } else {
-            currentIndex = currentIndex.coerceAtMost(tabs.lastIndex)
+            currentIndex = (if (front != null && front !== tab) tabs.indexOf(front) else idx).coerceIn(0, tabs.lastIndex)
             current?.wake()
         }
         persist()
@@ -1029,7 +1189,7 @@ class BrowserModel(
         val gone = tabs.filter { it in doomed }
         tabs.removeAll(gone)
         gone.forEach { rememberClosed(it); it.destroy() }
-        cleanupGroups()
+        cleanupGroups(gone.map { it.groupId })
         if (tabs.isEmpty()) newTab(select = true)
         else currentIndex = (if (wasCurrent != null && wasCurrent in tabs) tabs.indexOf(wasCurrent) else currentIndex).coerceIn(0, tabs.lastIndex)
         current?.wake()
@@ -1042,6 +1202,11 @@ class BrowserModel(
         lastClosed = null
         val i = cl.index.coerceIn(0, tabs.size)
         tabs.add(i, cl.tab)
+        cl.dissolved?.let { group ->
+            groups.add(group)
+            cl.others.filter { it in tabs && it.groupId == null }.forEach { it.groupId = group.id }
+        }
+        if (cl.tab.groupId != null && groups.none { it.id == cl.tab.groupId }) cl.tab.groupId = null
         currentIndex = i
         cl.tab.wake()
         persist()
@@ -1067,13 +1232,112 @@ class BrowserModel(
     fun finalizeClose() {
         lastClosed?.tab?.let { rememberClosed(it); it.destroy() }
         lastClosed = null
+        endPrivateSession()
     }
+
+    /** Signed in: pinned tabs and groups are shared with your other devices, so Close All leaves them. */
+    var keepShared = false
+
+    fun closableByCloseAll(): List<BrowserTab> = tabs.filter { !isKept(it) && (!keepShared || it.incognito || it.groupId == null) }
+
+    /** Pinned, or in a pinned group: only closed one at a time, on purpose. */
+    private fun isKept(tab: BrowserTab) = tab.pinned || groupOf(tab)?.pinned == true
 
     fun closeAll() {
         finalizeClose()
-        tabs.toList().forEach { rememberClosed(it); it.destroy() }
-        tabs.clear()
+        val gone = closableByCloseAll()
+        tabs.removeAll(gone)
+        gone.forEach { rememberClosed(it); it.destroy() }
+        groups.removeAll { g -> tabs.none { it.groupId == g.id } }
         newTab(select = true)
+    }
+
+    // ----------------------------------------------------------- pinned tabs and groups, shared
+
+    private inner class Shared(val tab: BrowserTab) : com.example.liquidsurf.data.SharedTabs.Tab {
+        override var shareId: String? by tab::shareId
+        override var leftGroup: String? by tab::leftGroup
+        override val url get() = tab.url
+        override val title get() = tab.title
+        override val pinned get() = tab.pinned
+        override val group get() = groupOf(tab)?.shareId
+        override val private get() = tab.incognito
+        override val onScreen get() = tab === current
+    }
+
+    /** What sync sees and changes of the tabs here. Main thread only. */
+    val sharing = object : com.example.liquidsurf.data.SharedTabs.Board {
+        override val tabs get() = this@BrowserModel.tabs.map { Shared(it) }
+        override val groups get() = this@BrowserModel.groups.map { com.example.liquidsurf.data.SharedTabs.Group(it.shareId, it.name, it.colorIndex, it.pinned) }
+        override fun newId() = java.util.UUID.randomUUID().toString().replace("-", "").also { saveSoon() }
+
+        override fun add(url: String, title: String): com.example.liquidsurf.data.SharedTabs.Tab {
+            val tab = BrowserTab(ids.incrementAndGet(), appContext)
+            wire(tab)
+            tab.prime(url, title)
+            this@BrowserModel.tabs.add(tab)
+            saveSoon()
+            return Shared(tab)
+        }
+
+        override fun move(tab: com.example.liquidsurf.data.SharedTabs.Tab, url: String, title: String): com.example.liquidsurf.data.SharedTabs.Tab {
+            val old = (tab as Shared).tab
+            val i = this@BrowserModel.tabs.indexOf(old)
+            if (i < 0) return tab
+            val fresh = BrowserTab(ids.incrementAndGet(), appContext)
+            wire(fresh)
+            fresh.prime(url, title)
+            fresh.groupId = old.groupId
+            fresh.pinned = old.pinned
+            fresh.shareId = old.shareId
+            fresh.leftGroup = old.leftGroup
+            this@BrowserModel.tabs[i] = fresh
+            old.destroy()
+            saveSoon()
+            return Shared(fresh)
+        }
+
+        override fun close(tab: com.example.liquidsurf.data.SharedTabs.Tab) {
+            val doomed = (tab as Shared).tab
+            val i = this@BrowserModel.tabs.indexOf(doomed)
+            if (i < 0) return
+            val front = current
+            this@BrowserModel.tabs.removeAt(i)
+            rememberClosed(doomed)
+            doomed.destroy()
+            if (this@BrowserModel.tabs.isEmpty()) newTab(select = true)
+            else currentIndex = (if (front != null && front in this@BrowserModel.tabs) this@BrowserModel.tabs.indexOf(front) else i).coerceIn(0, this@BrowserModel.tabs.lastIndex)
+            saveSoon()
+        }
+
+        override fun pin(tab: com.example.liquidsurf.data.SharedTabs.Tab, pinned: Boolean) { (tab as Shared).tab.pinned = pinned; saveSoon() }
+
+        override fun put(tab: com.example.liquidsurf.data.SharedTabs.Tab, group: String?) {
+            (tab as Shared).tab.groupId = group?.let { id -> this@BrowserModel.groups.firstOrNull { it.shareId == id }?.id }
+            saveSoon()
+        }
+
+        override fun putGroup(group: com.example.liquidsurf.data.SharedTabs.Group) {
+            val here = this@BrowserModel.groups.firstOrNull { it.shareId == group.id }
+                ?: TabGroup(groupIds.incrementAndGet(), group.name, group.color, group.id).also { this@BrowserModel.groups.add(it) }
+            here.name = group.name
+            here.colorIndex = group.color
+            here.pinned = group.pinned
+            saveSoon()
+        }
+
+        override fun removeGroup(id: String) {
+            this@BrowserModel.groups.removeAll { it.shareId == id }
+            saveSoon()
+        }
+    }
+
+    private var saveWaiting = false
+    /** One write after a batch of changes from sync, however many there were. */
+    private fun saveSoon() {
+        if (saveWaiting) return
+        saveWaiting = true
+        android.os.Handler(android.os.Looper.getMainLooper()).post { saveWaiting = false; persist() }
     }
 
     /** Re-apply the global [WebPrefs] to every open tab, and the cookie policy. */
@@ -1085,10 +1349,7 @@ class BrowserModel(
     /** Clear the selected kinds of browsing data across the engine. */
     fun clearCookies() {
         TabPreviews.clear(appContext)
-        runCatching {
-            CookieManager.getInstance().apply { removeAllCookies(null); flush() }
-            WebStorage.getInstance().deleteAllData()
-        }
+        runCatching { PrivateProfile.clearUserData() }
     }
 
     /** Keep the open pages' last look for the next launch. */
@@ -1104,10 +1365,15 @@ class BrowserModel(
         tabs.forEach { runCatching { it.webView.clearCache(true) } }
     }
 
+    private fun endPrivateSession() {
+        if (tabs.none { it.incognito } && lastClosed?.tab?.incognito != true) PrivateProfile.end()
+    }
+
     private fun persist() {
+        endPrivateSession()
         val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
-            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned) }
-        onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned) })
+            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId, it.leftGroup, it.used) }
+        onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId) })
         val curIdx = current?.let { c -> tabs.filter { !it.incognito && it.url.isNotBlank() }.indexOf(c) }
             ?.coerceAtLeast(0) ?: 0
         onPersist?.invoke(saved, curIdx)
@@ -1121,13 +1387,19 @@ class BrowserModel(
 fun normalizeToUrl(raw: String): String {
     val q = raw.trim()
     if (q.isEmpty()) return q
-    if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:")) return q
+    // "HTTPS://…" typed with capitals is still an address.
+    val scheme = Regex("^(https?|about):", RegexOption.IGNORE_CASE).find(q)
+    if (scheme != null) return scheme.value.lowercase() + q.substring(scheme.value.length)
+    // Things on your own network rarely have certificates.
+    if (Regex("""^(localhost|(\d{1,3}\.){3}\d{1,3})(:\d+)?(/\S*)?$""", RegexOption.IGNORE_CASE).matches(q)) return "http://$q"
     val looksLikeDomain = !q.contains(" ") && q.contains(".") &&
-        !q.startsWith(".") && !q.endsWith(".")
+        !q.startsWith(".") && !q.endsWith(".") && !Regex("""^[\d.,]+$""").matches(q)
     return if (looksLikeDomain) {
         "https://$q"
     } else {
-        currentSearchEngine().query + Uri.encode(q)
+        val search = currentSearchEngine().query
+        val words = Uri.encode(q)
+        if (search.contains("%s")) search.replace("%s", words) else search + words
     }
 }
 
@@ -1205,7 +1477,7 @@ private const val READER_JS = """
     var nodes=document.querySelectorAll('article, main, [role=main], .mw-parser-output, #mw-content-text, .post, .article, .entry-content, .content, #content, section, div');
     var max=0;
     for(var i=0;i<nodes.length;i++){ var s=paraText(nodes[i]); if(s>max)max=s; }
-    if(max<140){ var a=document.querySelector('article'); if(!a){return;} }
+    if(max<140){ var a=document.querySelector('article'); if(!a){return false;} }
     // Among the containers holding most of the prose, take the tightest one — it holds
     // the article but not the site header, footer or sidebar wrapped around it.
     var best=null, bestLen=1e9;
@@ -1217,7 +1489,8 @@ private const val READER_JS = """
       }
     }
     best=best||document.querySelector('article')||document.body;
-    if(!best){return;}
+    if(!best){return false;}
+    var esc=function(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
     var title=(document.querySelector('h1')||{}).innerText||document.title||'';
     var clone=best.cloneNode(true);
     var strip=clone.querySelectorAll('header, nav, footer, aside, script, style, form, .navbox, .vector-header, .mw-editsection');
@@ -1229,13 +1502,14 @@ private const val READER_JS = """
     document.body.innerHTML=
       '<div id="ls-reader" style="max-width:40rem;margin:0 auto;padding:28px 20px 80px;'
       +'font:17px/1.65 -apple-system,system-ui,sans-serif;color:'+fg+';background:'+bg+';">'
-      +'<h1 style="font:700 28px/1.25 -apple-system,system-ui,sans-serif;margin:0 0 6px;">'+title+'</h1>'
+      +'<h1 style="font:700 28px/1.25 -apple-system,system-ui,sans-serif;margin:0 0 6px;">'+esc(title)+'</h1>'
       +'<div style="color:'+muted+';font-size:13px;margin-bottom:22px;">'+location.host+'</div>'
       +'<div class="ls-body">'+html+'</div></div>';
     document.body.style.background=bg;
     var imgs=document.querySelectorAll('#ls-reader img');
     for(var j=0;j<imgs.length;j++){imgs[j].style.maxWidth='100%';imgs[j].style.height='auto';imgs[j].style.borderRadius='10px';}
-  } catch(e){}
+    return true;
+  } catch(e){ return false; }
 })();
 """
 

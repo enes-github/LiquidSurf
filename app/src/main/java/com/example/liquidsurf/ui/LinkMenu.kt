@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +48,8 @@ fun LinkContextMenu(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
+    /** More actions, shown between opening and copying. */
+    more: List<SheetAction> = emptyList(),
 ) {
     val c = AppTheme.colors
     Box(
@@ -70,7 +75,9 @@ fun LinkContextMenu(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                ) {},
+                ) {}
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
             // The link, at the top.
             Text(
@@ -84,6 +91,7 @@ fun LinkContextMenu(
             HorizontalDivider(thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
             ActionRow("Open in New Tab", Icons.AutoMirrored.Rounded.OpenInNew) { onDismiss(); onOpenNewTab() }
             ActionRow("Open in Incognito", Icons.Rounded.VisibilityOff) { onDismiss(); onOpenIncognito() }
+            more.forEach { action -> ActionRow(action.label, action.icon) { onDismiss(); action.run() } }
             ActionRow("Copy Link", Icons.Rounded.ContentCopy) { onDismiss(); onCopy() }
             ActionRow("Share…", Icons.Rounded.IosShare) { onDismiss(); onShare() }
         }

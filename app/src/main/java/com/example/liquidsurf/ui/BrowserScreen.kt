@@ -161,6 +161,7 @@ import androidx.lifecycle.repeatOnLifecycle
 fun BrowserScreen(model: BrowserModel) {
     val syncManager = LocalStore.current.sync
     val sync = rememberSyncController(syncManager)
+    model.keepShared = syncManager.enabled
     // The live line: what another device sends arrives at once, also while the browser is in the
     // background (for as long as Android keeps it running).
     LaunchedEffect(syncManager.enabled) {
@@ -174,10 +175,15 @@ fun BrowserScreen(model: BrowserModel) {
     LaunchedEffect(syncManager.enabled, owner) {
         if (!syncManager.enabled) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                kotlinx.coroutines.delay(800)
+            try {
+                while (true) {
+                    kotlinx.coroutines.delay(800)
+                    sync.syncNow()
+                    kotlinx.coroutines.delay(30_000)
+                }
+            } finally {
+                // Leaving the app: say where you were, so another device can carry on at once.
                 sync.syncNow()
-                kotlinx.coroutines.delay(30_000)
             }
         }
     }
@@ -199,9 +205,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         if (omniRequest) { omniOpen = true; com.example.liquidsurf.web.WebHostBridge.openOmniRequest.value = false }
     }
     var menuOpen by remember { mutableStateOf(false) }
+    val underMenu by androidx.compose.animation.core.animateFloatAsState(if (menuOpen) 0f else 1f, tween(140), label = "underMenu")
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf<String?>(null) }
     var libraryOpen by remember { mutableStateOf(false) }
+    // Touch and hold on the address bar or Back/Forward, and a link being previewed.
+    var held by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var downloadsOpen by remember { mutableStateOf(false) }
     var siteSettingsOpen by remember { mutableStateOf(false) }
     var recentOpen by remember { mutableStateOf(false) }
@@ -231,7 +241,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Tell the sync which tabs are open here (for "Devices" on your other devices).
     val syncCtl = LocalSync.current
     LaunchedEffect(model, syncCtl) {
-        syncCtl?.tabsProvider = { model.tabs.filter { !it.incognito && it.url.isNotBlank() }.map { com.example.liquidsurf.data.SavedTab(it.url, it.title) } }
+        syncCtl?.tabsProvider = { model.tabs.filter { !it.incognito && it.url.isNotBlank() }.map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned) } }
+        syncCtl?.pageProvider = { model.current?.takeIf { !it.incognito && it.url.startsWith("http") }?.let { com.example.liquidsurf.data.SavedTab(it.url, it.title) } }
+        syncCtl?.manager?.board = model.sharing
     }
     // Android's predictive back: full-screen layers shrink away as you swipe in from the edge.
     val settingsBack = PredictiveBack(settingsOpen, stays = { settingsPage != null }) {
@@ -520,7 +532,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         }
                         val failure = tab.loadError?.takeIf { tab.restoredShot == null }
                         if (failure != null && !tab.isBlank) {
-                            ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = statusInset))
+                            ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = statusInset),
+                                onInsecure = if (tab.insecureUrl != null) ({ tab.openInsecure() }) else null)
                         }
                         tab.authPrompt?.let { AuthDialog(it) { tab.authPrompt = null } }
                         // The start page sits over a blank tab.
@@ -584,6 +597,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         model.switcherOpen = true
                     },
                     onNewTab = { model.newTab(select = true) },
+                    onHold = { held = it },
                     onSwipeBegin = { withinGroup -> beginSwipe(withinGroup) },
                     onSwipeTab = { dir -> keepBarOnSwitch = true; model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
@@ -612,7 +626,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onBegin = { withinGroup -> beginSwipe(withinGroup) },
                     onSwipeTab = { dir -> keepBarOnSwitch = true; model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onOpenOmni = { omniOpen = true },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    // The menu is glass: left in place, this bar would show through it.
+                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = underMenu },
                 )
             }
 
@@ -658,7 +673,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 onSettings = { menuOpen = false; settingsOpen = true },
                 onLibrary = { menuOpen = false; libraryOpen = true },
                 onDownloads = { menuOpen = false; downloadsOpen = true },
-                onFind = { menuOpen = false; findOpen = true },
+                onFind = { menuOpen = false; findOpen = true; com.example.liquidsurf.data.Usage.feature("find") },
                 onSiteSettings = { menuOpen = false; siteSettingsOpen = true },
                 onRecent = { menuOpen = false; recentOpen = true },
             )
@@ -716,6 +731,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         ) {
             Box(Modifier.predictiveBackLook { libraryBack.value }) {
                 LibrarySheet(
+                    onOpenTab = { url, private -> libraryOpen = false; model.newTab(url = url, select = true, incognito = private) },
                     onOpen = { url ->
                         libraryOpen = false
                         openUrl(url)
@@ -758,9 +774,21 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             })
                         }
                     },
+                    more = linkActions(
+                        tab = tab, model = model, link = linkUrl, library = store.library,
+                        onPreview = { preview = it to (tab?.incognito == true) },
+                    ),
                     onDismiss = { tab?.longPressedUrl = null },
                 )
             }
+        }
+
+        held?.let { what ->
+            val page = tab
+            if (page == null) held = null else HoldMenu(what, page, openUrl = ::openUrl) { held = null }
+        }
+        preview?.let { (address, private) ->
+            LinkPreview(address, private, onOpen = { preview = null; model.newTab(url = address, select = true, incognito = private) }) { preview = null }
         }
 
         // Full-screen tab switcher.

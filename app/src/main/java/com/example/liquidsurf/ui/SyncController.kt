@@ -23,10 +23,13 @@ class SyncController(
 ) {
     /** Supplies this device's open (non-private) tabs for "Tabs from other devices". */
     var tabsProvider: (() -> List<com.example.liquidsurf.data.SavedTab>)? = null
+    var pageProvider: (() -> com.example.liquidsurf.data.SavedTab?)? = null
 
     fun syncNow() {
-        if (!manager.enabled || manager.busy) return
+        // An extra profile is only on this phone: its tabs are never sent.
+        if (!manager.enabled || manager.busy || com.example.liquidsurf.data.Profiles.current(context).isNotEmpty()) return
         manager.localTabs = tabsProvider?.invoke() ?: emptyList()
+        manager.localPage = pageProvider?.invoke()
         scope.launch { manager.run() }
     }
 

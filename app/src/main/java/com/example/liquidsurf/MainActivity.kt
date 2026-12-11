@@ -36,6 +36,8 @@ import com.example.liquidsurf.web.BrowserModel
 
 class MainActivity : ComponentActivity() {
     companion object {
+        /** True once this process has shown the browser: only a truly fresh start clears on-exit data. */
+        private var running = false
         const val ACTION_NEW_TAB = "com.example.liquidsurf.NEW_TAB"
         const val ACTION_NEW_PRIVATE = "com.example.liquidsurf.NEW_PRIVATE_TAB"
         const val ACTION_SEARCH = "com.example.liquidsurf.SEARCH"
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
             return Regex("https?://[^ \\t\\r\\n]+").find(shared)?.value ?: com.example.liquidsurf.web.normalizeToUrl(shared.take(500))
         }
         val u = intent?.dataString ?: intent?.getStringExtra("open_url")
-        return if (u != null && (u.startsWith("http://") || u.startsWith("https://"))) u else null
+        return if (u != null && (u.startsWith("http://", true) || u.startsWith("https://", true))) u else null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -115,6 +117,29 @@ class MainActivity : ComponentActivity() {
             })
         }
         store = BrowserStore(applicationContext)
+        if (savedInstanceState == null && !running) {
+            com.example.liquidsurf.web.PrivateProfile.deleteLeftovers()
+            val main = getSharedPreferences("liquidsurf", MODE_PRIVATE)
+            main.getStringSet("profiles_gone", null)?.let { com.example.liquidsurf.web.PrivateProfile.deleteUserProfiles(it); main.edit().remove("profiles_gone").apply() }
+        }
+        // Swiping the app away skips onDestroy, so "Clear Data on Exit" is also done on the next fresh start.
+        if (savedInstanceState == null && !running && store.settings.clearOnExit) clearBrowsingData()
+        running = true
+        com.example.liquidsurf.data.Usage.init(
+            application,
+            isEnabled = { getSharedPreferences("liquidsurf", MODE_PRIVATE).getBoolean("usageData", true) },
+            isSignedIn = { store.sync.signedIn },
+            dailyExtras = {
+                val engine = com.example.liquidsurf.web.currentSearchEngine().name.lowercase()
+                val browser = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://example.org"))
+                val preferred = packageManager.resolveActivity(browser, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+                listOfNotNull(
+                    "engine." + (if (engine == "custom") "other" else engine),
+                    if (preferred == packageName) "default.yes" else "default.no",
+                    if (store.settings.adBlock) "f.adblock" else null,
+                )
+            },
+        )
         // Refresh the ad / tracker lists in the background once a week.
         val st = store.settings
         if (st.adBlock && st.blocklistUpdates && System.currentTimeMillis() - st.blocklistUpdated > 7L * 24 * 3600 * 1000) {
@@ -125,8 +150,11 @@ class MainActivity : ComponentActivity() {
             }.start()
         }
         WebView.setWebContentsDebuggingEnabled(store.settings.devTools)
-        pendingUrl.value = urlFrom(intent)
-        pendingAction.value = actionFrom(intent)
+        // Only a new request: a rebuilt screen, or reopening from Recents, still carries the old intent.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            pendingUrl.value = urlFrom(intent)
+            pendingAction.value = actionFrom(intent)
+        }
 
         // Fingerprint / screen-lock check for the private-tab lock (framework BiometricPrompt: no extra library).
         WebHostBridge.authenticate = { result ->
@@ -245,8 +273,11 @@ class MainActivity : ComponentActivity() {
                     val model = remember {
                         // Mirror stored prefs onto the live engine before any tab is built.
                         com.example.liquidsurf.web.syncWebPrefs(settings)
+                        // With "restore tabs" off, a signed-in browser still brings back pinned and grouped
+                        // tabs: they are shared, and not restoring them would delete them everywhere.
                         val (restored, index) =
-                            if (settings.restoreTabs) store.session.load() else emptyList<com.example.liquidsurf.data.SavedTab>() to 0
+                            if (settings.restoreTabs) store.session.load()
+                            else (if (store.sync.enabled) store.session.load().first.filter { it.pinned || it.groupId != null } else emptyList()) to 0
                         BrowserModel(
                             appContext = context,
                             restored = restored,
@@ -256,13 +287,18 @@ class MainActivity : ComponentActivity() {
                             onPersistGroups = { store.session.saveGroups(it) },
                             onHistory = { url, title -> store.library.addHistory(url, title) },
                             onPersist = { tabs, i -> store.session.save(tabs, i) },
+                            olderAfterDays = store.settings.oldTabsDays,
+                            setAside = store.session.loadOlder(),
+                            onPersistOlder = { store.session.saveOlder(it) },
                         )
                     }
+                    // The screen is rebuilt when the profile changes: let go of the old tabs' web views.
+                    androidx.compose.runtime.DisposableEffect(model) { onDispose { model.tabs.toList().forEach { it.destroy() } } }
                     // Open a URL handed in by a VIEW intent (shortcut / default browser) as a new tab.
                     androidx.compose.runtime.LaunchedEffect(pendingUrl.value) {
                         pendingUrl.value?.let { u ->
                             model.switcherOpen = false      // a link from outside shows its page, not the tab grid
-                            model.newTab(url = u, select = true)
+                            model.openFromOutside(u)
                             pendingUrl.value = null
                         }
                     }
@@ -320,14 +356,18 @@ class MainActivity : ComponentActivity() {
         }
         if (isFinishing) com.example.liquidsurf.web.CookieUtil.clearMarkedSites()
         // "Clear Data on Exit": only when the app is actually finishing, not on rotation.
-        if (isFinishing && store.settings.clearOnExit) {
-            runCatching {
-                store.library.clearHistory()
-                store.session.save(emptyList(), 0)
-                android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
-                android.webkit.WebStorage.getInstance().deleteAllData()
-            }
-        }
+        if (isFinishing && store.settings.clearOnExit) clearBrowsingData()
+        if (isFinishing) running = false
         super.onDestroy()
+    }
+
+    private fun clearBrowsingData() {
+        runCatching {
+            store.sync.keepOnAccount(store.library.history.toList())    // only this phone's copy goes
+            store.library.clearHistory()
+            store.session.save(emptyList(), 0)
+            com.example.liquidsurf.web.TabPreviews.clear(applicationContext)
+            com.example.liquidsurf.web.PrivateProfile.clearUserData()
+        }
     }
 }

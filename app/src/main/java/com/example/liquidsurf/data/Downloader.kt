@@ -37,6 +37,10 @@ class Download(
     val id: Int, val url: String, name: String, val mime: String,
     val userAgent: String, val referer: String, val uri: Uri,
 ) {
+    /** What the server said identifies this version of the file, so a resume can't splice two versions. */
+    @Volatile var version: String = ""
+    /** Started from a private tab: uses that tab's cookies, and only while the session lasts. */
+    @Volatile var private: Boolean = false
     var name by mutableStateOf(name)
     var total by mutableStateOf(0L)
     var done by mutableStateOf(0L)
@@ -83,7 +87,7 @@ object Downloader {
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
                 val d = Download(o.getInt("id"), o.getString("url"), o.getString("name"), o.optString("mime"), o.optString("ua"), o.optString("ref"), Uri.parse(o.getString("uri")))
-                d.total = o.optLong("total"); d.done = o.optLong("done")
+                d.total = o.optLong("total"); d.done = o.optLong("done"); d.version = o.optString("v"); d.private = o.optBoolean("p")
                 // Anything still "running" was cut off when the app was closed: offer to resume it.
                 d.status = DownloadStatus.valueOf(o.optString("status", "PAUSED")).let { if (it == DownloadStatus.RUNNING) DownloadStatus.PAUSED else it }
                 items.add(d)
@@ -100,15 +104,16 @@ object Downloader {
         val a = JSONArray()
         items.forEach { d ->
             a.put(JSONObject().put("id", d.id).put("url", d.url).put("name", d.name).put("mime", d.mime).put("ua", d.userAgent)
-                .put("ref", d.referer).put("uri", d.uri.toString()).put("total", d.total).put("done", d.done).put("status", d.status.name))
+                .put("ref", d.referer).put("uri", d.uri.toString()).put("total", d.total).put("done", d.done).put("status", d.status.name).put("v", d.version).put("p", d.private))
         }
         prefs().edit().putString("items", a.toString()).apply()
     }
 
     private fun onWifi(): Boolean = !app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
-    fun start(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, referer: String?) {
+    fun start(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, referer: String?, private: Boolean = false) {
         init(context)
+        if (url.startsWith("data:")) { saveData(url, mimeType); return }
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show(); return
         }
@@ -124,10 +129,79 @@ object Downloader {
             val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
             val id = (items.maxOfOrNull { it.id } ?: 0) + 1
             val d = Download(id, url, name, mime, userAgent.orEmpty(), referer.orEmpty(), uri)
+            d.private = private
             items.add(0, d)
             com.example.liquidsurf.ui.localToast(app, "Downloading $name", Toast.LENGTH_SHORT).show()
             resume(app, id)
         }.onFailure { com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A file the page made itself and handed over inside the link. */
+    private fun saveData(url: String, mimeType: String?) {
+        runCatching {
+            val head = url.substringAfter("data:").substringBefore(',')
+            val body = url.substringAfter(',')
+            val mime = mimeType?.takeIf { it.isNotBlank() } ?: head.substringBefore(';').ifBlank { "text/plain" }
+            val bytes = if (head.endsWith(";base64")) android.util.Base64.decode(body, android.util.Base64.DEFAULT) else Uri.decode(body).toByteArray()
+            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+            val name = "download.$extension"
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+            app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+            val d = Download((items.maxOfOrNull { it.id } ?: 0) + 1, "data:", name, mime, "", "", uri)
+            d.total = bytes.size.toLong(); d.done = d.total; d.status = DownloadStatus.DONE
+            items.add(0, d)
+            save(); show(d)
+            com.example.liquidsurf.ui.localToast(app, "Download complete", Toast.LENGTH_SHORT).show()
+        }.onFailure { com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show() }
+    }
+
+    fun failed(context: Context) {
+        com.example.liquidsurf.ui.localToast(context.applicationContext, "Couldn't start download", Toast.LENGTH_SHORT).show()
+    }
+
+    /** A file whose bytes the app writes itself, a piece at a time. */
+    class Pieces internal constructor(private val d: Download, private val out: java.io.OutputStream) {
+        fun write(bytes: ByteArray): Boolean = runCatching { out.write(bytes); d.done += bytes.size }.isSuccess
+
+        fun finish() {
+            runCatching {
+                out.close()
+                app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            }
+            d.total = d.done; d.status = DownloadStatus.DONE
+            save(); show(d)
+            com.example.liquidsurf.ui.localToast(app, "Download complete", Toast.LENGTH_SHORT).show()
+        }
+
+        fun cancel() {
+            runCatching { out.close() }
+            remove(app, d.id)
+            failed(app)
+        }
+    }
+
+    fun create(context: Context, suggested: String, mimeType: String): Pieces? {
+        init(context)
+        return runCatching {
+            val mime = mimeType.ifBlank { "application/octet-stream" }
+            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+            val name = suggested.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").trim('.').take(120).ifBlank { "download.$extension" }
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+            val d = Download((items.maxOfOrNull { it.id } ?: 0) + 1, "blob:", name, mime, "", "", uri)
+            items.add(0, d)
+            Pieces(d, app.contentResolver.openOutputStream(uri, "wt")!!)
+        }.onFailure { failed(app) }.getOrNull()
     }
 
     fun resume(context: Context, id: Int) {
@@ -191,23 +265,46 @@ object Downloader {
         var conn: HttpURLConnection? = null
         try {
             val onDisk = runCatching { app.contentResolver.openFileDescriptor(d.uri, "r")!!.use { it.statSize } }.getOrDefault(0L).coerceAtLeast(0L)
-            conn = (URL(d.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
-                if (d.userAgent.isNotBlank()) setRequestProperty("User-Agent", d.userAgent)
-                if (d.referer.isNotBlank()) setRequestProperty("Referer", d.referer)
-                android.webkit.CookieManager.getInstance().getCookie(d.url)?.let { setRequestProperty("Cookie", it) }
-                setRequestProperty("Accept-Encoding", "identity")
-                if (onDisk > 0) setRequestProperty("Range", "bytes=$onDisk-")
+            // Redirects are followed by hand, so each site is only sent its own cookies.
+            var address = URL(d.url)
+            var code: Int
+            var hops = 0
+            while (true) {
+                val next = (address.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = false
+                    if (d.userAgent.isNotBlank()) setRequestProperty("User-Agent", d.userAgent)
+                    if (d.referer.isNotBlank()) setRequestProperty("Referer", d.referer)
+                    val jar = com.example.liquidsurf.web.PrivateProfile.jar(d.private)
+                    jar.getCookie(address.toString())?.let { setRequestProperty("Cookie", it) }
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (onDisk > 0) {
+                        setRequestProperty("Range", "bytes=$onDisk-")
+                        // Changed on the server since: send the whole file again instead.
+                        if (d.version.isNotBlank()) setRequestProperty("If-Range", d.version)
+                    }
+                }
+                conn = next
+                code = next.responseCode
+                val location = next.getHeaderField("Location")
+                if (code !in 300..399 || location == null) break
+                if (++hops > 10) error("Too many redirects")
+                address = URL(address, location)
+                next.disconnect()
             }
-            val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code")
             val appending = code == 206 && onDisk > 0        // a server without range support starts over
             val start = if (appending) onDisk else 0L
-            val length = conn.contentLengthLong
+            val connection = conn!!
+            val length = connection.contentLengthLong
+            if (!appending) {
+                // A weak tag ("W/…") can't be used to resume; the date can.
+                d.version = connection.getHeaderField("ETag")?.takeIf { !it.startsWith("W/") }
+                    ?: connection.getHeaderField("Last-Modified").orEmpty()
+            }
             main.post { d.done = start; if (length > 0) d.total = start + length }
             var done = start
             var lastReport = 0L
-            conn.inputStream.use { input ->
+            connection.inputStream.use { input ->
                 app.contentResolver.openOutputStream(d.uri, if (appending) "wa" else "wt")!!.use { out ->
                     val buffer = ByteArray(64 * 1024)
                     while (!stop.get()) {
@@ -220,6 +317,8 @@ object Downloader {
                             lastReport = now
                             val at = done
                             main.post { if (!stop.get() && d in items) { d.done = at; show(d) } }
+                            // "Wi-Fi only" also holds when Wi-Fi drops in the middle.
+                            if (WebPrefs.downloadWifiOnly && !onWifi()) main.post { pause(app, d.id) }
                         }
                     }
                 }

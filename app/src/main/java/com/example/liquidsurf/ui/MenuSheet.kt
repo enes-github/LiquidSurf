@@ -348,7 +348,7 @@ private fun QuickAction(
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
         androidx.compose.foundation.layout.Spacer(Modifier.height(5.dp))
-        Text(label, style = AppTheme.type.caption, color = tint, maxLines = 1)
+        FitText(label, AppTheme.type.caption, tint, Modifier.fillMaxWidth().padding(horizontal = 2.dp))
     }
 }
 

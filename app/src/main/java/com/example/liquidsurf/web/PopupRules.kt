@@ -17,8 +17,16 @@ object PopupRules {
         "m.facebook.com", "github.com", "api.twitter.com", "x.com", "discord.com", "www.paypal.com", "steamcommunity.com",
     )
 
-    fun isSignIn(host: String): Boolean {
-        val h = host.lowercase()
-        return h in SIGN_IN || h.startsWith("accounts.") || h.startsWith("login.") || h.startsWith("auth.") || h.startsWith("id.") || h.startsWith("sso.")
+    private val SIGN_IN_PREFIX = listOf("accounts.", "login.", "auth.", "id.", "sso.")
+    private val SIGN_IN_ASKS = Regex("""[?&](client_id|redirect_uri|response_type|SAMLRequest|openid\.mode)=|/(oauth2?|authorize|saml2?|openid)(/|\?|$)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Is this a sign-in window? Well-known sign-in sites are; any other "login.…" style address
+     * only counts when it is also asking the way a sign-in does, so an ad can't pass by its name.
+     */
+    fun isSignIn(url: String): Boolean {
+        val h = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':').lowercase()
+        if (h in SIGN_IN) return true
+        return SIGN_IN_PREFIX.any { h.startsWith(it) } && SIGN_IN_ASKS.containsMatchIn(url)
     }
 }

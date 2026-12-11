@@ -226,7 +226,12 @@ internal fun ColumnScope.AccountSyncPage() {
                 else -> work({ sync.signIn(name, password, create) }) { controller?.syncNow() }
             }
         }
-        Group { ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() } }
+        Group {
+            ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() }
+            RowDivider()
+            ActionRow("Manage Account", Icons.Rounded.Email) { manageAccount(context) }
+        }
+        Note("Forgotten passwords are reset there. The email can land in your spam folder.")
         Note("One account for all YılanSoft apps. In a computer browser, open yilansoft.com/liquidtube/webplayer, sign in and choose \"Sign in a phone\" to get a code.")
     } else {
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -274,31 +279,9 @@ internal fun ColumnScope.AccountSyncPage() {
         Problem()
 
         GroupLabel("Account")
-        var emailOpen by remember { mutableStateOf(false) }
-        var email by remember(sync.email) { mutableStateOf(sync.email) }
-        var passwordOpen by remember { mutableStateOf(false) }
-        var password by remember { mutableStateOf("") }
-        var again by remember { mutableStateOf("") }
         Column(Modifier.animateContentSize()) {
             Group {
-                ActionRow(if (sync.email.isEmpty()) "Add Email" else "Change Email", Icons.Rounded.Email, chip = c.accent) { emailOpen = !emailOpen }
-                if (emailOpen) {
-                    Field(email, { email = it }, "Email", email = true)
-                    BigButton("Save", !busy) { work({ sync.setEmail(email) }) { emailOpen = false } }
-                }
-                RowDivider()
-                ActionRow("Change Password", Icons.Rounded.Key, chip = c.accent) { passwordOpen = !passwordOpen }
-                if (passwordOpen) {
-                    Field(password, { password = it }, "New password", secret = true)
-                    Field(again, { again = it }, "Repeat password", secret = true)
-                    BigButton("Save New Password", !busy) {
-                        when {
-                            password.length < 8 -> error = "At least 8 characters"
-                            password != again -> error = "The passwords don't match"
-                            else -> work({ sync.changePassword(password) }) { passwordOpen = false; password = ""; again = "" }
-                        }
-                    }
-                }
+                ActionRow("Manage Account", Icons.Rounded.Email, chip = c.accent) { manageAccount(context) }
                 RowDivider()
                 ActionRow("Sign In a Browser (Scan QR)", Icons.Rounded.QrCodeScanner, chip = c.accent) { scan() }
             }
@@ -336,4 +319,9 @@ internal fun ColumnScope.AccountSyncPage() {
             dismissButton = { TextButton({ ask = null }) { Text("Cancel", color = c.secondaryLabel) } },
         )
     }
+}
+
+/** Email, confirmation and forgotten passwords are on the website; opened in this browser. */
+private fun manageAccount(context: android.content.Context) {
+    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://yilansoft.com/accounts")).setPackage(context.packageName))
 }

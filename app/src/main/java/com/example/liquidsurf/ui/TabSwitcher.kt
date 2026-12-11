@@ -204,6 +204,7 @@ fun TabSwitcher(
     var picked by remember { mutableStateOf(emptySet<Long>()) }
     fun endSelect() { selecting = false; picked = emptySet() }
     androidx.activity.compose.BackHandler(enabled = selecting) { endSelect() }
+    var olderOpen by remember { mutableStateOf(false) }
     var recentOpen by remember { mutableStateOf(false) }
     val linkContext = androidx.compose.ui.platform.LocalContext.current
     androidx.activity.compose.BackHandler(enabled = recentOpen) { recentOpen = false }
@@ -519,7 +520,9 @@ fun TabSwitcher(
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
                                 SwitcherMenuRow("Select Tabs", Icons.Rounded.CheckCircle) { dismiss(); selecting = true }
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
-                                SwitcherMenuRow(I18n.closeAll(model.tabs.size, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
+                                if (model.older.isNotEmpty()) SwitcherMenuRow("Older Tabs", Icons.Rounded.History) { dismiss(); olderOpen = true }
+                                val closable = model.closableByCloseAll().size
+                                if (closable > 0) SwitcherMenuRow(I18n.closeAll(closable, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
                             }
                         }
                         .padding(start = 16.dp, end = 10.dp),
@@ -571,6 +574,14 @@ fun TabSwitcher(
         }
 
         renameTarget?.let { g -> RenameGroupDialog(g, backdrop) { renameTarget = null } }
+        androidx.activity.compose.BackHandler(enabled = olderOpen) { olderOpen = false }
+        if (olderOpen) {
+            Box(Modifier.fillMaxSize().zIndex(30f)) {
+                ActionSheet(null, model.older.map { old ->
+                    SheetAction(old.title.ifBlank { old.url }, Icons.Rounded.History, translate = false) { model.openOlder(old); olderOpen = false; onDone() }
+                } + SheetAction("Close All Older Tabs", Icons.Rounded.Close, danger = true) { model.clearOlder() }) { olderOpen = false }
+            }
+        }
         androidx.compose.animation.AnimatedVisibility(
             recentOpen, enter = fadeIn(tween(140)), exit = fadeOut(tween(110)), modifier = Modifier.zIndex(30f),
         ) {
@@ -1014,13 +1025,16 @@ private fun TabCard(
                     Icon(Icons.Rounded.MoreVert, "Tab options", tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
                 }
             }
-            Spacer(Modifier.width(2.dp))
-            Box(
-                Modifier.size(22.dp).clip(CircleShape).background(c.fill)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Close, "Close tab", tint = c.secondaryLabel, modifier = Modifier.size(14.dp))
+            // A pinned tab has no quick way to be closed: that is what pinning is for.
+            if (!pinned) {
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(c.fill)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, "Close tab", tint = c.secondaryLabel, modifier = Modifier.size(14.dp))
+                }
             }
         }
         Box(
@@ -1049,7 +1063,7 @@ private fun TabCard(
                 // quick horizontal flick closes · vertical lets the grid scroll. The gesture
                 // lives here (not on the whole card) so it isn't swallowed by a child click,
                 // which is why press-and-hold never used to detach.
-                .pointerInput(tab.id, onGroupStart != null, onMenu != null) {
+                .pointerInput(tab.id, onGroupStart != null, onMenu != null, pinned) {
                     val touchSlop = viewConfiguration.touchSlop
                     val liftSlop = 20.dp.toPx()
                     val holdMs = 300L
@@ -1128,7 +1142,7 @@ private fun TabCard(
                                 // A quick flick may be over after one more event: keep what we already saw.
                                 tracker.addPosition(down.uptimeMillis, down.position)
                                 tracker.addPosition(decidedAt, decidedPos)
-                                scope.launch { offsetX.snapTo(dx) }
+                                scope.launch { offsetX.snapTo(if (pinned) dx * 0.16f else dx) }
                                 while (true) {
                                     val e = awaitPointerEvent()
                                     val ch = e.changes.firstOrNull { it.id == down.id } ?: break
@@ -1137,13 +1151,13 @@ private fun TabCard(
                                     ch.consume()
                                     dx += move
                                     tracker.addPosition(ch.uptimeMillis, ch.position)
-                                    scope.launch { offsetX.snapTo(dx) }
-                                    val past = abs(dx) > dismissPx
+                                    scope.launch { offsetX.snapTo(if (pinned) dx * 0.16f else dx) }
+                                    val past = !pinned && abs(dx) > dismissPx
                                     if (past != crossed) { crossed = past; haptic(HapticFeedbackType.TextHandleMove) }
                                 }
                                 val vx = tracker.calculateVelocity().x
                                 val reach = dx + vx * 0.14f                          // where the swipe is heading
-                                if (abs(reach) > dismissPx) {
+                                if (!pinned && abs(reach) > dismissPx) {
                                     val target = if (reach > 0) size.width * 1.4f else -size.width * 1.4f
                                     // a harder throw leaves faster
                                     val ms = (220 - (abs(vx) / 40f)).toInt().coerceIn(110, 220)
@@ -1187,7 +1201,7 @@ private fun TabCard(
             }
             // Swipe-to-close: the card reddens and shows a close mark as you approach the threshold.
             val closeP = (abs(offsetX.value) / dismissPx).coerceIn(0f, 1f)
-            if (closeP > 0.05f) {
+            if (!pinned && closeP > 0.05f) {
                 Box(Modifier.fillMaxSize().background(Color(0xFFFF453A).copy(alpha = 0.30f * closeP)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(44.dp).graphicsLayer { alpha = closeP; scaleX = 0.6f + 0.5f * closeP; scaleY = 0.6f + 0.5f * closeP })
                 }

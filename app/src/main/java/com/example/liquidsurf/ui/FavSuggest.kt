@@ -105,7 +105,7 @@ suspend fun favSuggestions(q: String, lib: com.example.liquidsurf.data.Library):
 
     // 2) Sites: yours, popular ones, and Google's website suggestions.
     val first = text.substringBefore(' ')
-    val local = localSuggestions(lib, first).filterIsInstance<Suggest.Site>()
+    val local = localSuggestions(lib.bookmarks, lib.history, first).filterIsInstance<Suggest.Site>()
     val popular = popularSites(first)
     val nav = if (first.length >= 2) fetchSuggestions(first).second.map { Suggest.Site("https://$it", it, "") } else emptyList()
     val seen = HashSet(out.map { runCatching { java.net.URI(it.url).host.removePrefix("www.") }.getOrDefault("") })

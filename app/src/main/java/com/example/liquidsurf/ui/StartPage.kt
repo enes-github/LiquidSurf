@@ -1,5 +1,8 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -147,9 +150,33 @@ fun StartPage(
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val cellRects = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     var dropSlot by remember { mutableStateOf(-1) }
+    // The one-line favorites row, and where it is on screen.
+    val favScroll = androidx.compose.foundation.rememberScrollState()
+    var favRow by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     fun hover() {
         val center = cellRects[dragSlot]?.center?.plus(dragOffset) ?: return
         cellRects.entries.firstOrNull { it.value.contains(center) }?.let { dropSlot = it.key }
+    }
+    // Carrying a tile to either end of the row slides the row along under it.
+    if (st.startFavRows == 1) LaunchedEffect(dragSlot) {
+        while (dragSlot >= 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            val tile = cellRects[dragSlot] ?: continue
+            val x = tile.center.x + dragOffset.x
+            val zone = tile.width * 0.6f
+            val push = when {
+                x > favRow.right - zone -> ((x - (favRow.right - zone)) / zone).coerceAtMost(1f)
+                x < favRow.left + zone -> -((favRow.left + zone - x) / zone).coerceAtMost(1f)
+                else -> 0f
+            }
+            if (push == 0f) continue
+            val moved = favScroll.scrollBy(push * tile.width * 0.09f)
+            if (moved != 0f) {
+                // Its place in the row has moved away from the finger by as much.
+                dragOffset += Offset(moved, 0f)
+                hover()
+            }
+        }
     }
     val card = if (c.isDark) Color.White.copy(alpha = 0.075f) else Color.White.copy(alpha = 0.72f)
     val cardEdge = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
@@ -435,6 +462,32 @@ fun StartPage(
                     if (st.startGreeting) Text(greeting, style = AppTheme.type.largeTitle.copy(fontWeight = FontWeight.Bold), color = c.label)
                 }
             }
+            // ---- Carry on with what another device was looking at, on the same flat pill.
+            store.sync.continuation()?.let { last ->
+                fullSpan {
+                    val site = com.example.liquidsurf.web.displayHost(last.page.url)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(softFill(c.isDark))
+                            .border(0.75.dp, softEdge(c.isDark), CircleShape)
+                            .clickable { store.sync.hideContinuation(last); onOpen(last.page.url) }
+                            .padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SiteIcon(last.page.url, Modifier.size(36.dp), fetch = true)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(I18n.continueOn(site, LocalLang.current), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
+                            Text(I18n.fromDevice(last.device, LocalLang.current), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        Box(Modifier.size(38.dp).clip(CircleShape).clickable { store.sync.hideContinuation(last) }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
             // ---- Pages sent from your other devices: they wait here until opened or dismissed,
             // on a flat pill.
             store.sync.received.toList().forEach { page ->
@@ -481,12 +534,17 @@ fun StartPage(
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val cell = (maxWidth - 36.dp - 8.dp) / 4
                     // Padding gives the edit badges (✕ and pin), which stick out of the tiles, room not to be cut off.
-                    androidx.compose.foundation.lazy.LazyRow(
+                    // Every tile stays composed (not a lazy list): the one being carried must not be
+                    // thrown away when its place scrolls off screen, or the drag would end there.
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .onGloballyPositioned { favRow = it.boundsInRoot() }
+                            .horizontalScroll(favScroll)
+                            .padding(start = 4.dp, end = 4.dp, top = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 9.dp),
                     ) {
-                        items(rowSlots.size, key = { rowSlots[it] }) { n ->
-                            Box(Modifier.width(cell)) { favoriteCell(rowSlots[n], Modifier) }
+                        rowSlots.forEach { slot ->
+                            androidx.compose.runtime.key(slot) { Box(Modifier.width(cell)) { favoriteCell(slot, Modifier) } }
                         }
                     }
                 }
@@ -952,7 +1010,7 @@ private fun FavoriteTile(
     Column(
         modifier
             .zIndex(if (dragging) 5f else 0f)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+            .onGloballyPositioned { onBounds(androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
             .graphicsLayer {
                 alpha = enter
                 val s = (0.86f + 0.14f * enter) * (if (dragging) 1.12f else rest)
@@ -1022,7 +1080,7 @@ private fun EmptyCell(modifier: Modifier, editing: Boolean, highlighted: Boolean
     val c = AppTheme.colors
     val settings = LocalStore.current.settings
     val cornerDp = when (settings.startTileShape) { 0 -> 10.dp; 1 -> 18.dp; else -> 50.dp }
-    Column(modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) }) {
+    Column(modifier.onGloballyPositioned { onBounds(androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))) }) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).then(
                 if (editing) Modifier.drawBehind {

@@ -16,6 +16,7 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Downloader.init(this)
         instance = this
+        appear()
         sync()
         return START_NOT_STICKY
     }
@@ -27,6 +28,14 @@ class DownloadService : Service() {
         } else {
             stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf()
+        }
+    }
+
+    /** Android ends an app that starts this kind of service and never shows it, even if it is already done. */
+    private fun appear() {
+        val d = Downloader.items.firstOrNull() ?: return
+        runCatching {
+            startForeground(Downloader.notificationId(d), Downloader.notification(d), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }
     }
 

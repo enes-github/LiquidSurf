@@ -28,6 +28,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -180,6 +182,8 @@ internal fun BottomChrome(
     onHide: () -> Unit = {},
     modifier: Modifier = Modifier,
     slim: Boolean = false,
+    /** Touch and hold on "address", "back" or "forward". */
+    onHold: (String) -> Unit = {},
 ) {
     // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
     val prefs = LocalStore.current.settings
@@ -291,6 +295,7 @@ internal fun BottomChrome(
                         onClick = onOpenOmni,
                         onHide = onHide,
                         height = pillHeight,
+                        onLongClick = { onHold("address") },
                     )
                 }
 
@@ -319,8 +324,8 @@ internal fun BottomChrome(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack) { tab.goBackSmart() }
-                        ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward) { tab.webView.goForward() }
+                        ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack, onLongClick = { onHold("back") }) { tab.goBackSmart() }
+                        ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward, onLongClick = { onHold("forward") }) { tab.webView.goForward() }
                         when (prefs.barMiddleButton) {
                             1 -> ToolbarButton(Icons.Rounded.Add, "New Tab") { onNewTab() }
                             2 -> {
@@ -647,7 +652,7 @@ internal fun TabsIsland(
                     Icon(Icons.Rounded.VisibilityOff, "Tabs", tint = c.accent, modifier = Modifier.size(22.dp))
                 } else {
                     Box(
-                        Modifier.size(24.dp).border(2.dp, c.accent, RoundedCornerShape(7.dp)),
+                        Modifier.size(24.dp).border(2.dp, c.accent, RoundedCornerShape(7.dp)).semantics { contentDescription = "Tabs" },
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -712,6 +717,7 @@ internal fun AddressPill(
     onClick: () -> Unit,
     onHide: () -> Unit = {},
     height: androidx.compose.ui.unit.Dp = 44.dp,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val c = AppTheme.colors
     val scope = swipe.scope
@@ -783,7 +789,7 @@ internal fun AddressPill(
                     }
                 }
             }
-            .bounceClick(pressedScale = 0.98f, onClick = onClick),
+            .bounceClick(pressedScale = 0.98f, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         // Progress fill behind the label — eases up, then melts away when done.
@@ -825,7 +831,8 @@ internal fun AddressPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            val secure = tab.url.startsWith("https://")
+            // No padlock over a page that failed to load, a bad certificate included.
+            val secure = tab.url.startsWith("https://") && tab.loadError == null
             if (tab.incognito) {
                 Icon(Icons.Rounded.VisibilityOff, null, tint = c.secondaryLabel, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
@@ -842,7 +849,7 @@ internal fun AddressPill(
                 when {
                     !tab.isBlank -> if (LocalStore.current.settings.showFullUrl) tab.url.removePrefix("https://").removePrefix("http://").removeSuffix("/") else displayHost(tab.url)
                     tab.incognito -> "Private Browsing"
-                    else -> "Search or enter website"
+                    else -> com.example.liquidsurf.data.Profiles.currentName(androidx.compose.ui.platform.LocalContext.current) ?: "Search or enter website"
                 },
                 style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium),
                 color = if (tab.isBlank) c.tertiaryLabel else c.label,
@@ -882,12 +889,12 @@ internal fun AddressPill(
 }
 
 @Composable
-internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = AppTheme.colors
     Box(
         Modifier
             .size(44.dp)
-            .bounceClick(pressedScale = 0.84f, enabled = enabled, onClick = onClick),
+            .bounceClick(pressedScale = 0.84f, enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

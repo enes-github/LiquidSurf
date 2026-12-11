@@ -28,7 +28,8 @@ object SitePrefs {
     val kindNames = listOf("Camera", "Microphone", "Location")
 
     private var prefs: SharedPreferences? = null
-    private val map = HashMap<String, IntArray>()
+    // Read from the network thread (ad blocking) while the screen writes.
+    private val map = java.util.concurrent.ConcurrentHashMap<String, IntArray>()
 
     fun init(p: SharedPreferences) {
         prefs = p

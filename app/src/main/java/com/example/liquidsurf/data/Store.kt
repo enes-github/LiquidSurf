@@ -18,11 +18,16 @@ class BrowserStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("liquidsurf", Context.MODE_PRIVATE)
     val settings = AppSettings(prefs).also { it.appContext = context.applicationContext }
-    val library = Library(prefs)
-    val session = Session(prefs)
+    /** The profile this screen shows; "" is the main one. */
+    val profile = Profiles.current(context)
+    private val data = Profiles.data(context, profile)
+    val library = Library(context.applicationContext, data, Profiles.database(profile))
+    val session = Session(data)
     val favorites = FavoritesStore(prefs)
-    val sync = SyncManager(context.applicationContext, library, favorites, settings, prefs)
+    // Only the main profile syncs, whichever one is on screen.
+    val sync = SyncManager(context.applicationContext, if (profile.isEmpty()) library else Library(context.applicationContext, prefs), favorites, settings, prefs)
     init {
+        com.example.liquidsurf.web.PrivateProfile.user = if (profile.isEmpty()) null else "user-$profile"
         com.example.liquidsurf.web.SitePrefs.init(prefs)
         Thread { com.example.liquidsurf.web.AdBlock.init(context.applicationContext) }.apply { isDaemon = true }.start()
     }
@@ -156,6 +161,9 @@ class AppSettings(private val prefs: SharedPreferences) {
     var externalApps by mutableStateOf(prefs.getBoolean("externalApps", true)); private set
     var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
     var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
+    /** Set tabs aside after this many days unused; 0 never. */
+    var oldTabsDays by mutableStateOf(prefs.getInt("oldTabsDays", 0)); private set
+    fun updateOldTabsDays(v: Int) { oldTabsDays = v; prefs.edit().putInt("oldTabsDays", v).apply() }
     var desktopByDefault by mutableStateOf(prefs.getBoolean("desktopByDefault", false)); private set
     var openInBackground by mutableStateOf(prefs.getBoolean("openInBackground", false)); private set
     var downloadWifiOnly by mutableStateOf(prefs.getBoolean("downloadWifiOnly", false)); private set
@@ -204,7 +212,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     var privateSecure by mutableStateOf(prefs.getBoolean("privateSecure", true)); private set
     var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false)); private set
 
-    var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false)); private set
+    var onboarded by mutableStateOf(prefs.getBoolean("tour2", false)); private set
 
     /** The settings that follow your account, as they are stored; only ones you have ever set. */
     fun exported(): List<Pair<String, JSONObject>> {
@@ -316,7 +324,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         startWashStyle = prefs.getInt("startWashStyle", 0)
         privateSecure = prefs.getBoolean("privateSecure", true)
         lockPrivate = prefs.getBoolean("lockPrivate", false)
-        onboarded = prefs.getBoolean("onboarded", false)
+        onboarded = prefs.getBoolean("tour2", false)
     }
 
     private fun putInt(k: String, v: Int) = prefs.edit().putInt(k, v).apply()
@@ -357,7 +365,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateStartWashStyle(v: Int) { startWashStyle = v; putInt("startWashStyle", v) }
     fun updatePrivateSecure(v: Boolean) { privateSecure = v; putBool("privateSecure", v) }
     fun updateLockPrivate(v: Boolean) { lockPrivate = v; putBool("lockPrivate", v) }
-    fun updateOnboarded(v: Boolean) { onboarded = v; putBool("onboarded", v) }
+    // "tour2": people who saw the first tour get the new one once.
+    fun updateOnboarded(v: Boolean) { onboarded = v; putBool("tour2", v) }
     fun updateThemeMode(v: Int) { themeMode = v; putInt("themeMode", v) }
     fun updateAccentIndex(v: Int) { accentIndex = v; putInt("accentIndex", v) }
     fun updateGlassRefraction(v: Boolean) { glassRefraction = v; putBool("glassRefraction", v) }
@@ -431,13 +440,13 @@ class AppSettings(private val prefs: SharedPreferences) {
         updateStartDate(true)
         updateStartFavorites(true)
         updateStartAutoSuggest(true)
-        updateStartFrequent(true)
-        updateStartReading(true)
-        updateStartBookmarks(true)
+        updateStartFrequent(false)
+        updateStartReading(false)
+        updateStartBookmarks(false)
         updateStartNews(true)
         updateStartTileNames(true)
         updateStartWash(true)
-        updateStartFavRows(2)
+        updateStartFavRows(1)
         updateStartFrequentCount(4)
         updateStartReadingCount(3)
         updateStartBookmarkCount(5)
@@ -450,7 +459,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         updateHttpsOnly(false)
         updateExternalApps(true)
         updateGlobalPrivacyControl(false)
-        updateSaveHistory(true)
+        updateSaveHistory(true); updateOldTabsDays(0)
         updateDesktopByDefault(false)
         updateOpenInBackground(false)
         updateDownloadWifiOnly(false)
@@ -466,30 +475,35 @@ class AppSettings(private val prefs: SharedPreferences) {
 // --------------------------------------------------------- bookmarks & history
 
 data class HistoryEntry(val url: String, val title: String, val time: Long)
-data class Bookmark(val url: String, val title: String, val time: Long = 0L)
+/**
+ * [folder] is one level, by name, as in LiquidSurf Desktop. Null: never put anywhere (not sent when
+ * syncing, so other devices keep their own); "": moved to the top level on purpose.
+ */
+data class Bookmark(val url: String, val title: String, val time: Long = 0L, val folder: String? = null)
 
 const val HISTORY_CAP = 3000
 
-class Library(private val prefs: SharedPreferences) {
+class Library(context: Context, private val prefs: SharedPreferences, database: String = "history.db") {
+    private val visits = HistoryDb.of(context, database)
     val history: SnapshotStateList<HistoryEntry> = mutableStateListOf()
     val bookmarks: SnapshotStateList<Bookmark> = mutableStateListOf()
+    /** Folders made here that may still be empty; the others exist because a bookmark is in them. */
+    private val emptyFolders: SnapshotStateList<String> = mutableStateListOf()
     /** url -> when it was deleted. Lets a deletion on one device propagate through sync. */
     val tombstones: MutableMap<String, Long> = HashMap()
     /** "Read later" pages (newest first). */
     val readingList: SnapshotStateList<Bookmark> = mutableStateListOf()
 
     init {
+        runCatching { loadHistory() }
         runCatching {
-            val h = JSONArray(prefs.getString("history", "[]"))
-            for (i in 0 until h.length()) {
-                val o = h.getJSONObject(i)
-                if (!com.example.liquidsurf.web.SiteNames.isJunk(o.getString("u"))) history.add(HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("d")))
-            }
             val b = JSONArray(prefs.getString("bookmarks", "[]"))
             for (i in 0 until b.length()) {
                 val o = b.getJSONObject(i)
-                bookmarks.add(Bookmark(o.getString("u"), o.optString("t"), o.optLong("d")))
+                bookmarks.add(Bookmark(o.getString("u"), o.optString("t"), o.optLong("d"), if (o.has("f")) o.optString("f") else null))
             }
+            val f = JSONArray(prefs.getString("bm_folders", "[]"))
+            for (i in 0 until f.length()) emptyFolders.add(f.getString(i))
             val r = JSONArray(prefs.getString("reading", "[]"))
             for (i in 0 until r.length()) {
                 val o = r.getJSONObject(i)
@@ -500,28 +514,43 @@ class Library(private val prefs: SharedPreferences) {
         }
     }
 
+    private fun loadHistory() {
+        // Older versions kept the whole list in the preferences: move it over, once.
+        val old = prefs.getString("history", null)
+        if (old != null) {
+            val h = JSONArray(old)
+            val moved = (0 until h.length()).map { h.getJSONObject(it) }
+                .map { HistoryEntry(it.getString("u"), it.optString("t"), it.optLong("d")) }
+            // The old copy goes only once the new one is safely written.
+            if (visits.replace(moved, wait = true)) prefs.edit().remove("history").apply()
+        }
+        history.addAll(visits.load().filterNot { com.example.liquidsurf.web.SiteNames.isJunk(it.url) })
+    }
+
     fun addHistory(url: String, title: String) {
         if (url.isBlank() || url.startsWith("about:")) return
         if (history.firstOrNull()?.url == url) return
         // A redirect hop can report "about:blank" as the page title — don't keep that as a name.
         val t = if (title.startsWith("about:")) "" else title
-        history.add(0, HistoryEntry(url, t, System.currentTimeMillis()))
+        val visit = HistoryEntry(url, t, System.currentTimeMillis())
+        history.add(0, visit)
         while (history.size > HISTORY_CAP) history.removeAt(history.lastIndex)
-        saveHistory()
+        visits.add(visit)
     }
 
     /** Drop the newest visit of an address that turned out to be only a redirect. */
     fun forgetRedirect(url: String) {
         val i = history.indexOfFirst { it.url == url }
-        if (i in 0..3) { history.removeAt(i); saveHistory() }
+        if (i in 0..3) visits.remove(history.removeAt(i))
     }
 
-    fun removeHistory(entry: HistoryEntry) { history.remove(entry); saveHistory() }
+    fun removeHistory(entry: HistoryEntry) { history.remove(entry); visits.remove(entry) }
 
     /** Clear history. With [since] > 0, only entries at or after that timestamp. */
     fun clearHistory(since: Long = 0L) {
         if (since <= 0L) history.clear() else history.removeAll { it.time >= since }
-        saveHistory()
+        // Waited for: the app may be on its way out.
+        visits.replace(history, wait = true)
     }
 
     fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
@@ -533,8 +562,67 @@ class Library(private val prefs: SharedPreferences) {
             bookmarks.remove(existing); tombstones[url] = System.currentTimeMillis(); saveBookmarks(); false
         } else {
             tombstones.remove(url)
+            com.example.liquidsurf.data.Usage.feature("bookmark")
             bookmarks.add(0, Bookmark(url, title.ifBlank { url }, System.currentTimeMillis())); saveBookmarks(); true
         }
+    }
+
+    // ------------------------------------------------------------ folders and editing
+
+    fun folders(): List<String> = (emptyFolders + bookmarks.mapNotNull { b -> b.folder?.takeIf { it.isNotEmpty() } })
+        .distinct().sortedBy { it.lowercase() }
+
+    fun addFolder(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty() || folders().any { it.equals(clean, true) }) return false
+        emptyFolders.add(clean)
+        saveFolders()
+        return true
+    }
+
+    fun renameFolder(from: String, to: String) {
+        val clean = to.trim()
+        if (clean.isEmpty() || clean == from) return
+        for (i in bookmarks.indices) if (bookmarks[i].folder == from) bookmarks[i] = bookmarks[i].copy(folder = clean)
+        if (emptyFolders.remove(from)) emptyFolders.add(clean)
+        saveBookmarks(); saveFolders()
+    }
+
+    /** The folder goes; its bookmarks move up to the top level. */
+    fun deleteFolder(name: String) {
+        for (i in bookmarks.indices) if (bookmarks[i].folder == name) bookmarks[i] = bookmarks[i].copy(folder = "")
+        emptyFolders.remove(name)
+        saveBookmarks(); saveFolders()
+    }
+
+    /** Change a bookmark's name, address or folder. False if the address is empty or already saved. */
+    fun editBookmark(old: Bookmark, title: String, url: String, folder: String?): Boolean {
+        val i = bookmarks.indexOfFirst { it.url == old.url }
+        val address = url.trim()
+        if (i < 0 || address.isEmpty() || (address != old.url && isBookmarked(address))) return false
+        if (address != old.url) { tombstones[old.url] = System.currentTimeMillis(); tombstones.remove(address) }
+        // A folder that loses its last bookmark stays until it is deleted.
+        old.folder?.takeIf { it.isNotEmpty() && it != folder && it !in emptyFolders }?.let(emptyFolders::add)
+        bookmarks[i] = old.copy(url = address, title = title.trim().ifBlank { address }, folder = folder)
+        saveBookmarks(); saveFolders()
+        return true
+    }
+
+    /** Drag to reorder: swap with the neighbour [step] places away among those in the same folder. */
+    fun moveBookmark(url: String, step: Int): Boolean {
+        val from = bookmarks.indexOfFirst { it.url == url }
+        if (from < 0) return false
+        val inside = bookmarks.indices.filter { (bookmarks[it].folder ?: "") == (bookmarks[from].folder ?: "") }
+        val to = inside.getOrNull(inside.indexOf(from) + step) ?: return false
+        val moved = bookmarks[from]
+        bookmarks[from] = bookmarks[to]
+        bookmarks[to] = moved
+        saveBookmarks()
+        return true
+    }
+
+    private fun saveFolders() {
+        prefs.edit().putString("bm_folders", JSONArray(emptyFolders.toList()).toString()).apply()
     }
 
     fun isInReadingList(url: String) = readingList.any { it.url == url }
@@ -546,6 +634,7 @@ class Library(private val prefs: SharedPreferences) {
             readingList.add(0, Bookmark(url, title.ifBlank { url }, System.currentTimeMillis())); true
         }
         saveReading()
+        if (added) com.example.liquidsurf.data.Usage.feature("reading_list")
         return added
     }
 
@@ -602,17 +691,32 @@ class Library(private val prefs: SharedPreferences) {
     /** Changes from your other devices. */
     fun applySync(marks: List<JSONObject>, reading: List<JSONObject>, visits: List<JSONObject>) {
         fun merge(list: SnapshotStateList<Bookmark>, records: List<JSONObject>) {
+            // Your own order is kept; what is new here arrives at the top, newest first.
             val byUrl = LinkedHashMap<String, Bookmark>()
             list.forEach { byUrl[it.url] = it }
+            val fresh = ArrayList<String>()
             val gone = HashSet<String>()
             for (r in records) {
                 if (r.optBoolean("deleted")) gone += r.getString("key")
-                else r.getJSONObject("value").let { byUrl[it.getString("u")] = Bookmark(it.getString("u"), it.optString("t"), it.optLong("d")) }
+                else r.getJSONObject("value").let {
+                    val url = it.getString("u")
+                    val old = byUrl[url]
+                    if (old == null) fresh += url
+                    // A device without folders sends none: keep the one it has here.
+                    byUrl[url] = Bookmark(url, it.optString("t"), it.optLong("d"), if (it.has("f")) it.optString("f") else old?.folder)
+                }
             }
-            val next = byUrl.values.filter { SyncRules.hash(it.url) !in gone }.sortedByDescending { it.time }
+            val added = fresh.mapNotNull { byUrl[it] }.sortedByDescending { it.time }
+            val next = (added + byUrl.values.filter { it.url !in fresh }).filter { SyncRules.hash(it.url) !in gone }
             list.clear(); list.addAll(next)
         }
-        if (marks.isNotEmpty()) { merge(bookmarks, marks); saveBookmarks() }
+        if (marks.isNotEmpty()) {
+            val used = bookmarks.mapNotNull { it.folder }.toSet()
+            merge(bookmarks, marks)
+            // Renamed or deleted on another device: don't leave the old folder behind, empty.
+            if (emptyFolders.removeAll(used - bookmarks.mapNotNull { it.folder }.toSet())) saveFolders()
+            saveBookmarks()
+        }
         if (reading.isNotEmpty()) { merge(readingList, reading); saveReading() }
         if (visits.isNotEmpty()) {
             val all = LinkedHashMap<String, HistoryEntry>()
@@ -627,15 +731,11 @@ class Library(private val prefs: SharedPreferences) {
         }
     }
 
-    private fun saveHistory() {
-        val arr = JSONArray()
-        history.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
-        prefs.edit().putString("history", arr.toString()).apply()
-    }
+    private fun saveHistory() { visits.replace(history) }
 
     private fun saveBookmarks() {
         val arr = JSONArray()
-        bookmarks.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time)) }
+        bookmarks.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time).apply { it.folder?.let { f -> put("f", f) } }) }
         val tomb = JSONObject().also { o -> tombstones.forEach { (k, v) -> o.put(k, v) } }
         prefs.edit().putString("bookmarks", arr.toString()).putString("bm_tomb", tomb.toString()).apply()
     }
@@ -644,8 +744,8 @@ class Library(private val prefs: SharedPreferences) {
 // ------------------------------------------------------------------- session
 
 /** A tab as persisted between launches (just enough to reopen it). */
-data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false)
-data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean)
+data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false, val shareId: String? = null, val leftGroup: String? = null, val used: Long = 0L)
+data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean, val shareId: String? = null)
 
 /** Remembers the open tabs and which one was in front, so a cold start reopens them. */
 class Session(private val prefs: SharedPreferences) {
@@ -654,7 +754,8 @@ class Session(private val prefs: SharedPreferences) {
             val arr = JSONArray(prefs.getString("session_tabs", "[]"))
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                SavedTab(o.getString("u"), o.optString("t"), o.optLong("g", -1L).takeIf { id -> id >= 0 }, o.optBoolean("p"))
+                SavedTab(o.getString("u"), o.optString("t"), o.optLong("g", -1L).takeIf { id -> id >= 0 }, o.optBoolean("p"),
+                    o.optString("s").ifEmpty { null }, o.optString("lg").ifEmpty { null }, o.optLong("a"))
             }
         }.getOrDefault(emptyList())
         return list to prefs.getInt("session_index", 0)
@@ -664,19 +765,31 @@ class Session(private val prefs: SharedPreferences) {
         val arr = JSONArray(prefs.getString("session_groups", "[]"))
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            SavedGroup(o.getLong("i"), o.optString("n"), o.optInt("c"), o.optBoolean("p"))
+            SavedGroup(o.getLong("i"), o.optString("n"), o.optInt("c"), o.optBoolean("p"), o.optString("s").ifEmpty { null })
         }
     }.getOrDefault(emptyList())
 
     fun saveGroups(groups: List<SavedGroup>) {
         val arr = JSONArray()
-        groups.forEach { arr.put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.colorIndex).put("p", it.pinned)) }
+        groups.forEach { arr.put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.colorIndex).put("p", it.pinned).put("s", it.shareId)) }
         prefs.edit().putString("session_groups", arr.toString()).apply()
+    }
+
+    /** Tabs set aside for not being used: only their address and name are kept. */
+    fun loadOlder(): List<SavedTab> = runCatching {
+        val arr = JSONArray(prefs.getString("older_tabs", "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it).let { o -> SavedTab(o.getString("u"), o.optString("t"), used = o.optLong("a")) } }
+    }.getOrDefault(emptyList())
+
+    fun saveOlder(tabs: List<SavedTab>) {
+        val arr = JSONArray()
+        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("a", it.used)) }
+        prefs.edit().putString("older_tabs", arr.toString()).apply()
     }
 
     fun save(tabs: List<SavedTab>, index: Int) {
         val arr = JSONArray()
-        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("g", it.groupId ?: -1L).put("p", it.pinned)) }
+        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("g", it.groupId ?: -1L).put("p", it.pinned).put("s", it.shareId).put("lg", it.leftGroup).put("a", it.used)) }
         prefs.edit().putString("session_tabs", arr.toString()).putInt("session_index", index).apply()
     }
 }
@@ -733,7 +846,7 @@ class FavoritesStore(private val prefs: SharedPreferences) {
 
     private fun clean(url: String): String {
         val u = url.trim()
-        return if (u.startsWith("http://") || u.startsWith("https://")) u else "https://$u"
+        return if (u.startsWith("http://", true) || u.startsWith("https://", true)) u else "https://$u"
     }
 
     fun firstFree(): Int { var s = 0; while (items.any { it.slot == s }) s++; return s }

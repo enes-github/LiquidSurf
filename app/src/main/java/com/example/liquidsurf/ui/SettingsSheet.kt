@@ -236,8 +236,12 @@ fun SettingsScreen(
         AnimatedVisibility(clearOpen, enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
             ClearDataDialog(
                 onDismiss = { clearOpen = false },
-                onClear = { history, cookies, cache, since ->
-                    if (history) store.library.clearHistory(since)
+                onClear = { history, cookies, cache, since, everywhere ->
+                    if (history) {
+                        // "This Phone": tell sync these were not deleted by you, so other devices keep them.
+                        if (!everywhere) store.sync.keepOnAccount(store.library.history.filter { since <= 0L || it.time >= since })
+                        store.library.clearHistory(since)
+                    }
                     if (cookies) model.clearCookies()
                     if (cache) model.clearCache()
                     clearOpen = false
@@ -263,6 +267,10 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Group { AccountCard(onClick = { onOpen("sync") }) }
         Spacer(Modifier.height(18.dp))
+        if (com.example.liquidsurf.web.PrivateProfile.supported) {
+            ProfilesRow()
+            Spacer(Modifier.height(18.dp))
+        }
         NavGroup(listOf(CatSync, CatAutofill, CatSafety), onOpen)
         Spacer(Modifier.height(18.dp))
         NavGroup(listOf(CatPrivacy, CatSites, CatDownloads), onOpen)
@@ -308,7 +316,7 @@ internal fun NavRow(cat: Cat, onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(cat.title, style = AppTheme.type.callout, color = c.label)
-            Text(cat.subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(cat.subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
     }

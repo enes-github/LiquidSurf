@@ -1,6 +1,23 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.VisibilityOff
+import com.example.liquidsurf.data.Bookmark
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -52,10 +69,12 @@ import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.web.displayHost
 import androidx.compose.material.icons.rounded.Devices
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibrarySheet(
     onOpen: (String) -> Unit,
     onDismiss: () -> Unit,
+    onOpenTab: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val c = AppTheme.colors
     val library = LocalStore.current.library
@@ -63,6 +82,21 @@ fun LibrarySheet(
     var query by remember { mutableStateOf("") }
     fun matches(title: String, url: String) =
         query.isBlank() || title.contains(query, true) || url.contains(query, true)
+    // The history rows chosen for deleting several at once.
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    var sheet by remember { mutableStateOf<Pair<String, List<SheetAction>>?>(null) }
+    var naming by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
+    var editing by remember { mutableStateOf<Bookmark?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun copy(url: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("url", url))
+        localToast(context, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun pageActions(url: String) = listOf(
+        SheetAction("Open in New Tab", Icons.AutoMirrored.Rounded.OpenInNew) { onOpenTab(url, false) },
+        SheetAction("Open in Incognito", Icons.Rounded.VisibilityOff) { onOpenTab(url, true) },
+        SheetAction("Copy Link", Icons.Rounded.ContentCopy) { copy(url) },
+    )
 
     Box(Modifier.fillMaxSize().background(c.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -135,22 +169,23 @@ fun LibrarySheet(
             Spacer(Modifier.height(8.dp))
 
             if (tab == 0) {
-                val shown = library.bookmarks.filter { matches(it.title, it.url) }
-                if (shown.isEmpty()) {
-                    EmptyLibrary(Icons.Rounded.Bookmarks, if (query.isBlank()) "No Bookmarks" else "No Matches", if (query.isBlank()) "Add pages from the ••• menu." else "Try a different search.")
-                } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(shown, key = { it.url }) { b ->
-                            LibraryRow(
-                                title = b.title,
-                                url = b.url,
-                                onOpen = { onOpen(b.url) },
-                                onDelete = { library.removeBookmark(b) },
-                            )
-                        }
-                        item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
-                    }
-                }
+                BookmarkList(
+                    query = query,
+                    onOpen = onOpen,
+                    onMenu = { b ->
+                        sheet = b.title to (pageActions(b.url) + listOf(
+                            SheetAction("Edit", Icons.Rounded.Edit) { editing = b },
+                            SheetAction("Remove Bookmark", Icons.Rounded.Close, danger = true) { library.removeBookmark(b) },
+                        ))
+                    },
+                    onFolderMenu = { name, leave ->
+                        sheet = name to listOf(
+                            SheetAction("Rename", Icons.Rounded.Edit) { naming = Triple("Rename Folder", name) { to -> library.renameFolder(name, to); leave() } },
+                            SheetAction("Delete Folder", Icons.Rounded.Close, danger = true) { library.deleteFolder(name); leave() },
+                        )
+                    },
+                    onNewFolder = { naming = Triple("New Folder", "") { name -> library.addFolder(name) } },
+                )
             } else if (tab == 3) {
                 val sync = LocalStore.current.sync
                 val groups = sync.devices.map { d -> d to d.tabs.filter { matches(it.title, it.url) } }.filter { it.second.isNotEmpty() }
@@ -161,11 +196,12 @@ fun LibrarySheet(
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         groups.forEach { (device, tabs) ->
-                            item(key = "h-" + device.name) {
+                            item(key = "h-" + device.id) {
                                 Text(device.name, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
                                     modifier = Modifier.padding(start = Gutter, top = 14.dp, bottom = 4.dp))
                             }
-                            items(tabs, key = { device.name + it.url }) { t ->
+                            items(tabs.size, key = { device.id + "-" + it }) { index ->
+                                val t = tabs[index]
                                 LibraryRow(title = t.title, url = t.url, onOpen = { onOpen(t.url) }, onDelete = null)
                             }
                         }
@@ -179,7 +215,8 @@ fun LibrarySheet(
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(shown, key = { it.url }) { b ->
-                            LibraryRow(title = b.title, url = b.url, onOpen = { onOpen(b.url) }, onDelete = { library.removeReading(b) })
+                            LibraryRow(title = b.title, url = b.url, onOpen = { onOpen(b.url) }, onDelete = { library.removeReading(b) },
+                                onHold = { sheet = b.title to (pageActions(b.url) + SheetAction("Remove", Icons.Rounded.Close, danger = true) { library.removeReading(b) }) })
                         }
                         item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
                     }
@@ -193,6 +230,19 @@ fun LibrarySheet(
                     val locale = java.util.Locale.forLanguageTag(LocalLang.current)
                     val clock = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
                     val days = shown.groupBy { historyDay(it.time, locale) }
+                    fun key(h: com.example.liquidsurf.data.HistoryEntry) = h.url + h.time
+                    fun toggle(h: com.example.liquidsurf.data.HistoryEntry) { chosen = if (key(h) in chosen) chosen - key(h) else chosen + key(h) }
+                    if (chosen.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Cancel", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clip(CircleShape).clickable { chosen = emptySet() }.padding(8.dp))
+                            androidx.compose.material3.Text("${chosen.size}", style = AppTheme.type.headline, color = c.label,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                            Text("Delete", style = AppTheme.type.headline, color = Color(0xFFFF453A), modifier = Modifier.clip(CircleShape).clickable {
+                                library.history.filter { key(it) in chosen }.forEach(library::removeHistory)
+                                chosen = emptySet()
+                            }.padding(8.dp))
+                        }
+                    }
                     LazyColumn(Modifier.fillMaxSize()) {
                         days.forEach { (day, visits) ->
                             item(key = "day-" + day) {
@@ -203,9 +253,11 @@ fun LibrarySheet(
                                 LibraryRow(
                                     title = h.title,
                                     url = h.url,
-                                    onOpen = { onOpen(h.url) },
-                                    onDelete = { library.removeHistory(h) },
+                                    onOpen = { if (chosen.isEmpty()) onOpen(h.url) else toggle(h) },
+                                    onDelete = if (chosen.isEmpty()) ({ library.removeHistory(h) }) else null,
                                     time = clock.format(java.util.Date(h.time)),
+                                    onHold = { toggle(h) },
+                                    picked = if (chosen.isEmpty()) null else key(h) in chosen,
                                 )
                             }
                         }
@@ -214,7 +266,160 @@ fun LibrarySheet(
                 }
             }
         }
+        sheet?.let { (title, actions) -> ActionSheet(title, actions) { sheet = null } }
+        naming?.let { (title, initial, done) -> NameDialog(title, initial, "Save", done) { naming = null } }
+        editing?.let { b -> EditBookmark(b) { editing = null } }
     }
+}
+
+/**
+ * Folders first, then the bookmarks in the open one. In your own order they can be dragged by the
+ * handle; searching looks through every folder.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookmarkList(
+    query: String,
+    onOpen: (String) -> Unit,
+    onMenu: (Bookmark) -> Unit,
+    onFolderMenu: (String, () -> Unit) -> Unit,
+    onNewFolder: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val library = LocalStore.current.library
+    var folder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) } // 0 your order, 1 newest, 2 name
+    val folders = library.folders()
+    if (folder.isNotEmpty() && folder !in folders) folder = ""
+    val searching = query.isNotBlank()
+    val shown = library.bookmarks
+        .filter { if (searching) it.title.contains(query, true) || it.url.contains(query, true) else (it.folder ?: "") == folder }
+        .let { list -> when (sort) { 1 -> list.sortedByDescending { it.time }; 2 -> list.sortedBy { it.title.lowercase() }; else -> list } }
+    androidx.activity.compose.BackHandler(enabled = folder.isNotEmpty()) { folder = "" }
+
+    if (!searching) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (folder.isEmpty()) {
+                Text("New Folder", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = onNewFolder).padding(vertical = 6.dp, horizontal = 2.dp))
+            } else {
+                Row(Modifier.clip(CircleShape).clickable { folder = "" }.padding(vertical = 6.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = c.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    androidx.compose.material3.Text(folder, style = AppTheme.type.headline, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(listOf("My Order", "Newest", "A–Z")[sort], style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
+                modifier = Modifier.clip(CircleShape).clickable { sort = (sort + 1) % 3 }.padding(vertical = 6.dp, horizontal = 2.dp))
+        }
+    }
+
+    if (shown.isEmpty() && (searching || folder.isNotEmpty() || folders.isEmpty())) {
+        EmptyLibrary(Icons.Rounded.Bookmarks, if (!searching) "No Bookmarks" else "No Matches", if (!searching) "Add pages from the ••• menu." else "Try a different search.")
+        return
+    }
+    val rowHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    var carried by remember { mutableStateOf<String?>(null) }
+    var finger by remember { mutableStateOf(0f) }
+    var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // Holding one near the top or bottom keeps moving it, with the list.
+    androidx.compose.runtime.LaunchedEffect(carried) {
+        val url = carried ?: return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(140)
+            val step = when {
+                finger > area.bottom - rowHeight * 1.6f -> 1
+                finger < area.top + rowHeight -> -1
+                else -> 0
+            }
+            if (step != 0 && library.moveBookmark(url, step)) list.scrollBy(step * rowHeight)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().onGloballyPositioned { area = it.boundsInRoot() }, state = list) {
+        if (!searching && folder.isEmpty()) {
+            items(folders, key = { "folder:$it" }) { name ->
+                Row(
+                    Modifier.fillMaxWidth().combinedClickable(onClick = { folder = name }, onLongClick = { onFolderMenu(name) { folder = "" } })
+                        .padding(start = Gutter, end = 16.dp, top = 11.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Folder, null, tint = c.accent, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    androidx.compose.material3.Text(name, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Text("${library.bookmarks.count { it.folder == name }}", style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+            }
+        }
+        items(shown, key = { it.url }) { b ->
+            var dragged by remember { mutableStateOf(0f) }
+            var handleTop by remember { mutableStateOf(0f) }
+            Box(Modifier.animateItem()) {
+                LibraryRow(
+                    title = b.title, url = b.url, onOpen = { onOpen(b.url) }, onDelete = null, onHold = { onMenu(b) },
+                    handle = if (sort == 0 && !searching) {
+                        {
+                            Icon(
+                                Icons.Rounded.DragHandle, "Reorder", tint = c.tertiaryLabel,
+                                modifier = Modifier.padding(start = 6.dp).size(30.dp).padding(4.dp)
+                                    .onGloballyPositioned { handleTop = it.positionInRoot().y }
+                                    .pointerInput(b.url) {
+                                    detectVerticalDragGestures(onDragEnd = { dragged = 0f; carried = null }, onDragCancel = { dragged = 0f; carried = null }) { change, dy ->
+                                        change.consume()
+                                        carried = b.url
+                                        finger = handleTop + change.position.y
+                                        dragged += dy
+                                        if (dragged > rowHeight * 0.6f && library.moveBookmark(b.url, 1)) dragged -= rowHeight
+                                        if (dragged < -rowHeight * 0.6f && library.moveBookmark(b.url, -1)) dragged += rowHeight
+                                    }
+                                },
+                            )
+                        }
+                    } else null,
+                )
+            }
+        }
+        item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+    }
+}
+
+@Composable
+private fun EditBookmark(bookmark: Bookmark, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val library = LocalStore.current.library
+    var title by remember(bookmark) { mutableStateOf(bookmark.title) }
+    var url by remember(bookmark) { mutableStateOf(bookmark.url) }
+    var folder by remember(bookmark) { mutableStateOf(bookmark.folder ?: "") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val top = I18n.tr("None", LocalLang.current)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.elevated,
+        title = { Text("Edit Bookmark", style = AppTheme.type.headline, color = c.label) },
+        text = {
+            Column {
+                SheetField("Name", title) { title = it }
+                Spacer(Modifier.height(8.dp))
+                SheetField("Address", url) { url = it }
+                Spacer(Modifier.height(12.dp))
+                Text("Folder", style = AppTheme.type.footnote, color = c.secondaryLabel)
+                Spacer(Modifier.height(6.dp))
+                PickRow(listOf("" to top) + library.folders().map { it to it }, folder) { folder = it }
+            }
+        },
+        confirmButton = {
+            Text("Save", style = AppTheme.type.headline, color = c.accent, modifier = Modifier.clickable {
+                // Left where it was: say nothing about folders, as before.
+                val place = if (folder.isEmpty() && bookmark.folder == null) null else folder
+                if (library.editBookmark(bookmark, title, url, place)) onDismiss()
+                else localToast(context, "That address is already bookmarked", android.widget.Toast.LENGTH_SHORT).show()
+            }.padding(8.dp))
+        },
+        dismissButton = { Text("Cancel", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp)) },
+    )
 }
 
 /** An icon-only segment; the selected one widens and slides its name out. */
@@ -251,13 +456,24 @@ private fun RowScope.Segment(label: String, icon: ImageVector, selected: Boolean
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryRow(title: String, url: String, onOpen: () -> Unit, onDelete: (() -> Unit)?, time: String? = null) {
+private fun LibraryRow(
+    title: String, url: String, onOpen: () -> Unit, onDelete: (() -> Unit)?, time: String? = null,
+    onHold: (() -> Unit)? = null, picked: Boolean? = null, handle: (@Composable () -> Unit)? = null,
+) {
     val c = AppTheme.colors
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = Gutter, end = 10.dp, top = 11.dp, bottom = 11.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onHold)
+            .padding(start = Gutter, end = 10.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (picked != null) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(if (picked) c.accent else c.tertiaryLabel.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                if (picked) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+        }
         SiteIcon(url, Modifier.size(38.dp), corner = 9.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
@@ -283,6 +499,7 @@ private fun LibraryRow(title: String, url: String, onOpen: () -> Unit, onDelete:
             Icon(Icons.Rounded.Close, "Remove", tint = c.tertiaryLabel, modifier = Modifier.size(18.dp))
         }
         }
+        handle?.invoke()
     }
 }
 

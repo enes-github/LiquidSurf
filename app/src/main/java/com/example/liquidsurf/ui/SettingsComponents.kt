@@ -119,7 +119,7 @@ internal val ClearRanges = listOf(
 @Composable
 internal fun ClearDataDialog(
     onDismiss: () -> Unit,
-    onClear: (history: Boolean, cookies: Boolean, cache: Boolean, since: Long) -> Unit,
+    onClear: (history: Boolean, cookies: Boolean, cache: Boolean, since: Long, everywhere: Boolean) -> Unit,
 ) {
     val c = AppTheme.colors
     val store = LocalStore.current
@@ -127,6 +127,7 @@ internal fun ClearDataDialog(
     var cookies by remember { mutableStateOf(true) }
     var cache by remember { mutableStateOf(true) }
     var rangeIdx by remember { mutableStateOf(0) }
+    var everywhere by remember { mutableStateOf(false) }
     val any = history || cookies || cache
 
     Box(
@@ -167,6 +168,19 @@ internal fun ClearDataDialog(
             CheckRow("History", "${store.library.history.size} entries", history) { history = !history }
             CheckRow("Cookies & Site Data", "Signs you out of sites", cookies) { cookies = !cookies }
             CheckRow("Cached Files", "Images and files saved for speed", cache) { cache = !cache }
+            if (cookies || cache) {
+                Text("The time range applies to history. Cookies and cached files are cleared completely.",
+                    style = AppTheme.type.caption, color = c.secondaryLabel, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (history && store.sync.signedIn) {
+                Spacer(Modifier.height(12.dp))
+                Text("Clear history from", style = AppTheme.type.footnote, color = c.secondaryLabel)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogButton("This Phone", filled = !everywhere, tint = if (!everywhere) c.accent else c.label, modifier = Modifier.weight(1f)) { everywhere = false }
+                    DialogButton("All Devices", filled = everywhere, tint = if (everywhere) c.accent else c.label, modifier = Modifier.weight(1f)) { everywhere = true }
+                }
+            }
 
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -174,7 +188,7 @@ internal fun ClearDataDialog(
                 DialogButton("Clear", filled = true, tint = Color(0xFFFF453A), enabled = any, modifier = Modifier.weight(1f)) {
                     val millis = ClearRanges[rangeIdx].second
                     val since = if (millis == 0L) 0L else System.currentTimeMillis() - millis
-                    onClear(history, cookies, cache, since)
+                    onClear(history, cookies, cache, since, everywhere)
                 }
             }
         }
@@ -335,7 +349,7 @@ internal fun SegmentedControl(options: List<String>, selected: Int, onSelect: (I
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (isSel) Color.White else c.label)
+                FitText(label, AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), if (isSel) Color.White else c.label, Modifier.fillMaxWidth().padding(horizontal = 4.dp))
             }
         }
     }

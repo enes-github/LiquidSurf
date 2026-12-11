@@ -23,27 +23,50 @@ data class ImportResult(val bookmarks: Int, val history: Int, val message: Strin
 
 // ------------------------------------------------------------------ bookmarks (HTML)
 
-private val ANCHOR = Regex("""<A\s+([^>]*?)>(.*?)</A>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val TOKEN = Regex("""<H3[^>]*>(.*?)</H3>|<DL[^>]*>|</DL>|<A\s+([^>]*?)>(.*?)</A>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val HREF = Regex("""HREF\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
 private val ADD_DATE = Regex("""ADD_DATE\s*=\s*"(\d+)"""", RegexOption.IGNORE_CASE)
+/** The wrappers browsers put around everything: not folders anyone made. */
+private val ROOTS = setOf("bookmarks bar", "other bookmarks", "mobile bookmarks", "bookmarks", "liquidsurf", "bookmarks toolbar", "favorites bar")
 
-fun parseBookmarksHtml(html: String): List<Bookmark> = ANCHOR.findAll(html).mapNotNull { m ->
-    val attrs = m.groupValues[1]
-    val url = HREF.find(attrs)?.groupValues?.get(1)?.let(::unescapeHtml) ?: return@mapNotNull null
-    if (!(url.startsWith("http://") || url.startsWith("https://"))) return@mapNotNull null
-    val title = unescapeHtml(m.groupValues[2].replace(Regex("<[^>]*>"), "")).trim().ifBlank { url }
-    val added = ADD_DATE.find(attrs)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L) ?: 0L
-    Bookmark(url, title, added)
-}.toList()
+/** Folders are one level here: whatever is nested deeper stays in the outer folder. */
+fun parseBookmarksHtml(html: String): List<Bookmark> {
+    val out = ArrayList<Bookmark>()
+    val inside = ArrayList<String?>()
+    var heading: String? = null
+    fun text(raw: String) = unescapeHtml(raw.replace(Regex("<[^>]*>"), "")).trim()
+    for (m in TOKEN.findAll(html)) {
+        val token = m.value.uppercase()
+        when {
+            token.startsWith("<H3") -> heading = text(m.groupValues[1])
+            token.startsWith("<DL") -> { inside.add(heading?.takeIf { it.lowercase() !in ROOTS && it.isNotEmpty() }); heading = null }
+            token.startsWith("</DL") -> inside.removeLastOrNull()
+            else -> {
+                val attrs = m.groupValues[2]
+                val url = HREF.find(attrs)?.groupValues?.get(1)?.let(::unescapeHtml) ?: continue
+                if (!(url.startsWith("http://") || url.startsWith("https://"))) continue
+                val added = ADD_DATE.find(attrs)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L) ?: 0L
+                out += Bookmark(url, text(m.groupValues[3]).ifBlank { url }, added, inside.firstOrNull { it != null })
+            }
+        }
+    }
+    return out
+}
 
 fun exportBookmarksHtml(bookmarks: List<Bookmark>): String = buildString {
     append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
     append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
     append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
     append("    <DT><H3>LiquidSurf</H3>\n    <DL><p>\n")
-    bookmarks.forEach { b ->
+    fun line(b: Bookmark, indent: String) {
         val secs = if (b.time > 0) b.time / 1000 else System.currentTimeMillis() / 1000
-        append("        <DT><A HREF=\"${escapeHtml(b.url)}\" ADD_DATE=\"$secs\">${escapeHtml(b.title)}</A>\n")
+        append("$indent<DT><A HREF=\"${escapeHtml(b.url)}\" ADD_DATE=\"$secs\">${escapeHtml(b.title)}</A>\n")
+    }
+    bookmarks.filter { it.folder.isNullOrEmpty() }.forEach { line(it, "        ") }
+    bookmarks.filter { !it.folder.isNullOrEmpty() }.groupBy { it.folder!! }.forEach { (name, list) ->
+        append("        <DT><H3>${escapeHtml(name)}</H3>\n        <DL><p>\n")
+        list.forEach { line(it, "            ") }
+        append("        </DL><p>\n")
     }
     append("    </DL><p>\n</DL><p>\n")
 }
