@@ -19,3 +19,7 @@ adb pull /sdcard/Android/data/<package>/files/shots
 ```
 
 Use a demo account with password sync on (and `PasswordSeed` for the sample logins). Never use the owner's phone. Pictures are 540 px wide JPEGs.
+
+## Check every picture before it is published
+
+Open each picture next to its caption and make sure it really shows that screen: no launcher, no voice-search screen, no half-open menu. `GalleryShots` only saves a picture when the screen's title is visible (`shot(name, title)`), but a title check is not a substitute for looking. Retake anything wrong; never publish a guess.

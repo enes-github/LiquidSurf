@@ -19,7 +19,13 @@ class GalleryShots {
     private fun up() { device.swipe(540, 1800, 540, 700, 22); settle(900) }
     private fun down() { device.swipe(540, 700, 540, 1800, 22); settle(900) }
     private fun back() { device.pressBack(); settle(1100) }
-    private fun shot(name: String) = Harness.shot(name)
+    /** A picture is only kept if the screen it is meant to show really is on screen (its title is visible). A wrong one is worse than none. */
+    private fun shot(name: String, title: String? = null) {
+        if (title != null && device.wait(Until.hasObject(By.text(title)), 3000) != true) {
+            android.util.Log.w("GalleryShots", "NOT SAVED $name: '$title' is not on screen"); return
+        }
+        Harness.shot(name)
+    }
     /** Find the text, wait for the screen to stop moving, and tap where it is: a found element goes stale while a sheet animates. */
     private fun tapContaining(text: String, timeout: Long = 4000): Boolean {
         repeat(3) {
@@ -75,6 +81,19 @@ class GalleryShots {
     @Test fun takeThem() {
         Harness.prepare()
 
+        // `-e only signin -e user <name> -e pass <password>`: signs the app in to a demo account (once, before the other sections).
+        section("signin") {
+            val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+            freshStart(); openSettings(onPage = false)
+            tapContaining("YılanSoft Account"); settle(1800)
+            Harness.shot("zz-signin-form")
+            // The two fields: tap inside each (the hint text is not the field), then type.
+            Harness.tapAt(300, 554); settle(1200); device.executeShellCommand("input text ${args.getString("user")}"); settle(800)
+            Harness.tapAt(300, 684); settle(1200); device.executeShellCommand("input text ${args.getString("pass")}"); settle(800)
+            Harness.shot("zz-signin-typed")
+            device.findObjects(By.text("Sign In")).lastOrNull()?.let { val c = it.visibleCenter; device.click(c.x, c.y) }
+            settle(9000); Harness.shot("zz-signin-after")
+        }
         section("start") {
             freshStart()
             shot("01-start"); up(); shot("01-start-2"); down()
@@ -82,30 +101,35 @@ class GalleryShots {
         }
         section("settings") {
             freshStart(); openSettings(onPage = false)
-            shot("02-settings"); up(); shot("02-settings-2"); down()
-            tap("Appearance"); settle(1500); shot("03-appearance"); up(); shot("03-appearance-2"); back()
-            tap("Toolbar & Gestures"); settle(1500); shot("04-toolbar"); up(); shot("04-toolbar-2"); back()
-            tap("Privacy & Security"); settle(1500); shot("05-privacy"); up(); shot("05-privacy-2"); back()
-            tap("Site Settings"); settle(1500); shot("06-site-settings"); back()
-            tap("Downloads"); settle(1500); shot("07-downloads-settings"); back()
-            tap("Safety Check"); settle(1800); shot("08-safety-check"); back()
-            tap("Start Page"); settle(1500); shot("09-start-settings"); up(); shot("09-start-settings-2"); up(); shot("09-start-settings-3"); back()
+            shot("02-settings", "Settings"); up(); shot("02-settings-2"); down()
+            tap("Appearance"); settle(1500); shot("03-appearance", "Appearance"); up(); shot("03-appearance-2", "Background"); back()
+            tap("Toolbar & Gestures"); settle(1500); shot("04-toolbar", "Toolbar & Gestures"); up(); shot("04-toolbar-2"); back()
+            tap("Privacy & Security"); settle(1500); shot("05-privacy", "Privacy & Security"); up(); shot("05-privacy-2"); back()
+            tap("Site Settings"); settle(1500); shot("06-site-settings", "Site Settings"); back()
+            tap("Downloads"); settle(1500); shot("07-downloads-settings", "Downloads"); back()
+            tap("Safety Check"); settle(1800); shot("08-safety-check", "Safety Check"); back()
+            tap("Start Page"); settle(1500); shot("09-start-settings", "Start Page"); up(); shot("09-start-settings-2"); up(); shot("09-start-settings-3"); back()
             closeSheet()
         }
         section("passwords") {
             freshStart(); openSettings(onPage = false)
-            tap("Autofill & Passwords"); settle(1500); shot("10-autofill")
-            tapContaining("Saved Passwords"); settle(1800); shot("11-passwords")
-            up(); shot("12-passwords-sync")
-            tap("Add Another Device"); settle(1200); shot("13-sync-add-device")
-            tap("Show a Code"); settle(5000); shot("14-sync-show-code")
+            tap("Autofill & Passwords"); settle(1500); shot("10-autofill", "Autofill & Passwords")
+            tapContaining("Saved Passwords"); settle(1800); shot("11-passwords", "Saved Passwords")
+            up()
+            if (device.wait(Until.hasObject(By.text("Add Another Device")), 1500) != true) {   // sync is off: switch it on
+                device.findObject(By.text("Sync Passwords"))?.let { val y = it.visibleCenter.y; Harness.tapAt(916, y) }   // the switch is at the right of its row
+                settle(1800); tap("Turn On", 3000); settle(7000)
+            }
+            shot("12-passwords-sync", "Sync Passwords")
+            tap("Add Another Device"); settle(1200); shot("13-sync-add-device", "Add Another Device")
+            tap("Show a Code"); settle(5000); shot("14-sync-show-code", "Show a Code")
             tap("Cancel"); settle(1000)
             closeSheet()
         }
         section("account") {
             freshStart(); openSettings(onPage = false)
             tapContaining("Syncing your browser"); settle(2000)
-            shot("15-account"); up(); shot("15-account-2")
+            shot("15-account", "Manage Account"); up(); shot("15-account-2")
             closeSheet()
         }
         section("page") {
