@@ -240,12 +240,13 @@ fun SettingsScreen(
             ClearDataDialog(
                 onDismiss = { clearOpen = false },
                 onClear = { history, cookies, cache, since, everywhere ->
+                    // Before the history goes: the sites you visited in the range are what the cookies are cleared by.
+                    if (cookies) model.clearCookiesSince(store.library.history.toList(), since)
                     if (history) {
                         // "This Phone": tell sync these were not deleted by you, so other devices keep them.
                         if (!everywhere) store.sync.keepOnAccount(store.library.history.filter { since <= 0L || it.time >= since })
                         store.library.clearHistory(since)
                     }
-                    if (cookies) model.clearCookies()
                     if (cache) model.clearCache()
                     clearOpen = false
                 },

@@ -54,7 +54,6 @@ class SyncManager(
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf("")
     var lastSync by mutableStateOf(prefs.getLong("sync_last", 0L)); private set
-    var loginsOn by mutableStateOf(secrets.get("logins") != null); private set
 
     // Saved passwords, end-to-end encrypted (docs/PASSWORD_SYNC.md): a random vault key lives only on devices.
     var vaultOn by mutableStateOf(secrets.get("vault") != null); private set
@@ -111,7 +110,6 @@ class SyncManager(
         var cursor = 0L
         val shadow = HashMap<String, SyncRules.Shadow>()
         val tabs = HashMap<String, JSONObject>()
-        val cookieHosts = HashSet<String>()
     }
 
     private val file = File(appContext.filesDir, "yilan_sync.json")
@@ -123,7 +121,6 @@ class SyncManager(
             s.cursor = o.optLong("cursor")
             o.optJSONObject("shadow")?.let { m -> m.keys().forEach { k -> val a = m.getJSONArray(k); s.shadow[k] = SyncRules.Shadow(a.getString(0), a.optLong(1)) } }
             o.optJSONObject("tabs")?.let { m -> m.keys().forEach { k -> s.tabs[k] = m.getJSONObject(k) } }
-            o.optJSONArray("hosts")?.let { a -> for (i in 0 until a.length()) s.cookieHosts += a.getString(i) }
         }
     }
 
@@ -131,7 +128,6 @@ class SyncManager(
         val o = JSONObject().put("cursor", state.cursor)
         o.put("shadow", JSONObject().also { m -> state.shadow.forEach { (k, v) -> m.put(k, JSONArray().put(v.hash).put(v.time)) } })
         o.put("tabs", JSONObject().also { m -> state.tabs.forEach { (k, v) -> m.put(k, v) } })
-        o.put("hosts", JSONArray(state.cookieHosts.toList()))
         val temp = File(file.path + ".tmp")
         temp.writeText(o.toString())
         temp.renameTo(file)
@@ -174,7 +170,7 @@ class SyncManager(
         // A different account starts from nothing: none of the old one's bookkeeping applies.
         if (!name.equals(prefs.getString("ys_name", ""), ignoreCase = true)) {
             startOver()
-            secrets.put("logins", null); loginsOn = false
+            secrets.put("logins", null)
         }
         token = reply.getString("token")
         secrets.put("token", token!!.toByteArray())
@@ -216,7 +212,6 @@ class SyncManager(
         secrets.put("token", null)
         secrets.put("logins", null)
         secrets.put("vault", null)
-        loginsOn = false
         vaultOn = false; vaultExists = false; pairing = null; invite = null
         pairRequests.clear(); pairReplies.clear()
         signedIn = false
@@ -284,36 +279,6 @@ class SyncManager(
         }
     }
 
-    // ----------------------------------------------------------- website sign-ins
-
-    /**
-     * Turns website sign-ins on. They are locked with the same vault key as the saved passwords (no passphrase),
-     * so this also starts password sync if this is the first device. Returns what went wrong, or null.
-     */
-    suspend fun enableLogins(): String? {
-        if (!LoginVault.supported()) return "Update Android System WebView to sync website sign-ins"
-        if (!signedIn) return "Sign in to your YılanSoft account first"
-        if (secrets.get("vault") == null) {
-            if (vaultExists) return "Connect this device in Autofill & Passwords first: sign-ins use the same key as your passwords"
-            enableVault()?.let { return it }
-        }
-        val key = secrets.get("vault") ?: return "Something went wrong. Try again"
-        lock.withLock {
-            secrets.put("logins", key)
-            // Read everything again, so sign-ins stored earlier arrive now.
-            state.cursor = 0
-            state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
-            save()
-            withContext(Dispatchers.Main) { loginsOn = true }
-        }
-        return null
-    }
-
-    fun disableLogins() {
-        secrets.put("logins", null)
-        loginsOn = false
-    }
-
     // ----------------------------------------------------------- saved passwords
 
     private fun queueRecord(kind: String, key: String, value: JSONObject?, deleted: Boolean = false) {
@@ -344,7 +309,6 @@ class SyncManager(
     /** Stops syncing passwords on this device. What is on the account stays there; the other devices go on. */
     fun disableVault() {
         secrets.put("vault", null)
-        disableLogins()
         vaultOn = false
         pairing = null
         forgetPasswordShadows()
@@ -516,7 +480,7 @@ class SyncManager(
     private class Record(val local: SyncRules.Local, val value: () -> JSONObject)
 
     /** Everything on this phone, as records. Call on the main thread. */
-    private fun collect(cookies: Map<String, String>, key: ByteArray?, vault: ByteArray? = null): Map<String, Record> {
+    private fun collect(vault: ByteArray? = null): Map<String, Record> {
         val out = HashMap<String, Record>()
         fun add(kind: String, name: String, value: JSONObject, time: Long = 0L) {
             out[SyncRules.id(kind, name)] = Record(SyncRules.Local(SyncRules.hash(canonical(value)), time)) { value }
@@ -536,10 +500,6 @@ class SyncManager(
                 out[SyncRules.id("ls.password", VaultCrypto.recordKey(vault, l.host, l.username))] = Record(SyncRules.Local(SyncRules.hash(canonical(plain)))) { VaultLogins.seal(vault, plain) }
             }
         }
-        if (key != null) cookies.forEach { (host, plain) ->
-            // Compared by the plain text: the sealed form differs every time.
-            out[SyncRules.id("ls.cookie", SyncRules.hash(host))] = Record(SyncRules.Local(SyncRules.hash(plain))) { LoginVault.seal(key, plain) }
-        }
         return out
     }
 
@@ -547,21 +507,6 @@ class SyncManager(
 
     /** The same content always gives the same text, whatever order the keys came in. */
     private fun canonical(o: JSONObject): String = o.keys().asSequence().sorted().joinToString("|") { "$it=${o.get(it)}" }
-
-    /** Sites worth looking at for sign-ins: what you visit, keep and have open. */
-    private fun cookieHosts(): Set<String> {
-        fun host(url: String) = runCatching { Uri.parse(url).takeIf { it.scheme == "https" }?.host }.getOrNull()
-        val out = LinkedHashSet<String>()
-        localTabs.forEach { t -> host(t.url)?.let(out::add) }
-        library.bookmarks.forEach { b -> host(b.url)?.let(out::add) }
-        favorites.items.forEach { f -> host(f.url)?.let(out::add) }
-        for (h in library.history) { if (out.size >= 300) break; host(h.url)?.let(out::add) }
-        out += state.cookieHosts
-        return out
-    }
-
-    private fun readCookies(hosts: Set<String>): Map<String, String> =
-        hosts.mapNotNull { h -> LoginVault.read(h)?.let { h to it } }.toMap()
 
     private fun json(value: SharedTabs.Value): JSONObject = when (value) {
         is SharedTabs.Pin -> JSONObject().put("u", value.url).put("t", value.title)
@@ -597,42 +542,28 @@ class SyncManager(
             save()
             prefs.edit().putBoolean("sync_shared", true).apply()
         }
-        // Sign-ins used to be locked with a passphrase; they now use the vault key. Old passphrase sign-ins stop here
-        // (they would not open any more) and can be turned on again.
-        if (!prefs.getBoolean("logins_vault_key", false)) {
-            val old = secrets.get("logins")
-            val current = secrets.get("vault")
-            if (old != null) {
-                if (current == null) { secrets.put("logins", null); withContext(Dispatchers.Main) { loginsOn = false } }
-                else if (!old.contentEquals(current)) { secrets.put("logins", current); state.cursor = 0 }
-                state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
-            }
-            prefs.edit().putBoolean("logins_vault_key", true).apply()
-            save()
-        }
-        val key = secrets.get("logins")
+        // Website sign-ins are not synced any more (websites refuse a session that moved to another device).
+        // What an earlier version stored here is dropped; the records it sent are deleted from the account below.
+        if (secrets.get("logins") != null) secrets.put("logins", null)
         val vault = secrets.get("vault")
         val (incoming, cursor) = pull(state.cursor)
         takePairing(incoming)
-        val hosts = HashSet(if (key != null) withContext(Dispatchers.Main) { cookieHosts() } else emptySet())
 
         // --- take in what other devices changed
-        var cookies = readCookies(hosts)
         withContext(Dispatchers.Main) {
-            val before = collect(cookies, key, vault)
+            val before = collect(vault)
             val applied = ArrayList<JSONObject>()
             for (r in incoming) {
                 val kind = r.getString("kind")
                 val name = r.getString("key")
                 val deleted = r.optBoolean("deleted")
                 if (kind == "ls.tab") { if (deleted) state.tabs.remove(name) else state.tabs[name] = r.getJSONObject("value"); continue }
-                if (kind == "ls.send" || kind == "ls.pair" || (kind == "ls.cookie" && key == null) || (kind == "ls.password" && vault == null)) continue
+                if (kind == "ls.send" || kind == "ls.pair" || kind == "ls.cookie" || (kind == "ls.password" && vault == null)) continue
                 val id = SyncRules.id(kind, name)
                 if (SyncRules.accepts(before[id]?.local, state.shadow[id])) applied += r
             }
-            hosts += apply(applied, key, vault)
-            cookies = readCookies(hosts)
-            val after = collect(cookies, key, vault)
+            apply(applied, vault)
+            val after = collect(vault)
             for (r in applied) {
                 val id = SyncRules.id(r.getString("kind"), r.getString("key"))
                 val here = after[id]
@@ -645,9 +576,8 @@ class SyncManager(
         deliver(incoming)
 
         // --- send what changed here
-        state.cookieHosts.clear(); state.cookieHosts += cookies.keys
         val (local, changes) = withContext(Dispatchers.Main) {
-            val local = collect(cookies, key, vault)
+            val local = collect(vault)
             val floor = if (library.history.size >= HISTORY_CAP) library.history.last().time else 0L
             local to SyncRules.changes(local.mapValues { it.value.local }, state.shadow, floor)
         }
@@ -729,10 +659,8 @@ class SyncManager(
         showDevices()
     }
 
-    /** Returns the sites whose sign-ins arrived. */
-    private fun apply(records: List<JSONObject>, key: ByteArray?, vault: ByteArray? = null): Set<String> {
-        val hosts = HashSet<String>()
-        if (records.isEmpty()) return hosts
+    private fun apply(records: List<JSONObject>, vault: ByteArray? = null) {
+        if (records.isEmpty()) return
         fun of(kind: String) = records.filter { it.getString("kind") == kind }
         library.applySync(of("ls.bookmark"), of("ls.reading"), of("ls.history"))
         favorites.applySync(of("ls.favorite"))
@@ -742,13 +670,6 @@ class SyncManager(
         if (shared.isNotEmpty()) board?.let { b ->
             SharedTabs.apply(b, shared.map(::incomingTabs), state.shadow.keys.mapTo(HashSet()) { SyncRules.keyOf(it) })
         }
-        if (key != null) of("ls.cookie").filter { !it.optBoolean("deleted") }.forEach { r ->
-            LoginVault.open(key, r.getJSONObject("value"))?.let { plain ->
-                LoginVault.write(plain)
-                hosts += JSONObject(plain).getString("host")
-            }
-        }
-        return hosts
     }
 
     private suspend fun deliver(incoming: List<JSONObject>) {

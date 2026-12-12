@@ -832,8 +832,8 @@ private val Faq = listOf(
     "How do I sync with another phone?" to "Open Settings on both and tap your account at the top, then sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.",
     "Where are my passwords?" to "Settings → Autofill & Passwords → Saved Passwords. They stay on this phone, locked with a key that never leaves it. Import a Google or Chrome .csv there too.",
     "Is this the same account as LiquidTube?" to "Yes. One YılanSoft account works in both apps. Each app keeps its own data.",
-    "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send. Website sign-ins only if you turn them on.",
-    "Can the server read my website sign-ins?" to "No. They are encrypted on your phone with the same key as your saved passwords, which never leaves your devices. If you lose every device, they can't be recovered.",
+    "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.",
+    "Can the server read my saved passwords?" to "No. They are encrypted on your phone with a key that never leaves your devices. If you lose every device, they can't be recovered.",
     "I forgot my password." to "Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
     "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.",
     "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
@@ -990,7 +990,7 @@ internal fun ColumnScope.AboutPage() {
     val updatePrefs = LocalStore.current.settings
     GroupLabel("Startup")
     Group {
-        ToggleRow("Check for Updates Automatically", "Look for a new version when the app starts", updatePrefs.autoUpdateCheck) { updatePrefs.updateAutoUpdateCheck(it) }
+        ToggleRow("Check for Updates Automatically", "Look for a new version every few hours and when the app starts, and tell me", updatePrefs.autoUpdateCheck) { updatePrefs.updateAutoUpdateCheck(it) }
     }
     GroupLabel("Updates")
     Group {

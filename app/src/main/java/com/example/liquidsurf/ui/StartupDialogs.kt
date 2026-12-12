@@ -167,9 +167,11 @@ private fun UpdateDialog(info: UpdateState.Available, onLater: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text("LiquidSurf ${info.version.removePrefix("v")}" + if (info.size > 0) " · %.1f MB".format(info.size / 1048576.0) else "",
             style = AppTheme.type.subhead, color = c.secondaryLabel)
-        if (info.notes.isNotBlank()) {
+        val choice = LocalStore.current.settings.appLanguage
+        val notes = remember(info.notes, choice) { com.example.liquidsurf.data.ReleaseNotes.forLanguage(info.notes, Languages.effective(choice)) }
+        if (notes.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
-            Text(info.notes.replace("**", "").replace("## ", ""), style = AppTheme.type.subhead, color = c.secondaryLabel,
+            Text(notes, style = AppTheme.type.subhead, color = c.secondaryLabel,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
         }
         Spacer(Modifier.height(20.dp))

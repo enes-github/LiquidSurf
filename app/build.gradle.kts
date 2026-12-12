@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.5.0"
+        versionCode = 22
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.play.code.scanner)
     implementation("androidx.fragment:fragment:1.8.9")
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.work)
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded copies too.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Draws the QR code a device shows to be let into the password sync (reading one uses the code scanner above).

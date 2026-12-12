@@ -248,14 +248,6 @@ internal fun ColumnScope.AccountSyncPage() {
         }
         Note("Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.")
 
-        GroupLabel("Website Sign-ins")
-        Group {
-            ToggleRow("Stay Signed In Everywhere", "Sync website sign-ins, encrypted", sync.loginsOn, enabled = !busy) { on ->
-                error = null
-                if (on) work({ sync.enableLogins() }) { controller?.syncNow() } else sync.disableLogins()
-            }
-        }
-        Note("Your sign-ins are locked on this phone with the same key as your saved passwords before they are sent, so the server can't read them. Turning this on also turns on Sync Passwords. Covers sites in your history, bookmarks and open tabs.")
         Problem()
 
         GroupLabel("Account")

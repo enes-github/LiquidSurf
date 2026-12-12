@@ -169,8 +169,15 @@ internal fun ClearDataDialog(
             CheckRow("Cookies & Site Data", "Signs you out of sites", cookies) { cookies = !cookies }
             CheckRow("Cached Files", "Images and files saved for speed", cache) { cache = !cache }
             if (cookies || cache) {
-                Text("The time range applies to history. Cookies and cached files are cleared completely.",
-                    style = AppTheme.type.caption, color = c.secondaryLabel, modifier = Modifier.padding(top = 4.dp))
+                val ranged = ClearRanges[rangeIdx].second > 0L
+                val note = when {
+                    !ranged -> null
+                    cookies && !com.example.liquidsurf.web.PrivateProfile.siteCookies ->
+                        "Your Android System WebView is too old to clear cookies by time, so they are cleared completely. Update it to use the time range."
+                    cookies -> "Cookies are removed for the sites you visited in this time range. Cached files are always cleared completely, because the web engine can't clear them by time."
+                    else -> "Cached files are always cleared completely, because the web engine can't clear them by time."
+                }
+                if (note != null) Text(note, style = AppTheme.type.caption, color = c.secondaryLabel, modifier = Modifier.padding(top = 4.dp))
             }
             if (history && store.sync.signedIn) {
                 Spacer(Modifier.height(12.dp))

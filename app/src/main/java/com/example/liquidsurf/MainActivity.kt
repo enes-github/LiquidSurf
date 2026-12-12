@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
         // Swiping the app away skips onDestroy, so "Clear Data on Exit" is also done on the next fresh start.
         if (savedInstanceState == null && !running && store.settings.clearOnExit) clearBrowsingData()
         running = true
+        com.example.liquidsurf.data.UpdateAlerts.init(this)
         com.example.liquidsurf.data.Usage.init(
             application,
             isEnabled = { getSharedPreferences("liquidsurf", MODE_PRIVATE).getBoolean("usageData", true) },

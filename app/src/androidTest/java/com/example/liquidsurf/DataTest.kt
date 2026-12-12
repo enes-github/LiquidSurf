@@ -11,7 +11,6 @@ import com.example.liquidsurf.data.FavoritesStore
 import com.example.liquidsurf.data.HISTORY_CAP
 import com.example.liquidsurf.data.HistoryEntry
 import com.example.liquidsurf.data.Library
-import com.example.liquidsurf.data.LoginVault
 import com.example.liquidsurf.data.SecretBox
 import com.example.liquidsurf.data.Session
 import com.example.liquidsurf.data.UpdateManager
@@ -229,16 +228,12 @@ class DataTest {
         assertEquals(fresh.searchEngineIndex, changed.searchEngineIndex)
     }
 
-    @Test fun secretsAreSealedAndLoginsNeedTheRightKey() {
+    @Test fun secretsAreSealed() {
         val box = SecretBox(Harness.context)
         box.put("t", "secret".toByteArray())
         assertEquals("secret", String(box.get("t")!!))
         box.put("t", null)
         assertNull(box.get("t"))
-        val key = com.example.liquidsurf.data.VaultCrypto.newKey()
-        val sealed = LoginVault.seal(key, "cookies")
-        assertEquals("cookies", LoginVault.open(key, sealed))
-        assertNull(LoginVault.open(com.example.liquidsurf.data.VaultCrypto.newKey(), sealed))
     }
 
     @Test fun versionsAndDays() {

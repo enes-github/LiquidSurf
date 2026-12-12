@@ -142,6 +142,16 @@ class GalleryShots {
             tap("Favorite"); settle(2000)
             openMenu(onPage = true); shot("22-menu-favorited")
         }
+        section("send") {
+            freshStart()
+            Harness.launch(url = "https://en.wikipedia.org/wiki/Aurora")
+            settle(18000)
+            if (device.hasObject(By.textContains("has an app"))) { Harness.tapAt(1008, 134); settle(1500) }
+            openMenu(onPage = true)
+            device.swipe(700, 1500, 700, 600, 30); settle(1500)
+            tap("Send to My Devices"); settle(3000)
+            shot("32-sync-send", "Send to Device")
+        }
         section("reader") {
             Harness.launch(url = "https://en.wikipedia.org/wiki/Aurora")
             settle(18000)

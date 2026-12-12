@@ -1429,6 +1429,13 @@ class BrowserModel(
         runCatching { PrivateProfile.clearUserData() }
     }
 
+    /** Cookies of the sites visited since [since], and of the pages open now. Every cookie if the engine can't do it by site. */
+    fun clearCookiesSince(history: List<com.example.liquidsurf.data.HistoryEntry>, since: Long) {
+        if (since <= 0L || !PrivateProfile.siteCookies) return clearCookies()
+        val open = tabs.filter { !it.incognito }.map { it.url }
+        runCatching { PrivateProfile.clearSites(com.example.liquidsurf.data.SiteCookies.hostsSince(history, since, open)) }
+    }
+
     /** Keep the open pages' last look for the next launch. */
     fun savePreviews() {
         persist()

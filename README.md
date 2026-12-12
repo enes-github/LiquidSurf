@@ -134,7 +134,7 @@ A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show e
 </p>
 
 ### ☁️ Sync, import and updates
-- **YılanSoft account sync** between your devices: bookmarks, reading list, history, favorites, settings, open tabs, sent pages, and optionally website sign-ins and saved passwords, end-to-end encrypted with a key that stays on your devices (no passphrase).
+- **YılanSoft account sync** between your devices: bookmarks, reading list, history, favorites, settings, open tabs, sent pages, and optionally saved passwords, end-to-end encrypted with a key that stays on your devices (no passphrase).
 - **Import** a Chrome bookmarks file or a Google Takeout archive; **export** your bookmarks and history.
 - **Automatic update check** with in-place installation from GitHub, and a crash report you send only if you choose.
 

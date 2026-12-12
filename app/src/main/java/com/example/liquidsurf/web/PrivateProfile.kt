@@ -2,6 +2,7 @@ package com.example.liquidsurf.web
 
 import android.webkit.CookieManager
 import android.webkit.WebView
+import androidx.webkit.CookieManagerCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -44,6 +45,20 @@ object PrivateProfile {
         if (private) return cookies()
         val own = user?.takeIf { supported }?.let { n -> runCatching { ProfileStore.getInstance().getOrCreateProfile(n).cookieManager }.getOrNull() }
         return own ?: CookieManager.getInstance()
+    }
+
+    /** Cookies can be removed site by site (needs a current Android System WebView). */
+    val siteCookies: Boolean get() = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO) }.getOrDefault(false)
+
+    /** Removes the cookies of these sites from the current normal profile, and nothing else. */
+    fun clearSites(hosts: Collection<String>) {
+        val jar = jar(false)
+        for (host in hosts) {
+            val url = "https://$host/"
+            val info = runCatching { CookieManagerCompat.getCookieInfo(jar, url) }.getOrDefault(emptyList())
+            com.example.liquidsurf.data.SiteCookies.expiries(info).forEach { jar.setCookie(url, it) }
+        }
+        jar.flush()
     }
 
     /** Everything the current normal profile stored in the engine. */

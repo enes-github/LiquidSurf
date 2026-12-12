@@ -55,7 +55,12 @@ object UpdateManager {
 
     suspend fun check(context: Context) {
         state = UpdateState.Checking
-        state = withContext(Dispatchers.IO) {
+        state = fetchLatest(context)
+    }
+
+    /** What GitHub's newest release means for this install. Touches no screen state, so a background job can use it. */
+    suspend fun fetchLatest(context: Context): UpdateState {
+        return withContext(Dispatchers.IO) {
             runCatching {
                 val c = (URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000; readTimeout = 15000
