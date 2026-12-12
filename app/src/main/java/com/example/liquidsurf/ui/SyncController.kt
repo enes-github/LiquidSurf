@@ -39,7 +39,7 @@ class SyncController(
     /** Asks which of the user's devices should get a page. */
     fun sendPage(url: String, title: String) {
         if (!manager.enabled) {
-            localToast(context, "Sign in under Settings → Account & Sync first", Toast.LENGTH_SHORT).show()
+            localToast(context, "Sign in from your account at the top of Settings first", Toast.LENGTH_SHORT).show()
             return
         }
         picking = com.example.liquidsurf.data.SavedTab(url, title)

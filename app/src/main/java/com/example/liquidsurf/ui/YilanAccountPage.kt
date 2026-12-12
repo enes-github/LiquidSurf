@@ -226,11 +226,8 @@ internal fun ColumnScope.AccountSyncPage() {
                 else -> work({ sync.signIn(name, password, create) }) { controller?.syncNow() }
             }
         }
-        Group {
-            ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() }
-            RowDivider()
-            ActionRow("Manage Account", Icons.Rounded.Email) { manageAccount(context) }
-        }
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { ManageAccountPill { manageAccount(context) } }
+        Group { ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() } }
         Note("Forgotten passwords are reset there. The email can land in your spam folder.")
         Note("One account for all YılanSoft apps. In a computer browser, open yilansoft.com/liquidtube/webplayer, sign in and choose \"Sign in a phone\" to get a code.")
     } else {
@@ -239,6 +236,8 @@ internal fun ColumnScope.AccountSyncPage() {
             Spacer(Modifier.height(10.dp))
             androidx.compose.material3.Text(sync.account, style = AppTheme.type.title2, color = c.label)
             Text("YılanSoft Account", style = AppTheme.type.footnote, color = c.secondaryLabel)
+            Spacer(Modifier.height(12.dp))
+            ManageAccountPill { manageAccount(context) }
         }
 
         GroupLabel("Sync")
@@ -250,39 +249,18 @@ internal fun ColumnScope.AccountSyncPage() {
         Note("Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.")
 
         GroupLabel("Website Sign-ins")
-        var setting by remember { mutableStateOf(false) }
-        var passphrase by remember { mutableStateOf("") }
-        var repeat by remember { mutableStateOf("") }
-        Column(Modifier.animateContentSize()) {
-            Group {
-                ToggleRow("Stay Signed In Everywhere", "Sync website sign-ins, encrypted", sync.loginsOn || setting) { on ->
-                    if (on) setting = true else { setting = false; sync.disableLogins() }
-                    error = null
-                }
-                if (setting && !sync.loginsOn) {
-                    RowDivider()
-                    Field(passphrase, { passphrase = it }, "Passphrase for sign-ins", secret = true)
-                    RowDivider()
-                    Field(repeat, { repeat = it }, "Repeat passphrase", secret = true)
-                    RowDivider()
-                    BigButton(if (busy) "One moment…" else "Turn On", !busy) {
-                        when {
-                            passphrase.length < 8 -> error = "At least 8 characters"
-                            passphrase != repeat -> error = "The passwords don't match"
-                            else -> work({ sync.enableLogins(passphrase) }) { setting = false; passphrase = ""; repeat = ""; controller?.syncNow() }
-                        }
-                    }
-                }
+        Group {
+            ToggleRow("Stay Signed In Everywhere", "Sync website sign-ins, encrypted", sync.loginsOn, enabled = !busy) { on ->
+                error = null
+                if (on) work({ sync.enableLogins() }) { controller?.syncNow() } else sync.disableLogins()
             }
         }
-        Note("Cookies are locked on your phone with this passphrase before they are sent, so the server can't read them. Use the same passphrase on every device. If you forget it, they can't be recovered. Covers sites in your history, bookmarks and open tabs.")
+        Note("Your sign-ins are locked on this phone with the same key as your saved passwords before they are sent, so the server can't read them. Turning this on also turns on Sync Passwords. Covers sites in your history, bookmarks and open tabs.")
         Problem()
 
         GroupLabel("Account")
         Column(Modifier.animateContentSize()) {
             Group {
-                ActionRow("Manage Account", Icons.Rounded.Email, chip = c.accent) { manageAccount(context) }
-                RowDivider()
                 ActionRow("Sign In a Browser (Scan QR)", Icons.Rounded.QrCodeScanner, chip = c.accent) { scan() }
             }
         }
@@ -324,4 +302,14 @@ internal fun ColumnScope.AccountSyncPage() {
 /** Email, confirmation and forgotten passwords are on the website; opened in this browser. */
 private fun manageAccount(context: android.content.Context) {
     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://yilansoft.com/accounts")).setPackage(context.packageName))
+}
+
+/** The same pill as LiquidTube's account page. */
+@Composable
+private fun ManageAccountPill(onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(c.accent.copy(alpha = 0.16f)).clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Manage Account", style = AppTheme.type.headline, color = c.accent) }
 }

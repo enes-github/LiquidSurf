@@ -229,16 +229,16 @@ class DataTest {
         assertEquals(fresh.searchEngineIndex, changed.searchEngineIndex)
     }
 
-    @Test fun secretsAreSealedAndLoginsNeedTheRightPassphrase() {
+    @Test fun secretsAreSealedAndLoginsNeedTheRightKey() {
         val box = SecretBox(Harness.context)
         box.put("t", "secret".toByteArray())
         assertEquals("secret", String(box.get("t")!!))
         box.put("t", null)
         assertNull(box.get("t"))
-        val key = LoginVault.key("pass phrase", "Me")
+        val key = com.example.liquidsurf.data.VaultCrypto.newKey()
         val sealed = LoginVault.seal(key, "cookies")
         assertEquals("cookies", LoginVault.open(key, sealed))
-        assertNull(LoginVault.open(LoginVault.key("wrong", "Me"), sealed))
+        assertNull(LoginVault.open(com.example.liquidsurf.data.VaultCrypto.newKey(), sealed))
     }
 
     @Test fun versionsAndDays() {

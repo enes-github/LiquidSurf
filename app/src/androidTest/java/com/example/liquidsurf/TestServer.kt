@@ -52,6 +52,15 @@ class TestServer : AutoCloseable {
         }
         when {
             path == "/article" -> reply(article.toByteArray())
+            path == "/dock1" || path == "/dock2" -> {
+                // A web app with a player pinned to the bottom, on its own background colour.
+                val bg = if (path == "/dock1") "#5a1030" else "#0b3d2e"
+                reply(("<html><head><title>" + path.drop(1) + "</title><meta name=viewport content='width=device-width,initial-scale=1'></head>" +
+                    "<body style='margin:0;background:$bg;color:#fff;height:2000px'>page" +
+                    "<div style='position:fixed;left:0;right:0;bottom:0;height:64px;background:#222'>player</div></body></html>").toByteArray())
+            }
+            path == "/login" -> reply(("<html><head><title>login</title><meta name=viewport content='width=device-width,initial-scale=1'></head><body>" +
+                "<form id=f onsubmit='return false'><input id=u type=text name=user><input id=p type=password name=pw><button type=submit>Sign in</button></form></body></html>").toByteArray())
             path == "/plain" -> reply("<html><head><title>Plain</title></head><body>fox fox fox</body></html>".toByteArray())
             path == "/short" -> reply("<html><head><title>Short</title></head><body>too little to read</body></html>".toByteArray())
             path == "/js" -> reply("<html><head><title>no-js</title><script>document.title='js-ran'</script></head><body>x</body></html>".toByteArray())

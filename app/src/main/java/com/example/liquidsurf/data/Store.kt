@@ -149,6 +149,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var showFullUrl by mutableStateOf(prefs.getBoolean("showFullUrl", false)); private set
     var autoUpdateCheck by mutableStateOf(prefs.getBoolean("autoUpdateCheck", true)); private set
     var skippedUpdate by mutableStateOf(prefs.getString("skippedUpdate", "") ?: ""); private set
+    /** The version whose "What's New" has been seen (this phone only, never synced). */
+    var newsSeen by mutableStateOf(prefs.getString("newsSeen", "") ?: ""); private set
     var autoMinimize by mutableStateOf(prefs.getBoolean("autoMinimize", true)); private set
     var barCompact by mutableStateOf(prefs.getBoolean("barCompact", false)); private set
     var barSlimOnPinned by mutableStateOf(prefs.getBoolean("barSlimOnPinned", true)); private set
@@ -211,6 +213,8 @@ class AppSettings(private val prefs: SharedPreferences) {
 
     var privateSecure by mutableStateOf(prefs.getBoolean("privateSecure", true)); private set
     var lockPrivate by mutableStateOf(prefs.getBoolean("lockPrivate", false)); private set
+    /** Offer to save and fill passwords (the browser's own manager). This phone only. */
+    var savePasswords by mutableStateOf(prefs.getBoolean("savePasswords", true)); private set
 
     var onboarded by mutableStateOf(prefs.getBoolean("tour2", false)); private set
 
@@ -365,6 +369,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateStartWashStyle(v: Int) { startWashStyle = v; putInt("startWashStyle", v) }
     fun updatePrivateSecure(v: Boolean) { privateSecure = v; putBool("privateSecure", v) }
     fun updateLockPrivate(v: Boolean) { lockPrivate = v; putBool("lockPrivate", v) }
+    fun updateSavePasswords(v: Boolean) { savePasswords = v; prefs.edit().putBoolean("savePasswords", v).apply(); com.example.liquidsurf.web.WebPrefs.savePasswords = v }
     // "tour2": people who saw the first tour get the new one once.
     fun updateOnboarded(v: Boolean) { onboarded = v; putBool("tour2", v) }
     fun updateThemeMode(v: Int) { themeMode = v; putInt("themeMode", v) }
@@ -395,6 +400,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updatePullToRefresh(v: Boolean) { pullToRefresh = v; putBool("pullToRefresh", v) }
     fun updateShowFullUrl(v: Boolean) { showFullUrl = v; putBool("showFullUrl", v) }
     fun updateAutoUpdateCheck(v: Boolean) { autoUpdateCheck = v; putBool("autoUpdateCheck", v) }
+    fun updateNewsSeen(v: String) { newsSeen = v; prefs.edit().putString("newsSeen", v).apply() }
     fun updateSkippedUpdate(v: String) { skippedUpdate = v; prefs.edit().putString("skippedUpdate", v).apply() }
     fun updateAutoMinimize(v: Boolean) { autoMinimize = v; putBool("autoMinimize", v) }
     fun updateBarCompact(v: Boolean) { barCompact = v; putBool("barCompact", v) }

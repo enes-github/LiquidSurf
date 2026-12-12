@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.4.0"
+        versionCode = 21
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.androidx.webkit)
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded copies too.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    // Draws the QR code a device shows to be let into the password sync (reading one uses the code scanner above).
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")   // the real JSON classes for unit tests
     androidTestImplementation(platform(libs.androidx.compose.bom))

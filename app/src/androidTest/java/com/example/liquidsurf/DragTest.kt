@@ -67,7 +67,9 @@ class DragTest {
                 assertNotNull("the $title card", card)
                 val at = card!!.visibleCenter
                 // The picture under the name is what is swiped.
-                device.swipe(at.x + Harness.dp(20), at.y + Harness.dp(90), device.displayWidth - 4, at.y + Harness.dp(90), 8)
+                // Toward the middle of the screen, so a card in either column has room to travel.
+                val to = if (at.x > device.displayWidth / 2) 4 else device.displayWidth - 4
+                device.swipe(at.x + Harness.dp(20), at.y + Harness.dp(90), to, at.y + Harness.dp(90), 8)
                 settle(1500)
             }
             throwAway("Plain")

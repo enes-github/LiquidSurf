@@ -56,6 +56,19 @@ class SyncManager(
     var lastSync by mutableStateOf(prefs.getLong("sync_last", 0L)); private set
     var loginsOn by mutableStateOf(secrets.get("logins") != null); private set
 
+    // Saved passwords, end-to-end encrypted (docs/PASSWORD_SYNC.md): a random vault key lives only on devices.
+    var vaultOn by mutableStateOf(secrets.get("vault") != null); private set
+    /** An account that already has a vault: this device can join it instead of starting another. */
+    var vaultExists by mutableStateOf(prefs.getBoolean("vault_exists", false)); private set
+    /** Set while this phone waits to be let into the vault. */
+    var pairing by mutableStateOf<Pairing?>(null); private set
+    /** Set while this device, which has the key, shows a code for another device to join with. */
+    var invite by mutableStateOf<Invite?>(null); private set
+    var inviteDone by mutableStateOf(false); private set
+    private val pairRequests = HashMap<String, VaultCrypto.Request>()
+    private val pairReplies = HashMap<String, VaultCrypto.Reply>()
+    private var rereadVault = false
+
     /** Sync runs whenever an account is signed in. */
     val enabled: Boolean get() = signedIn
 
@@ -202,10 +215,13 @@ class SyncManager(
         token = null
         secrets.put("token", null)
         secrets.put("logins", null)
+        secrets.put("vault", null)
         loginsOn = false
+        vaultOn = false; vaultExists = false; pairing = null; invite = null
+        pairRequests.clear(); pairReplies.clear()
         signedIn = false
         devices.clear(); received.clear()
-        prefs.edit().remove("sync_outbox").remove("now_url").remove("now_title").remove("sync_shared").apply()
+        prefs.edit().remove("sync_outbox").remove("vault_outbox").remove("vault_exists").remove("now_url").remove("now_title").remove("sync_shared").apply()
         status = ""
     }
 
@@ -270,33 +286,172 @@ class SyncManager(
 
     // ----------------------------------------------------------- website sign-ins
 
-    /** Turns login syncing on. Returns what went wrong, or null. */
-    suspend fun enableLogins(passphrase: String): String? {
+    /**
+     * Turns website sign-ins on. They are locked with the same vault key as the saved passwords (no passphrase),
+     * so this also starts password sync if this is the first device. Returns what went wrong, or null.
+     */
+    suspend fun enableLogins(): String? {
         if (!LoginVault.supported()) return "Update Android System WebView to sync website sign-ins"
-        var error: String? = null
-        val failed = attempt {
-            val key = LoginVault.key(passphrase, account)
-            lock.withLock {
-                // If another device already stored sign-ins, the passphrase must open them.
-                val sample = pull(0).first.firstOrNull { it.getString("kind") == "ls.cookie" && !it.optBoolean("deleted") }
-                if (sample != null && LoginVault.open(key, sample.getJSONObject("value")) == null) {
-                    error = "That is not the passphrase used on your other device"
-                } else {
-                    secrets.put("logins", key)
-                    // Read everything again, so sign-ins stored earlier arrive now.
-                    state.cursor = 0
-                    state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
-                    save()
-                    withContext(Dispatchers.Main) { loginsOn = true }
-                }
-            }
+        if (!signedIn) return "Sign in to your YılanSoft account first"
+        if (secrets.get("vault") == null) {
+            if (vaultExists) return "Connect this device in Autofill & Passwords first: sign-ins use the same key as your passwords"
+            enableVault()?.let { return it }
         }
-        return failed ?: error
+        val key = secrets.get("vault") ?: return "Something went wrong. Try again"
+        lock.withLock {
+            secrets.put("logins", key)
+            // Read everything again, so sign-ins stored earlier arrive now.
+            state.cursor = 0
+            state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
+            save()
+            withContext(Dispatchers.Main) { loginsOn = true }
+        }
+        return null
     }
 
     fun disableLogins() {
         secrets.put("logins", null)
         loginsOn = false
+    }
+
+    // ----------------------------------------------------------- saved passwords
+
+    private fun queueRecord(kind: String, key: String, value: JSONObject?, deleted: Boolean = false) {
+        val box = JSONArray(prefs.getString("vault_outbox", "[]"))
+        box.put(JSONObject().put("kind", kind).put("key", key).put("value", value ?: JSONObject.NULL).put("deleted", deleted))
+        prefs.edit().putString("vault_outbox", box.toString()).apply()
+    }
+
+    private fun forgetPasswordShadows() { state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.password" }; save() }
+
+    /** The first device: makes the vault key and sends everything saved here, sealed. */
+    suspend fun enableVault(): String? {
+        if (!signedIn) return "Sign in to your YılanSoft account first"
+        if (vaultExists) return "Your account already has synced passwords: connect this device instead"
+        withContext(Dispatchers.IO) {
+            val key = VaultCrypto.newKey()
+            secrets.put("vault", key)
+            val id = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            queueRecord("ls.pair", "vault", JSONObject().put("id", id).put("created", System.currentTimeMillis()).put("check", VaultCrypto.check(key)))
+            forgetPasswordShadows()
+        }
+        withContext(Dispatchers.Main) { vaultOn = true; vaultExists = true }
+        prefs.edit().putBoolean("vault_exists", true).apply()
+        run()
+        return null
+    }
+
+    /** Stops syncing passwords on this device. What is on the account stays there; the other devices go on. */
+    fun disableVault() {
+        secrets.put("vault", null)
+        disableLogins()
+        vaultOn = false
+        pairing = null
+        forgetPasswordShadows()
+    }
+
+    /** The new device: shows a code and waits for a device that has the key to answer it. */
+    suspend fun startConnect(): String? {
+        if (!signedIn) return "Sign in to your YılanSoft account first"
+        val code = VaultCrypto.newCode()
+        val (request, private) = VaultCrypto.makeRequest(code, deviceName)
+        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private) }
+        queueRecord("ls.pair", "req-" + VaultCrypto.pairId(code), VaultLogins.json(request))
+        run()
+        return null
+    }
+
+    /** The new device has the other device's code (scanned or typed): ask to join with it and wait for the answer. */
+    suspend fun joinWithCode(typed: String): String? {
+        if (!signedIn) return "Sign in to your YılanSoft account first"
+        val code = VaultCrypto.cleanCode(typed.removePrefix("liquidsurf-pair:")) ?: return "That code isn't right: it has 16 letters and numbers"
+        val (request, private) = VaultCrypto.makeRequest(code, deviceName)
+        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private, scanned = true) }
+        queueRecord("ls.pair", "req-" + VaultCrypto.pairId(code), VaultLogins.json(request))
+        run()
+        return null
+    }
+
+    /** The device with the key shows a code; whoever enters it is let in as soon as their request arrives. */
+    suspend fun startInvite(): String? {
+        if (secrets.get("vault") == null) return "Turn on password sync on this device first"
+        withContext(Dispatchers.Main) { invite = Invite(VaultCrypto.newCode()); inviteDone = false }
+        run()
+        return null
+    }
+
+    fun cancelInvite() { invite = null; inviteDone = false }
+
+    fun cancelConnect() {
+        val p = pairing ?: return
+        pairing = null
+        queueRecord("ls.pair", "req-" + VaultCrypto.pairId(p.code), null, deleted = true)
+    }
+
+    /** The device with the key: lets the one showing [typed] (or scanned) join. Returns what went wrong, or null. */
+    suspend fun approve(typed: String): String? {
+        val vault = secrets.get("vault") ?: return "Turn on password sync on this device first"
+        val code = VaultCrypto.cleanCode(typed) ?: return "That code isn't right: it has 16 letters and numbers"
+        val pid = VaultCrypto.pairId(code)
+        run()   // picks up a request made a moment ago
+        val request = pairRequests[pid] ?: withContext(Dispatchers.IO) {
+            runCatching {
+                pull(0).first.lastOrNull { it.getString("kind") == "ls.pair" && it.getString("key") == "req-$pid" && !it.optBoolean("deleted") }
+                    ?.getJSONObject("value")?.let(VaultLogins::request)
+            }.getOrNull()
+        } ?: return "No device is waiting with that code. Check it and try again"
+        val reply = VaultCrypto.makeReply(code, request, vault) ?: return "That code doesn't match the one on the other device"
+        queueRecord("ls.pair", "rep-$pid", VaultLogins.json(reply))
+        run()
+        return null
+    }
+
+    /** Pairing records from the server: what is waiting for us, and the answer to our own request. */
+    private suspend fun takePairing(incoming: List<JSONObject>) {
+        for (r in incoming) {
+            if (r.getString("kind") != "ls.pair") continue
+            val key = r.getString("key")
+            val value = r.optJSONObject("value")?.takeIf { !r.optBoolean("deleted") }
+            when {
+                key == "vault" -> { val exists = value != null; withContext(Dispatchers.Main) { vaultExists = exists }; prefs.edit().putBoolean("vault_exists", exists).apply() }
+                key.startsWith("req-") -> if (value == null) pairRequests.remove(key.removePrefix("req-")) else runCatching { pairRequests[key.removePrefix("req-")] = VaultLogins.request(value) }
+                key.startsWith("rep-") -> if (value == null) pairReplies.remove(key.removePrefix("rep-")) else runCatching { pairReplies[key.removePrefix("rep-")] = VaultLogins.reply(value) }
+            }
+        }
+        // A code shown here: the request made with it gets its answer without anyone pressing anything.
+        val shown = invite
+        val vault = secrets.get("vault")
+        if (shown != null && vault != null) {
+            val pid = VaultCrypto.pairId(shown.code)
+            val request = pairRequests[pid]
+            val answer = request?.let { VaultCrypto.makeReply(shown.code, it, vault) }
+            if (answer != null) {
+                queueRecord("ls.pair", "rep-$pid", VaultLogins.json(answer))
+                withContext(Dispatchers.Main) { invite = null; inviteDone = true }
+            }
+        }
+        val mine = pairing ?: return
+        val pid = VaultCrypto.pairId(mine.code)
+        val reply = pairReplies[pid] ?: return
+        val key = VaultCrypto.openReply(mine.code, mine.request, mine.private, reply) ?: return
+        secrets.put("vault", key)
+        queueRecord("ls.pair", "req-$pid", null, deleted = true)
+        queueRecord("ls.pair", "rep-$pid", null, deleted = true)
+        forgetPasswordShadows()
+        rereadVault = true
+        withContext(Dispatchers.Main) { vaultOn = true; pairing = null }
+    }
+
+    private fun applyPasswords(records: List<JSONObject>, vault: ByteArray) {
+        if (records.isEmpty()) return
+        val incoming = ArrayList<SavedLogin>()
+        val gone = HashSet<String>()
+        for (r in records) {
+            if (r.optBoolean("deleted")) gone += r.getString("key")
+            else VaultLogins.open(vault, r.getJSONObject("value"))?.let(incoming::add)
+        }
+        if (gone.isNotEmpty()) PasswordStore.removeSync(appContext) { VaultCrypto.recordKey(vault, it.host, it.username) in gone }
+        if (incoming.isNotEmpty()) PasswordStore.applySync(appContext, incoming)
     }
 
     // ----------------------------------------------------------- sync
@@ -361,7 +516,7 @@ class SyncManager(
     private class Record(val local: SyncRules.Local, val value: () -> JSONObject)
 
     /** Everything on this phone, as records. Call on the main thread. */
-    private fun collect(cookies: Map<String, String>, key: ByteArray?): Map<String, Record> {
+    private fun collect(cookies: Map<String, String>, key: ByteArray?, vault: ByteArray? = null): Map<String, Record> {
         val out = HashMap<String, Record>()
         fun add(kind: String, name: String, value: JSONObject, time: Long = 0L) {
             out[SyncRules.id(kind, name)] = Record(SyncRules.Local(SyncRules.hash(canonical(value)), time)) { value }
@@ -373,6 +528,14 @@ class SyncManager(
         favorites.dismissed.forEach { add("ls.favorite", "x" + SyncRules.hash(it), JSONObject().put("x", it)) }
         board?.let { b -> SharedTabs.records(b).forEach { r -> out[SyncRules.id(r.kind, r.key)] = Record(SyncRules.Local(SyncRules.hash(r.mark))) { json(r.value) } } }
         settings.exported().forEach { (name, value) -> add("ls.setting", name, value) }
+        if (vault != null) {
+            PasswordStore.ensure(appContext)
+            PasswordStore.logins.forEach { l ->
+                val plain = VaultLogins.plain(l)
+                // Compared by the plain fields: the sealed form is different every time.
+                out[SyncRules.id("ls.password", VaultCrypto.recordKey(vault, l.host, l.username))] = Record(SyncRules.Local(SyncRules.hash(canonical(plain)))) { VaultLogins.seal(vault, plain) }
+            }
+        }
         if (key != null) cookies.forEach { (host, plain) ->
             // Compared by the plain text: the sealed form differs every time.
             out[SyncRules.id("ls.cookie", SyncRules.hash(host))] = Record(SyncRules.Local(SyncRules.hash(plain))) { LoginVault.seal(key, plain) }
@@ -434,27 +597,42 @@ class SyncManager(
             save()
             prefs.edit().putBoolean("sync_shared", true).apply()
         }
+        // Sign-ins used to be locked with a passphrase; they now use the vault key. Old passphrase sign-ins stop here
+        // (they would not open any more) and can be turned on again.
+        if (!prefs.getBoolean("logins_vault_key", false)) {
+            val old = secrets.get("logins")
+            val current = secrets.get("vault")
+            if (old != null) {
+                if (current == null) { secrets.put("logins", null); withContext(Dispatchers.Main) { loginsOn = false } }
+                else if (!old.contentEquals(current)) { secrets.put("logins", current); state.cursor = 0 }
+                state.shadow.keys.removeAll { SyncRules.kindOf(it) == "ls.cookie" }
+            }
+            prefs.edit().putBoolean("logins_vault_key", true).apply()
+            save()
+        }
         val key = secrets.get("logins")
+        val vault = secrets.get("vault")
         val (incoming, cursor) = pull(state.cursor)
+        takePairing(incoming)
         val hosts = HashSet(if (key != null) withContext(Dispatchers.Main) { cookieHosts() } else emptySet())
 
         // --- take in what other devices changed
         var cookies = readCookies(hosts)
         withContext(Dispatchers.Main) {
-            val before = collect(cookies, key)
+            val before = collect(cookies, key, vault)
             val applied = ArrayList<JSONObject>()
             for (r in incoming) {
                 val kind = r.getString("kind")
                 val name = r.getString("key")
                 val deleted = r.optBoolean("deleted")
                 if (kind == "ls.tab") { if (deleted) state.tabs.remove(name) else state.tabs[name] = r.getJSONObject("value"); continue }
-                if (kind == "ls.send" || (kind == "ls.cookie" && key == null)) continue
+                if (kind == "ls.send" || kind == "ls.pair" || (kind == "ls.cookie" && key == null) || (kind == "ls.password" && vault == null)) continue
                 val id = SyncRules.id(kind, name)
                 if (SyncRules.accepts(before[id]?.local, state.shadow[id])) applied += r
             }
-            hosts += apply(applied, key)
+            hosts += apply(applied, key, vault)
             cookies = readCookies(hosts)
-            val after = collect(cookies, key)
+            val after = collect(cookies, key, vault)
             for (r in applied) {
                 val id = SyncRules.id(r.getString("kind"), r.getString("key"))
                 val here = after[id]
@@ -469,7 +647,7 @@ class SyncManager(
         // --- send what changed here
         state.cookieHosts.clear(); state.cookieHosts += cookies.keys
         val (local, changes) = withContext(Dispatchers.Main) {
-            val local = collect(cookies, key)
+            val local = collect(cookies, key, vault)
             val floor = if (library.history.size >= HISTORY_CAP) library.history.last().time else 0L
             local to SyncRules.changes(local.mapValues { it.value.local }, state.shadow, floor)
         }
@@ -483,7 +661,8 @@ class SyncManager(
             val r = local.getValue(id)
             outgoing += record(SyncRules.kindOf(id), SyncRules.keyOf(id), r.value()) to { state.shadow[id] = SyncRules.Shadow(r.local.hash, r.local.time) }
         }
-        for (id in changes.remove) {
+        // Without the key a device must never read "no passwords here" as "they were all deleted".
+        for (id in changes.remove.filter { vault != null || SyncRules.kindOf(it) != "ls.password" }) {
             val kind = SyncRules.kindOf(id)
             // Unpinned or ungrouped rather than closed: the others keep their tabs.
             val loose = if (kind == SharedTabs.PIN || kind == SharedTabs.GROUP) withContext(Dispatchers.Main) { board?.let { SharedTabs.loose(it, kind, SyncRules.keyOf(id)) } } else null
@@ -518,6 +697,18 @@ class SyncManager(
             }
         }
 
+        // Vault marker and pairing answers wait here until they are sent.
+        val vaultBox = JSONArray(prefs.getString("vault_outbox", "[]"))
+        for (i in 0 until vaultBox.length()) {
+            val item = vaultBox.getJSONObject(i)
+            outgoing += record(item.getString("kind"), item.getString("key"), item.opt("value") ?: JSONObject.NULL, item.optBoolean("deleted")) to {
+                val left = JSONArray(prefs.getString("vault_outbox", "[]"))
+                val rest = JSONArray()
+                for (j in 0 until left.length()) left.getJSONObject(j).let { if (it.getString("key") != item.getString("key") || it.optBoolean("deleted") != item.optBoolean("deleted")) rest.put(it) }
+                prefs.edit().putString("vault_outbox", rest.toString()).apply()
+            }
+        }
+
         // In pieces the server accepts. The far-off cursor asks it to send nothing back.
         var start = 0
         while (start < outgoing.size) {
@@ -531,19 +722,22 @@ class SyncManager(
             save()
             start = end
         }
-        state.cursor = cursor
+        // Just got the vault key: read everything again, so the passwords sealed with it arrive.
+        state.cursor = if (rereadVault) 0L else cursor
+        rereadVault = false
         save()
         showDevices()
     }
 
     /** Returns the sites whose sign-ins arrived. */
-    private fun apply(records: List<JSONObject>, key: ByteArray?): Set<String> {
+    private fun apply(records: List<JSONObject>, key: ByteArray?, vault: ByteArray? = null): Set<String> {
         val hosts = HashSet<String>()
         if (records.isEmpty()) return hosts
         fun of(kind: String) = records.filter { it.getString("kind") == kind }
         library.applySync(of("ls.bookmark"), of("ls.reading"), of("ls.history"))
         favorites.applySync(of("ls.favorite"))
         settings.applySync(of("ls.setting"))
+        if (vault != null) applyPasswords(of("ls.password"), vault)
         val shared = records.filter { it.getString("kind") == SharedTabs.PIN || it.getString("kind") == SharedTabs.GROUP }
         if (shared.isNotEmpty()) board?.let { b ->
             SharedTabs.apply(b, shared.map(::incomingTabs), state.shadow.keys.mapTo(HashSet()) { SyncRules.keyOf(it) })

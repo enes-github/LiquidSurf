@@ -60,6 +60,18 @@ fun StartupDialogs(model: BrowserModel) {
         if (found == null) UpdateManager.state = UpdateState.Idle
     }
 
+    // Once after an update that brought something to tell; a fresh install gets the tour instead.
+    var news by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (settings.newsSeen == NEWS_VERSION) return@LaunchedEffect
+        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        if (info != null && info.firstInstallTime != info.lastUpdateTime) news = true else settings.updateNewsSeen(NEWS_VERSION)
+    }
+
+    if (news && !crashPending && offer == null) {
+        WhatsNewDialog { settings.updateNewsSeen(NEWS_VERSION); news = false }
+    }
+
     if (crashPending) {
         CrashDialog(
             onReport = {
@@ -73,6 +85,47 @@ fun StartupDialogs(model: BrowserModel) {
         )
     } else {
         offer?.let { info -> UpdateDialog(info, onLater = { settings.updateSkippedUpdate(info.version); offer = null }) }
+    }
+}
+
+/** Raise this, and rewrite the dialog below, with each update that has something to show. */
+private const val NEWS_VERSION = "1.5.0"
+
+@Composable
+private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(image), null,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+    )
+}
+
+@Composable
+internal fun WhatsNewDialog(onClose: () -> Unit) {
+    val c = AppTheme.colors
+    PromptCard(onDismiss = onClose) {
+        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            Text("What's New", style = AppTheme.type.title2, color = c.label)
+            Spacer(Modifier.height(14.dp))
+            NewsPicture(com.example.liquidsurf.R.drawable.news_passwords)
+            Spacer(Modifier.height(14.dp))
+            Text("Passwords, kept by LiquidSurf", style = AppTheme.type.headline, color = c.label)
+            Spacer(Modifier.height(4.dp))
+            Text("It offers to save your sign-ins, fills the one you used last, and imports the .csv from Google Password Manager or Chrome. Locked with a key that never leaves your devices, and you can sync them between your devices, end to end encrypted. Settings → Autofill & Passwords.",
+                style = AppTheme.type.subhead, color = c.secondaryLabel)
+            Spacer(Modifier.height(22.dp))
+            NewsPicture(com.example.liquidsurf.R.drawable.news_slim_bar)
+            Spacer(Modifier.height(14.dp))
+            Text("Out of the way of page controls", style = AppTheme.type.headline, color = c.label)
+            Spacer(Modifier.height(4.dp))
+            Text("On players and web apps the toolbar takes the website's own colour, and no longer jumps back to full size when you switch tabs.",
+                style = AppTheme.type.subhead, color = c.secondaryLabel)
+        }
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(12.dp)).background(c.accent).bounceClick(onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) { Text("Continue", style = AppTheme.type.headline, color = Color.White) }
     }
 }
 

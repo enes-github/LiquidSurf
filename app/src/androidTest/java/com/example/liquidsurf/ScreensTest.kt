@@ -91,6 +91,11 @@ class ScreensTest {
     @Test fun settingsHome() = page(null, "Settings", "Privacy")
     @Test fun settingsAccountSignedOut() = page("sync", "Sign In", "Manage Account", "Scan a QR Code Instead")
     @Test fun settingsAutofill() = page("autofill")
+    @Test fun settingsPasswords() = page("passwords")
+    @Test fun passwordsTop() {
+        host { SettingsScreen(backProgress = { 0f }, model = model, page = "passwords", onPage = {}, onDownloads = {}, onDismiss = {}) }
+        Harness.shot("passwords-top")
+    }
     @Test fun settingsSafety() = page("safety")
     @Test fun settingsPrivacy() = page("privacy", "Safe Browsing")
     @Test fun settingsSites() = page("sites")
@@ -108,7 +113,7 @@ class ScreensTest {
     @Test fun settingsLanguage() = page("lang", "Deutsch", "Türkçe")
     @Test fun settingsData() = page("data")
     @Test fun settingsAdvanced() = page("advanced")
-    @Test fun settingsAbout() = page("about", "1.3.0")
+    @Test fun settingsAbout() = page("about", "1.5.0")
 
     @Test fun searchEngineCanBeChosen() {
         host { SettingsScreen(backProgress = { 0f }, model = model, page = "search", onPage = {}, onDownloads = {}, onDismiss = {}) }

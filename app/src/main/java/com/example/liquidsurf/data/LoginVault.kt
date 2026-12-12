@@ -14,18 +14,13 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Website sign-ins (cookies), end-to-end encrypted: the key comes from a passphrase that is never
- * sent anywhere, so the server only holds unreadable blobs. Android can't list all cookies, only
+ * Website sign-ins (cookies), end-to-end encrypted with the vault key (see [VaultCrypto]) that never leaves your
+ * devices, so the server only holds unreadable blobs. Android can't list all cookies, only
  * those of a given site, so the caller says which sites.
  */
 object LoginVault {
     /** Older WebViews can't tell a cookie's expiry or flags, so syncing them would be wrong. */
     fun supported(): Boolean = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO) }.getOrDefault(false)
-
-    fun key(passphrase: String, username: String): ByteArray {
-        val spec = PBEKeySpec(passphrase.toCharArray(), "liquidsurf-logins:${username.lowercase()}".toByteArray(), 210_000, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-    }
 
     fun seal(key: ByteArray, plain: String): JSONObject {
         val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
@@ -36,7 +31,7 @@ object LoginVault {
             .put("data", Base64.encodeToString(cipher.doFinal(plain.toByteArray()), Base64.NO_WRAP))
     }
 
-    /** Null when the passphrase is not the one this was sealed with. */
+    /** Null when the key is not the one this was sealed with. */
     fun open(key: ByteArray, sealed: JSONObject): String? = runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, Base64.decode(sealed.getString("iv"), Base64.NO_WRAP)))

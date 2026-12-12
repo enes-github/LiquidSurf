@@ -29,7 +29,7 @@
 A greeting, one row of favorites, your most visited sites and the news at the end of the page.
 
 - **One sliding row of favorites** by default (or two or three). Hold a tile to rearrange it; icons come from each site.
-- **Pin any page** to the Start Page from the ••• menu, and get site suggestions while you type an address for a new favorite.
+- **Favorite any page** (the star in the ••• menu) to put it on the Start Page, and get site suggestions while you type an address for a new favorite.
 - **Start Page backgrounds**: a catalogue of soft, modern washes in categories (Modern, Classic, Deep, Scenes) that grows without app updates and follows your YılanSoft account, so the web player and your other apps wear the same one.
 - **Frequently visited, Reading list and Bookmarks**, each switchable, with your own counts, icon shape and colour style.
 
@@ -121,8 +121,20 @@ A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show e
 - App shortcuts, a home-screen search widget with voice search, and **Share to LiquidSurf**.
 - **Predictive back**, picture-in-picture, background media with a Pause button, read-aloud and a themed icon.
 
+### 🔑 A password manager that is yours
+- **Saves and fills sign-ins** with the site's own icon, a search box, strong-password suggestions, and a check for weak or reused ones.
+- **Imports CSV** from Google Password Manager, Chrome, Firefox, Edge, Bitwarden and 1Password. Showing or exporting a password asks for your fingerprint or screen lock.
+- **Syncs between your devices, end-to-end encrypted.** The key is made on your device and never reaches the server. Add a device by scanning a QR code or typing a short code.
+
+<p align="center">
+  <img src="docs/screenshots/passwords.jpg" width="220">
+  <img src="docs/screenshots/password-sync.jpg" width="220">
+  <img src="docs/screenshots/pair-device.jpg" width="220">
+  <img src="docs/screenshots/account.jpg" width="220">
+</p>
+
 ### ☁️ Sync, import and updates
-- **YılanSoft account sync** between your devices: bookmarks, reading list, history, favorites, settings, open tabs, sent pages, and optionally website sign-ins, end-to-end encrypted with your own passphrase.
+- **YılanSoft account sync** between your devices: bookmarks, reading list, history, favorites, settings, open tabs, sent pages, and optionally website sign-ins and saved passwords, end-to-end encrypted with a key that stays on your devices (no passphrase).
 - **Import** a Chrome bookmarks file or a Google Takeout archive; **export** your bookmarks and history.
 - **Automatic update check** with in-place installation from GitHub, and a crash report you send only if you choose.
 

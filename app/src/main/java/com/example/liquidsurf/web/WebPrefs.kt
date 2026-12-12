@@ -9,6 +9,7 @@ package com.example.liquidsurf.web
  */
 object WebPrefs {
     @Volatile var javaScript: Boolean = true
+    @Volatile var savePasswords: Boolean = true
     @Volatile var textZoom: Int = 100            // percentage, 50..200
     @Volatile var blockPopups: Boolean = true
     @Volatile var acceptCookies: Boolean = true
@@ -60,6 +61,7 @@ fun currentSearchEngine(): SearchEngine =
 /** Copy the persisted settings into the live [WebPrefs] holder. */
 fun syncWebPrefs(settings: com.example.liquidsurf.data.AppSettings) {
     WebPrefs.javaScript = settings.javaScript
+    WebPrefs.savePasswords = settings.savePasswords
     WebPrefs.textZoom = settings.textZoom
     WebPrefs.blockPopups = settings.blockPopups
     WebPrefs.acceptCookies = settings.acceptCookies

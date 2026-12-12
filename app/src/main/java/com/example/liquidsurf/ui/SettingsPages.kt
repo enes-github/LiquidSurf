@@ -117,9 +117,22 @@ import com.example.liquidsurf.web.isGoogleSignedIn
 import com.example.liquidsurf.web.syncWebPrefs
 
 @Composable
-internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit) {
+internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit, onOpenPage: (String) -> Unit = {}) {
     val context = LocalContext.current
-    GroupLabel("Passwords")
+    val st = LocalStore.current.settings
+    com.example.liquidsurf.data.PasswordStore.ensure(context)
+    val importPasswords = rememberPasswordImport()
+    GroupLabel("LiquidSurf Passwords")
+    Group {
+        ToggleRow("Save & Fill Passwords", "Offers to keep a sign-in, and to fill it in next time", st.savePasswords) { st.updateSavePasswords(it) }
+        RowDivider()
+        val saved = com.example.liquidsurf.data.PasswordStore.logins.size
+        ActionRow(if (saved == 0) "Saved Passwords" else "Saved Passwords · $saved", Icons.Rounded.Key) { onOpenPage("passwords") }
+        RowDivider()
+        ActionRow("Import Passwords (CSV)…", Icons.Rounded.FileDownload) { importPasswords() }
+    }
+    Note(if (LocalStore.current.sync.vaultOn) "Locked with a key that stays on your devices, and synced between them. Private tabs never offer to save." else "Kept on this phone only, locked with a key that never leaves it. Private tabs never offer to save.")
+    GroupLabel("Other Password Managers")
     Group {
         // The in-app Drive sign-in is separate from the website session, so go via Google's sign-in if needed.
         ActionRow("Google Password Manager", Icons.AutoMirrored.Rounded.OpenInNew) {
@@ -137,7 +150,7 @@ internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit
             }.onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
         }
     }
-    Note("LiquidSurf uses Android's autofill framework. Pick your password manager (Google, 1Password, Bitwarden…) as the Autofill Service and it will offer to save and fill logins on any page.")
+    Note("Or pick another password manager (Google, 1Password, Bitwarden…) as the Autofill Service and it can offer to save and fill logins too.")
 }
 
 @Composable
@@ -769,11 +782,14 @@ internal fun ColumnScope.DataPage(onClear: () -> Unit) {
     val exportHistory = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> if (uri != null) toast(if (com.example.liquidsurf.data.writeText(context, uri, com.example.liquidsurf.data.exportHistoryJson(store.library.history.toList()))) "History exported" else "Export failed") }
+    val importPasswords = rememberPasswordImport()
     GroupLabel("Import from Chrome")
     Group {
         ActionRow("Import Bookmarks & History…", Icons.Rounded.FileDownload) { importLauncher.launch(arrayOf("*/*")) }
+        RowDivider()
+        ActionRow("Import Google Passwords (CSV)…", Icons.Rounded.FileDownload) { importPasswords() }
     }
-    Note("Pick a Chrome bookmarks .html, a history .json, or the whole Google Takeout .zip (takeout.google.com → Chrome).")
+    Note("Pick a Chrome bookmarks .html, a history .json, or the whole Google Takeout .zip (takeout.google.com → Chrome). Passwords: the .csv from passwords.google.com → Settings → Export.")
     GroupLabel("Export")
     Group {
         ActionRow("Export Bookmarks (HTML)", Icons.Rounded.FileUpload) { exportBookmarks.launch("liquidsurf-bookmarks.html") }
@@ -813,12 +829,13 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
 }
 
 private val Faq = listOf(
-    "How do I sync with another phone?" to "Open Settings → Account & Sync on both and sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.",
+    "How do I sync with another phone?" to "Open Settings on both and tap your account at the top, then sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.",
+    "Where are my passwords?" to "Settings → Autofill & Passwords → Saved Passwords. They stay on this phone, locked with a key that never leaves it. Import a Google or Chrome .csv there too.",
     "Is this the same account as LiquidTube?" to "Yes. One YılanSoft account works in both apps. Each app keeps its own data.",
     "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send. Website sign-ins only if you turn them on.",
-    "Can the server read my website sign-ins?" to "No. They are encrypted on your phone with your passphrase, which is never sent. If you forget it, they can't be recovered.",
+    "Can the server read my website sign-ins?" to "No. They are encrypted on your phone with the same key as your saved passwords, which never leaves your devices. If you lose every device, they can't be recovered.",
     "I forgot my password." to "Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
-    "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim. Change this under Settings → Toolbar.",
+    "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.",
     "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
     "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",
 )
@@ -924,6 +941,11 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
         }
         Note("LiquidSurf kept a note of its last crash on this device. It is only shared if you tap Report — you see the text before you submit.")
     }
+    var newsOpen by remember { mutableStateOf(false) }
+    Group {
+        ActionRow("What's New", Icons.Rounded.Lightbulb, chip = Color(0xFF30D158)) { newsOpen = true }
+    }
+    if (newsOpen) WhatsNewDialog { newsOpen = false }
     GroupLabel("Feedback")
     Group {
         ActionRow("Report a Problem", Icons.Rounded.BugReport, chip = Color(0xFFFF453A)) { open(issue("Bug: ", "bug")) }

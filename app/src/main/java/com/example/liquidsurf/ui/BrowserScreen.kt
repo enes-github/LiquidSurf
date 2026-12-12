@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.ui.graphics.luminance
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -396,46 +397,44 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Pages with controls pinned to the bottom (video players, web apps) can't be scrolled out from under the
     // bar. Like Safari: the page ends just above a slimmer folded pill, the margin behind it takes the page's own
     // bottom colour so it reads as part of the site, and opening the bar floats over the page without resizing it.
-    var pinnedBottom by remember(tab?.id, tab?.url) { mutableStateOf(false) }
-    val startColor = tab?.themeColor?.let { Color(it) } ?: c.background
-    var pinnedColor by remember(tab?.id, tab?.url) { mutableStateOf(startColor) }
+    // What the bar is doing. Each tab remembers its own answer, so switching to one that needs the slim
+    // bar is slim at once; a tab not looked at yet carries on as the bar was until it is.
+    var pinnedBottom by remember { mutableStateOf(false) }
+    androidx.compose.runtime.remember(tab?.id) { tab?.pinnedBottom?.let { pinnedBottom = it } }
     LaunchedEffect(tab?.id, tab?.url) {
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
-        // Checked again and again, both ways: a player that closes or a banner that goes away gives the
-        // full glass bar back. Two clear "no"s in a row are needed, so it doesn't flicker.
+        // Checked again and again, both ways. Going back to the full bar takes several clear "no"s in a
+        // row (a few seconds), so a page that is loading or changing screens doesn't make it flip.
         var misses = 0
         while (true) {
-            kotlinx.coroutines.delay(800L)
             t.webView.evaluateJavascript(PINNED_BOTTOM_JS) { r ->
                 when {
                     r == null -> {}
-                    r.contains("yes") -> { misses = 0; pinnedBottom = true }
-                    r.contains("no") -> if (++misses >= 2) pinnedBottom = false
+                    r.contains("yes") -> { misses = 0; pinnedBottom = true; t.pinnedBottom = true }
+                    r.contains("no") && !t.loading -> if (++misses >= (if (pinnedBottom) 5 else 2)) { pinnedBottom = false; t.pinnedBottom = false }
                 }
             }
+            // The margin behind the slim bar takes the site's own background: steady, unlike the screen's pixels.
+            if (pinnedBottom) t.webView.evaluateJavascript(PAGE_COLOR_JS) { r ->
+                com.example.liquidsurf.web.parseCssColor(r)?.let { t.pageColor = it }
+            }
+            kotlinx.coroutines.delay(800L)
         }
     }
     val slim = pinnedBottom && !homeMode && store.settings.barSlimOnPinned
     // Read by the scroll callback, which can outlive this pass.
     val slimNow = androidx.compose.runtime.rememberUpdatedState(slim)
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
-    // The margin takes the colour actually on screen along the page's bottom edge (images, video and
-    // gradients included), read from the pixels rather than guessed from the page's styles.
-    val sampling = pageBottom > 0.dp && minimized && !overlayActive && !model.switcherOpen && !libraryOpen && !downloadsOpen
-    LaunchedEffect(sampling, tab?.id, tab?.url) {
-        if (!sampling) return@LaunchedEffect
-        val window = view.context.findActivityWindow() ?: return@LaunchedEffect
-        val strip = Bitmap.createBitmap(48, 2, Bitmap.Config.ARGB_8888)
-        while (true) {
-            kotlinx.coroutines.delay(350L)
-            val edge = view.height - with(density) { pageBottom.roundToPx() }
-            if (edge < 8 || view.width <= 0) continue
-            if (pixelCopy(window, android.graphics.Rect(0, edge - 5, view.width, edge - 1), strip)) {
-                pinnedColor = dominantColor(strip)
-            }
-        }
-    }
+    // Until the new page says its colour, the last one stays up rather than flashing to another.
+    var lastColor by remember { mutableStateOf<Color?>(null) }
+    val said = (tab?.pageColor ?: tab?.themeColor)?.let { Color(it) }
+    // In dark mode a light site is darkened on screen (see the engine's settings), so don't paint it light.
+    val shownColor = said?.let { if (c.isDark && it.luminance() > 0.55f) Color(0xFF121212) else it }
+    if (shownColor != null && shownColor != lastColor) lastColor = shownColor
+    val pinnedColor by androidx.compose.animation.animateColorAsState(
+        lastColor ?: c.background, androidx.compose.animation.core.tween(260), label = "pageColor",
+    )
     // Over such a page the bar doesn't sample the page live: it frosts the margin's own colour.
     val solid = com.example.liquidsurf.ui.glass.rememberSolidBackdrop(pinnedColor)
 
@@ -443,7 +442,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
     var keepBarOnSwitch by remember { mutableStateOf(false) }
     LaunchedEffect(model.currentIndex) {
-        if (!keepBarOnSwitch) minimized = false
+        // A tab that needs the slim bar arrives slim; the others open the bar as before.
+        if (!keepBarOnSwitch) minimized = store.settings.barSlimOnPinned && model.current?.pinnedBottom == true
         keepBarOnSwitch = false
     }
 
@@ -930,6 +930,62 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         openedFromSettings = null
     }
     StartupDialogs(model)
+    // The browser's own password manager: "Save password?" after a sign-in, "Fill" when a saved one fits the form.
+    val pwTab = model.current
+    var pickLogin by remember { mutableStateOf<List<com.example.liquidsurf.data.SavedLogin>?>(null) }
+    pwTab?.passwordSave?.let { offer ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pwTab.passwordSave = null },
+            title = { androidx.compose.material3.Text(if (offer.update) "Update saved password?" else "Save password?") },
+            text = { androidx.compose.material3.Text(listOf(offer.username, offer.host).filter { it.isNotBlank() }.joinToString(" · "), color = c.secondaryLabel) },
+            confirmButton = {
+                androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.End) {
+                    androidx.compose.material3.TextButton({
+                        com.example.liquidsurf.data.PasswordStore.save(context, offer.host, offer.url, offer.username, offer.password)
+                        com.example.liquidsurf.data.PasswordStore.used(context, com.example.liquidsurf.data.PasswordStore.forHost(context, offer.host).firstOrNull { it.username == offer.username }?.id ?: "")
+                        pwTab.passwordSave = null
+                        localToast(context, "Password saved", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { androidx.compose.material3.Text(if (offer.update) "Update" else "Save", color = c.accent) }
+                    androidx.compose.material3.TextButton({ pwTab.passwordSave = null }) { androidx.compose.material3.Text("Not Now", color = c.secondaryLabel) }
+                    androidx.compose.material3.TextButton({
+                        com.example.liquidsurf.data.PasswordStore.never(context, offer.host); pwTab.passwordSave = null
+                    }) { androidx.compose.material3.Text("Never for This Site", color = c.secondaryLabel) }
+                }
+            },
+        )
+    }
+    if (pwTab?.passwordSave == null) pwTab?.passwordFill?.let { found ->
+        UndoBar(
+            backdrop = backdrop, closedKey = found.first().id,
+            onUndo = { pickLogin = found },
+            onDismiss = { pwTab.passwordFill = null },
+            message = "Saved logins",
+            detail = if (found.size == 1) listOf(found.first().username, found.first().host).filter { it.isNotBlank() }.joinToString(" · ") else "${found.size} accounts for this site",
+            action = "Choose", millis = 8_000, atTop = true, closable = true,
+        )
+    }
+    pickLogin?.let { options ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pickLogin = null },
+            title = { androidx.compose.material3.Text("Fill with") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    options.forEach { login ->
+                        androidx.compose.material3.Text(
+                            login.username.ifBlank { login.host }, color = c.label,
+                            modifier = Modifier.fillMaxWidth().clickable { pickLogin = null; pwTab?.fillPassword(login) }.padding(vertical = 12.dp),
+                        )
+                    }
+                    androidx.compose.material3.Text(
+                        "Suggest a Strong Password", color = c.accent,
+                        modifier = Modifier.fillMaxWidth().clickable { pickLogin = null; pwTab?.suggestPassword(com.example.liquidsurf.data.PasswordStore.generate()) }.padding(vertical = 12.dp),
+                    )
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton({ pickLogin = null }) { androidx.compose.material3.Text("Cancel", color = c.secondaryLabel) } },
+        )
+    }
     // A pop-up we held back: say so, with a way to open it anyway.
     model.blockedPopup?.let { address ->
         LaunchedEffect(address) { kotlinx.coroutines.delay(5000); model.blockedPopup = null }
@@ -1239,18 +1295,15 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
     }
 }
 
-/** The most common colour in [bitmap] (similar shades counted together, then averaged). */
-private fun dominantColor(bitmap: Bitmap): Color {
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    val common = pixels.groupBy { (it ushr 20 and 0xF shl 8) or (it ushr 12 and 0xF shl 4) or (it ushr 4 and 0xF) }
-        .maxByOrNull { it.value.size }?.value ?: return Color.Black
-    return Color(
-        common.sumOf { android.graphics.Color.red(it) } / common.size,
-        common.sumOf { android.graphics.Color.green(it) } / common.size,
-        common.sumOf { android.graphics.Color.blue(it) } / common.size,
-    )
-}
+/** The site's declared background: body, then the page, then its theme colour, then its main box. */
+private const val PAGE_COLOR_JS = """
+(function(){try{
+ function c(e){if(!e)return '';var v=getComputedStyle(e).backgroundColor;
+  return (v&&v!=='transparent'&&!/rgba\([^)]*,\s*0\)$/.test(v))?v:''}
+ var m=document.querySelector('meta[name="theme-color"]'),b=document.body;
+ return c(b)||c(document.documentElement)||(m&&m.content)||c(b&&b.firstElementChild)||'rgb(255,255,255)';
+}catch(e){return ''}})()
+"""
 
 /**
  * "yes" when something is pinned where the bar sits: a player filling the screen, a bar fixed to the bottom

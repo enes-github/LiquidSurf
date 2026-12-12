@@ -43,6 +43,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         internal set
     var favicon by mutableStateOf<Bitmap?>(null)
         internal set
+    /** Whether this tab's page keeps controls where the toolbar sits (null: not looked yet). */
+    var pinnedBottom by mutableStateOf<Boolean?>(null)
+        internal set
+    /** The site's own background colour (ARGB), behind the slim bar. */
+    var pageColor by mutableStateOf<Int?>(null)
+        internal set
     /** The page's declared theme-color (ARGB), used to tint the chrome. */
     var themeColor by mutableStateOf<Int?>(null)
         internal set
@@ -76,6 +82,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var longPressedText by mutableStateOf<String?>(null)
     var sitePrompt by mutableStateOf<SitePrompt?>(null)
     var authPrompt by mutableStateOf<AuthPrompt?>(null)
+    /** A sign-in the visitor just made, offered for saving; and saved ones this page's form can take. */
+    var passwordSave by mutableStateOf<PasswordOffer?>(null)
+    var passwordFill by mutableStateOf<List<com.example.liquidsurf.data.SavedLogin>?>(null)
+    private val appContext = context.applicationContext
     /** Why the page couldn't be loaded (shows our error page), or null. */
     var loadError by mutableStateOf<String?>(null)
     /** HTTPS-only: the http:// address the person may choose to open anyway. */
@@ -186,6 +196,71 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         isHorizontalScrollBarEnabled = false
         // Let the system autofill service (e.g. Google Password Manager) save & fill logins.
         importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
+        // The browser's own password manager listens for sign-in forms (never in private tabs).
+        if (!incognito) addJavascriptInterface(PasswordBridge(), "LSPass")
+    }
+
+    /** What the page's script can say: "someone signed in with this" and "there is a sign-in form here". */
+    private inner class PasswordBridge {
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        @android.webkit.JavascriptInterface
+        fun captured(username: String?, password: String?) {
+            val user = username.orEmpty().take(300)
+            val pass = password.orEmpty().take(500)
+            if (pass.isEmpty()) return
+            main.post { passwordCaptured(user, pass) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun formSeen() { main.post { passwordFormSeen() } }
+
+        /** A sign-in field was tapped: saved logins for the site can be picked from a list. */
+        @android.webkit.JavascriptInterface
+        fun focused() { main.post { passwordFieldFocused() } }
+    }
+
+    // The address comes from the tab, never from the page's own words, so a frame can't name another site.
+    private fun passwordCaptured(user: String, pass: String) {
+        if (!WebPrefs.savePasswords || incognito) return
+        val host = com.example.liquidsurf.data.PasswordStore.hostOf(url) ?: return
+        if (com.example.liquidsurf.data.PasswordStore.isNever(appContext, host)) return
+        val known = com.example.liquidsurf.data.PasswordStore.forHost(appContext, host).firstOrNull { it.username == user }
+        if (known != null && known.password == pass) { com.example.liquidsurf.data.PasswordStore.used(appContext, known.id); return }
+        val current = passwordSave
+        if (current != null && current.host == host && current.username == user && current.password == pass) return
+        passwordSave = PasswordOffer(host, url, user, pass, update = known != null)
+    }
+
+    /** As on the desktop: the login used last on this site goes in by itself, never over anything already typed. */
+    private fun passwordFormSeen() {
+        if (!WebPrefs.savePasswords || incognito) return
+        val first = com.example.liquidsurf.data.PasswordStore.forHost(appContext, com.example.liquidsurf.data.PasswordStore.hostOf(url)).firstOrNull() ?: return
+        webView.evaluateJavascript("window.__lsAuto&&window.__lsAuto(" + org.json.JSONObject.quote(first.username) + "," + org.json.JSONObject.quote(first.password) + ")", null)
+    }
+
+    private fun passwordFieldFocused() {
+        if (!WebPrefs.savePasswords || incognito) return
+        val found = com.example.liquidsurf.data.PasswordStore.forHost(appContext, com.example.liquidsurf.data.PasswordStore.hostOf(url))
+        passwordFill = found.ifEmpty { null }
+    }
+
+    /** Puts a made-up password into the page's password fields (a repeat field gets the same one). */
+    fun suggestPassword(password: String) {
+        webView.evaluateJavascript("window.__lsSuggest&&window.__lsSuggest(" + org.json.JSONObject.quote(password) + ")", null)
+        passwordFill = null
+    }
+
+    /** Types a saved login into the page's form. */
+    fun fillPassword(login: com.example.liquidsurf.data.SavedLogin) {
+        webView.evaluateJavascript("window.__lsFill&&window.__lsFill(" + org.json.JSONObject.quote(login.username) + "," + org.json.JSONObject.quote(login.password) + ")", null)
+        com.example.liquidsurf.data.PasswordStore.used(appContext, login.id)
+        passwordFill = null
+    }
+
+    private fun watchForPasswords() {
+        if (incognito || !WebPrefs.savePasswords) return
+        webView.evaluateJavascript(PASSWORD_JS, null)
     }
 
     /**
@@ -286,6 +361,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 loadStartedAt = if (u != null && u != "about:blank") android.os.SystemClock.elapsedRealtime() else 0
                 if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
                 loading = true
+                if (passwordFill != null && com.example.liquidsurf.data.PasswordStore.hostOf(u.orEmpty()) != com.example.liquidsurf.data.PasswordStore.hostOf(url)) passwordFill = null
                 // A failed https:// attempt may report a start after its error: keep the question up.
                 if (u != upgraded?.first || insecureUrl == null) { loadError = null; insecureUrl = null }
                 if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) view.stopLoading() }
@@ -326,6 +402,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 }
                 loadStartedAt = 0
                 injectInset()
+                watchForPasswords()
                 loading = false
                 progress = 0f
                 refreshLayout.isRefreshing = false
@@ -1413,7 +1490,7 @@ fun displayHost(url: String): String {
 }
 
 /** Parse a CSS color (#rgb, #rrggbb or rgb()/rgba()) from an evaluateJavascript result. */
-private fun parseCssColor(raw: String?): Int? {
+internal fun parseCssColor(raw: String?): Int? {
     if (raw.isNullOrBlank()) return null
     var s = raw.trim().trim('"').trim()
     if (s.isEmpty() || s == "null") return null
@@ -1525,3 +1602,39 @@ private fun openExternally(context: Context, url: String) {
         context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
+
+/** A sign-in waiting to be saved; [update] when the site and user name are saved already with another password. */
+class PasswordOffer(val host: String, val url: String, val username: String, val password: String, val update: Boolean)
+
+/**
+ * Runs in every page: reports a password that was just submitted, says when a sign-in form is on screen,
+ * and fills one in (`__lsFill`), the way a person typing would, so sites that watch the keys still notice.
+ */
+private const val PASSWORD_JS = """
+(function(){try{
+ if(window.__lsPw)return;window.__lsPw=1;
+ function vis(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'}
+ function pws(){return [].slice.call(document.querySelectorAll('input[type=password]')).filter(vis)}
+ function userField(p){
+  var scope=p.form||document;
+  var all=[].slice.call(scope.querySelectorAll('input')).filter(function(i){return i!==p&&vis(i)&&/^(text|email|tel|)${'$'}/i.test(i.type||'')});
+  var before=all.filter(function(i){return i.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_FOLLOWING});
+  return before.length?before[before.length-1]:(all[0]||null)}
+ function send(){var ps=pws();for(var i=0;i<ps.length;i++){if(ps[i].value){var u=userField(ps[i]);LSPass.captured(u?u.value:'',ps[i].value);return}}}
+ document.addEventListener('submit',send,true);
+ document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.type==='password')send()},true);
+ document.addEventListener('click',function(e){
+  var t=e.target&&e.target.closest&&e.target.closest('button,input[type=submit],[role=button]');
+  if(t&&(t.type==='submit'||/sign|log ?in|continue|next|submit|giri|anmeld|iniciar|entrar|connexion/i.test(t.textContent||t.value||''))&&pws().some(function(p){return p.value}))send()},true);
+ var seen=false;function look(){if(!seen&&pws().length){seen=true;LSPass.formSeen()}}
+ look();new MutationObserver(look).observe(document.documentElement,{childList:true,subtree:true});
+ function set(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(el,v);
+  el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
+ window.__lsFill=function(u,p){var ps=pws();if(!ps.length)return;var f=ps[0],ui=userField(f);if(u&&ui)set(ui,u);set(f,p)};
+ window.__lsAuto=function(u,p){var f=pws().filter(function(e){return e.autocomplete!=='new-password'})[0];if(!f||f.value)return;
+  var ui=userField(f);if(ui&&ui.value&&ui.value!==u)return;if(ui&&u)set(ui,u);set(f,p)};
+ window.__lsSuggest=function(p){pws().forEach(function(e){set(e,p)})};
+ document.addEventListener('focusin',function(e){var t=e.target;
+  if(t&&t.tagName==='INPUT'&&(t.type==='password'||/user|email|login/i.test((t.autocomplete||'')+(t.name||'')+(t.id||'')+(t.type||''))))LSPass.focused()},true);
+}catch(e){}})();
+"""

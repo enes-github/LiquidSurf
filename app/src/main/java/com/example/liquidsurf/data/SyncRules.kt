@@ -22,7 +22,7 @@ object SyncRules {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     /** Kinds where something missing here means the user removed it. */
-    private val removable = setOf("ls.bookmark", "ls.reading", "ls.history", "ls.favorite", "ls.pin", "ls.group")
+    private val removable = setOf("ls.bookmark", "ls.reading", "ls.history", "ls.favorite", "ls.pin", "ls.group", "ls.password")
 
     /**
      * Should a record from the server replace what is here? Yes unless this device changed it

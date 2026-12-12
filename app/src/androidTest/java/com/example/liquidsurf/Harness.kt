@@ -27,6 +27,7 @@ object Harness {
         com.example.liquidsurf.data.HistoryDb.of(context).replace(emptyList(), wait = true)
         context.getSharedPreferences("liquidsurf", Context.MODE_PRIVATE).edit().apply {
             putBoolean("tour2", true)
+            putString("newsSeen", "1.5.0")
             putBoolean("autoUpdateCheck", false)
             putBoolean("usageData", false)
             putInt("appLanguage", 1) // English, so tests read the same everywhere

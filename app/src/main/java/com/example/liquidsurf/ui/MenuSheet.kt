@@ -1,6 +1,8 @@
 package com.example.liquidsurf.ui
 
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Star
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -216,7 +218,8 @@ internal fun MenuSheet(
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
                 QuickAction("New Tab", Icons.Rounded.Add, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true) }
                 QuickAction("Private", Icons.Rounded.VisibilityOff, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true, incognito = true) }
-                QuickAction(if (pinned >= 0) "Unpin" else "Pin", Icons.Rounded.PushPin, Modifier.weight(1f), enabled = hasPage, active = pinned >= 0) {
+                // It puts the page among the Start Page favorites, so it is a star called Favorite (filled once it is one).
+                QuickAction("Favorite", if (pinned >= 0) Icons.Rounded.Star else Icons.Rounded.StarBorder, Modifier.weight(1f), enabled = hasPage, active = pinned >= 0) {
                     onDismiss()
                     tab?.let {
                         if (pinned >= 0) favorites.remove(pinned) else {
@@ -225,7 +228,7 @@ internal fun MenuSheet(
                             val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
                             favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
                         }
-                        com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Start Page" else "Pinned to Start Page", android.widget.Toast.LENGTH_SHORT).show()
+                        com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Favorites" else "Added to Favorites", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f), enabled = hasPage) { onDismiss(); tab?.let { shareUrl(it) } }

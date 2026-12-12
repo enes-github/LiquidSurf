@@ -234,6 +234,43 @@ internal fun DialogButton(label: String, filled: Boolean, tint: Color, modifier:
     }
 }
 
+/**
+ * The app's own dialog, for pages that sit inside a list: the dimmed screen and rounded card of Clear Browsing Data,
+ * in a window of its own so it can be opened from anywhere. [actions] are [DialogButton]s, one [Row] per line.
+ */
+@Composable
+internal fun AppDialog(
+    onDismiss: () -> Unit,
+    title: String,
+    message: String? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+    actions: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val c = AppTheme.colors
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        // The same dimming as the other dialogs, not the system's heavier one.
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        androidx.compose.runtime.SideEffect { window?.setDimAmount(0.32f) }
+        Column(
+            Modifier.padding(horizontal = 30.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(if (c.isDark) c.elevated else c.background)
+                .padding(20.dp),
+        ) {
+            Text(title, style = AppTheme.type.title3, color = c.label)
+            if (message != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(message, style = AppTheme.type.footnote, color = c.secondaryLabel)
+            }
+            Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+            Spacer(Modifier.height(18.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- building blocks
 
 @Composable

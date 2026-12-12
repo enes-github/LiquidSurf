@@ -112,8 +112,9 @@ import com.example.liquidsurf.web.syncWebPrefs
 
 internal class Cat(val id: String, val title: String, val subtitle: String, val icon: ImageVector, val tint: Color)
 
-internal val CatSync = Cat("sync", "Account & Sync", "YılanSoft account, sync, sending pages", Icons.Rounded.CloudSync, Color(0xFF1796F6))
+internal val CatSync = Cat("sync", "YılanSoft Account", "Account, sync, sending pages", Icons.Rounded.CloudSync, Color(0xFF1796F6))
 internal val CatAutofill = Cat("autofill", "Autofill & Passwords", "Password manager, autofill service", Icons.Rounded.Key, Color(0xFF8E8E93))
+internal val CatPasswords = Cat("passwords", "Saved Passwords", "", Icons.Rounded.Key, Color(0xFF8E8E93))
 internal val CatSafety = Cat("safety", "Safety Check", "Review your protections", Icons.Rounded.VerifiedUser, Color(0xFF30D158))
 internal val CatPrivacy = Cat("privacy", "Privacy & Security", "Cookies, HTTPS, tracking, history", Icons.Rounded.Security, Color(0xFF0A84FF))
 internal val CatSites = Cat("sites", "Site Settings", "Permissions and content per site", Icons.Rounded.Tune, Color(0xFFFF9F0A))
@@ -133,13 +134,14 @@ internal val CatHelp = Cat("help", "Help & Feedback", "Gesture guide, report a p
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
-internal val AllCats = listOf(CatSync, CatAutofill, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
+internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
     CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
     "newsfeed" -> "startpage"
     "guide" -> "help"
+    "passwords" -> "autofill"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -175,7 +177,8 @@ fun SettingsScreen(
                 SettingsPage(title = cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss) {
                     when (p) {
                         "sync" -> AccountSyncPage()
-                        "autofill" -> AutofillPage(model, onDismiss)
+                        "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)
+                        "passwords" -> PasswordsPage()
                         "safety" -> SafetyPage()
                         "privacy" -> PrivacyPage(model, onClear = { clearOpen = true })
                         "sites" -> SitesPage(model)
@@ -271,7 +274,7 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
             ProfilesRow()
             Spacer(Modifier.height(18.dp))
         }
-        NavGroup(listOf(CatSync, CatAutofill, CatSafety), onOpen)
+        NavGroup(listOf(CatAutofill, CatSafety), onOpen)
         Spacer(Modifier.height(18.dp))
         NavGroup(listOf(CatPrivacy, CatSites, CatDownloads), onOpen)
         Spacer(Modifier.height(18.dp))
