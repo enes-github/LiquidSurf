@@ -1,0 +1,55 @@
+name: Health check
+
+# Every day, test the online services LiquidSurf depends on: YılanSoft accounts and sync, the
+# website and download links, the desktop update server, the news feeds of the start page, and
+# the server's own deep check (database, mail, GitHub releases and the rest). When something
+# breaks, an issue is opened so it's known before users notice; it closes itself once all pass.
+
+on:
+  schedule:
+    - cron: '30 6 * * *'   # daily, 06:30 UTC
+  workflow_dispatch:        # and on demand, from the Actions tab
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the online services
+        id: online
+        continue-on-error: true
+        run: python3 .github/scripts/online_health.py liquidsurf > online.md
+
+      - name: Summarise
+        if: always()
+        run: cat online.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the issue
+        if: steps.online.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          BODY="$(printf 'Something LiquidSurf depends on stopped working (%s).\n\n%s\n\nRun: %s' "$(date -u +%F)" "$(cat online.md)" "$RUN")"
+          gh label create health-check --color D93F0B --description "Daily online services health check" 2>/dev/null || true
+          OPEN=$(gh issue list --label health-check --state open --json number --jq '.[0].number')
+          if [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --body "$BODY"
+          else
+            gh issue create --title "Health check failing: $(cat online-failed.txt)" --label health-check --body "$BODY"
+          fi
+          exit 1
+
+      - name: Close the issue when everything works again
+        if: steps.online.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label health-check --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "All checks pass again ($(date -u +%F))."
+          done

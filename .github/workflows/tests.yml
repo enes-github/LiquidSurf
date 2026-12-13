@@ -40,7 +40,12 @@ jobs:
           profile: pixel_6
           disk-size: 6000M
           ram-size: 4096M
-          script: ./gradlew connectedDebugAndroidTest --no-daemon
+          # The on-device tests, then the minified release build (debug-signed here) opened on
+          # its own: shrinking can break a release build that debug builds hide.
+          script: |
+            ./gradlew connectedDebugAndroidTest --no-daemon
+            ./gradlew :app:assembleRelease --no-daemon
+            bash .github/scripts/release_smoke.sh io.github.enesgithub.liquidsurf app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

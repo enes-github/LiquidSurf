@@ -43,6 +43,28 @@ jobs:
           VERSION="${GITHUB_REF_NAME:-dev}"
           cp app/build/outputs/apk/release/app-release.apk "LiquidSurf-${VERSION#v}.apk"
 
+      # Nothing is published unless the tests pass and the signed APK itself opens without
+      # crashing on an emulator (1.5.1 crashed on launch only in its shrunk release build).
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Open the signed APK on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6000M
+          ram-size: 4096M
+          script: bash .github/scripts/release_smoke.sh io.github.enesgithub.liquidsurf "$(ls LiquidSurf-*.apk | head -1)"
+
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
