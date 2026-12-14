@@ -19,7 +19,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.enesgithub.liquidsurf"
+        // NEXT ONLY: installs beside the released app while we work. Put back "io.github.enesgithub.liquidsurf" when finalising.
+        applicationId = "io.github.enesgithub.liquidsurf.next"
         minSdk = 31
         targetSdk = 37
         versionCode = 24
