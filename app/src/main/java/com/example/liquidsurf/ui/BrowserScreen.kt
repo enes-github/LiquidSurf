@@ -219,6 +219,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var findOpen by remember { mutableStateOf(false) }
     // The site panel ("aA"): everything about the site in front, from its icon in the address bar.
     var sitePanelOpen by remember { mutableStateOf(false) }
+    // Swipe up on the address bar: the page shrinks towards the tab switcher with the finger.
+    val reveal = remember { TabsReveal() }
+    val revealing by remember { androidx.compose.runtime.derivedStateOf { reveal.value > 0.001f } }
     var minimized by remember { mutableStateOf(false) }
     // When the tab in front last changed: the new page's first scroll reports (a restored position, a layout
     // settling) must not fold or open the bar it arrived with; only your own scrolling does.
@@ -670,6 +673,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Only moved, side by side with its neighbours (live pages beside it in the strip,
                             // pictures for the rest): no scale and no fade, which would need an offscreen buffer.
                             if (swipe.active) Modifier.graphicsLayer { translationX = swipe.x } else Modifier,
+                        )
+                        // Swipe up on the bar: the page becomes its card, shrinking and rising with the finger.
+                        .then(
+                            if (revealing) Modifier.graphicsLayer {
+                                val p = reveal.value
+                                val k = revealScale(p); scaleX = k; scaleY = k
+                                translationY = -revealLift(p) * size.height
+                                shape = RoundedCornerShape((28 * p).dp); clip = true
+                            } else Modifier,
                         ),
                 ) {
                     if (tab != null) {
@@ -816,6 +828,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     },
                     onNewTab = { model.newTab(select = true) },
                     onHold = { held = it },
+                    onSitePanel = { sitePanelOpen = true },
+                    reveal = reveal,
                     onAction = { a ->
                         when (a) {
                             com.example.liquidsurf.data.BarAction.READER -> tab.toggleReader()
@@ -884,6 +898,20 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 onDismiss = { omniOpen = false },
             )
         }
+
+        // The site panel, from the site icon in the address bar.
+        val panelAppear by androidx.compose.animation.core.animateFloatAsState(if (sitePanelOpen) 1f else 0f, Motion.soft(), label = "sitePanel")
+        if ((sitePanelOpen || panelAppear > 0.01f) && tab != null && !tab.isBlank) {
+            Box(Modifier.fillMaxSize().blockTouches(!sitePanelOpen)) {
+                SitePanel(
+                    tab = tab, backdrop = backdrop, appear = { panelAppear },
+                    onFind = { findOpen = true },
+                    onSiteSettings = { sitePanelOpen = false; siteSettingsOpen = true },
+                    onDismiss = { sitePanelOpen = false },
+                )
+            }
+        }
+        androidx.activity.compose.BackHandler(enabled = sitePanelOpen) { sitePanelOpen = false }
 
         // ••• menu sheet. The scrim fades uniformly; the card itself scales from the ••• corner.
         AnimatedVisibility(menuOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(130))) {
@@ -1625,4 +1653,10 @@ internal fun translatePage(tab: BrowserTab, lang: String) {
     val to = lang.ifBlank { java.util.Locale.getDefault().language.ifBlank { "en" } }
     tab.load("https://translate.google.com/translate?sl=auto&tl=$to&u=" + android.net.Uri.encode(tab.url))
 }
+
+/** The page's scale as it turns into its card in the tab switcher ([p] 0..1). */
+internal fun revealScale(p: Float): Float = 1f - 0.45f * p.coerceIn(0f, 1f)
+
+/** How far up (share of its height) the page rises on its way to its card. */
+internal fun revealLift(p: Float): Float = 0.10f * p.coerceIn(0f, 1f)
 

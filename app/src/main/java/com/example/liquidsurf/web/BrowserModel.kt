@@ -413,7 +413,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
-                if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) return AdBlock.blockedResponse()
+                if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) { blocked.count(pageHost); return AdBlock.blockedResponse() }
                 return null
             }
 
@@ -672,6 +672,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** Host of the page being shown (read from the network thread for per-site ad blocking). */
     @Volatile var pageHost: String? = null
+
+    /** Ads and trackers blocked on the site this tab shows (counted from requests, on the engine's threads). */
+    val blocked = BlockedCounter()
     private var autoDesktop = false
     /** Set when you pinch-zoom a page (cleared on the next page): the automatic fit then leaves the zoom alone. */
     private var userZoomed = false
@@ -1915,5 +1918,23 @@ data class StaleInfo(val used: Long, val front: Boolean, val pinned: Boolean, va
 fun <T> staleOf(items: List<T>, now: Long, days: Int, info: (T) -> StaleInfo): List<T> {
     val cutoff = now - days * 24L * 60 * 60 * 1000
     return items.filter { val i = info(it); !i.front && !i.pinned && !i.private && i.used in 1 until cutoff }
+}
+
+/**
+ * Ads and trackers blocked on one site in one tab: counted per site, starting again when the tab moves to another
+ * site. Safe to count from the engine's request threads.
+ */
+class BlockedCounter {
+    private var host: String? = null
+    private var n = 0
+
+    @Synchronized fun count(onHost: String?) {
+        val h = onHost?.lowercase()?.removePrefix("www.")
+        if (h != host) { host = h; n = 0 }
+        n++
+    }
+
+    /** How many were blocked on [onHost] (0 if the count is for another site). */
+    @Synchronized fun on(onHost: String?): Int = if (onHost?.lowercase()?.removePrefix("www.") == host) n else 0
 }
 

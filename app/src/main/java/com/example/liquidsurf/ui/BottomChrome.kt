@@ -191,6 +191,10 @@ internal fun BottomChrome(
     onHold: (String) -> Unit = {},
     /** A toolbar button other than Back/Forward/Home/New Tab/Bookmark/Share/Menu was tapped (Find, Reader, …). */
     onAction: (com.example.liquidsurf.data.BarAction) -> Unit = {},
+    /** The site icon in the address bar: the site panel. */
+    onSitePanel: () -> Unit = {},
+    /** Swipe up on the bar for the tabs (the page follows it). */
+    reveal: TabsReveal? = null,
     /**
      * The bar's form (folded, low, floating Back, Start Page), moving continuously: springing between forms at
      * rest, and following a tab swipe between the two tabs' forms. Null: from [minimized] and [slim] directly.
@@ -323,6 +327,9 @@ internal fun BottomChrome(
                             1 -> ({ onHold("address-copy") })
                             else -> null
                         },
+                        onSiteTap = onSitePanel,
+                        reveal = if (prefs.swipeUpTabs) reveal else null,
+                        onOpenTabs = onOpenTabs,
                     )
                 }
 
@@ -855,7 +862,13 @@ internal fun AddressPill(
     onHide: () -> Unit = {},
     height: androidx.compose.ui.unit.Dp = 44.dp,
     onLongClick: (() -> Unit)? = null,
+    /** The site icon at the left was tapped: the site panel (not on the Start Page). */
+    onSiteTap: (() -> Unit)? = null,
+    /** A slide up on the bar (see [TabsReveal]); null = off. */
+    reveal: TabsReveal? = null,
+    onOpenTabs: () -> Unit = {},
 ) {
+    val openTabs by androidx.compose.runtime.rememberUpdatedState(onOpenTabs)
     val c = AppTheme.colors
     val scope = swipe.scope
     val pillOrigin = remember { floatArrayOf(0f, 0f) }
@@ -891,6 +904,8 @@ internal fun AddressPill(
                     var decided = false
                     var horizontal = false
                     var base = 0f
+                    var upward = false
+                    val revealDistance = 260.dp.toPx()
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -908,6 +923,12 @@ internal fun AddressPill(
                         // Page the bar itself moves with the finger, so its local position barely changes.
                         val travelled = down.position + Offset(dx, dy)
                         if (decided && !horizontal && dy > 0f) { change.consume(); tracker.addPosition(change.uptimeMillis, travelled) }
+                        // Up: the page shrinks with the finger towards the tab switcher.
+                        if (decided && !horizontal && reveal != null && (upward || dy < 0f)) {
+                            upward = true
+                            change.consume(); tracker.addPosition(change.uptimeMillis, travelled)
+                            reveal.follow(revealProgress(-dy, revealDistance))
+                        }
                         if (horizontal) {
                             change.consume()
                             tracker.addPosition(change.uptimeMillis, travelled)
@@ -915,6 +936,11 @@ internal fun AddressPill(
                             swipe.dragX = swipeOffset(base + dx, prevOk, nextOk)
                         }
                         if (lifted) break
+                    }
+                    if (!horizontal && upward && reveal != null) {
+                        val vy = tracker.calculateVelocity().y
+                        if (revealOpens(-dy, -vy, revealDistance, 900.dp.toPx())) reveal.open(scope) { openTabs() } else reveal.cancel(scope)
+                        return@awaitEachGesture
                     }
                     if (!horizontal) {
                         // Slide the address bar down to tuck the whole bar away.
@@ -979,6 +1005,14 @@ internal fun AddressPill(
                 swipe.nextTab?.let { t -> PillLabel(t, Modifier.graphicsLayer { translationX = labelOffset(1, swipe.x, swipe.widthPx, spacing()) }) }
                 swipe.prevTab?.let { t -> PillLabel(t, Modifier.graphicsLayer { translationX = labelOffset(-1, swipe.x, swipe.widthPx, spacing()) }) }
             }
+        }
+        // The site's icon at the left: the site panel ("aA"). Not on the Start Page.
+        if (onSiteTap != null && !tab.isBlank) {
+            Box(
+                Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(34.dp).clip(CircleShape)
+                    .bounceClick(pressedScale = 0.88f, onClick = onSiteTap),
+                contentAlignment = Alignment.Center,
+            ) { SiteIcon(tab.url, Modifier.size(22.dp), corner = 6.dp, fetch = true, iconPadding = 2.dp) }
         }
         // Reload / stop on the trailing edge. During a swipe between a web page and the Start Page (which has none)
         // it fades with the bar's morph instead of popping in or out when the swipe lands.
@@ -1146,7 +1180,7 @@ private fun PillLabel(tab: BrowserTab, modifier: Modifier) {
             // Room on both sides for the reload button, so a long address ends before it.
             // Room for the reload button on web pages; the Start Page's placeholder uses the whole pill (the reload
             // button is gone before its words slide in under it, see reloadAlpha).
-            .padding(horizontal = if (!tab.isBlank && LocalStore.current.settings.barReload) 44.dp else 16.dp),
+            .padding(start = if (!tab.isBlank) 44.dp else 16.dp, end = if (!tab.isBlank && LocalStore.current.settings.barReload) 44.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -1196,3 +1230,43 @@ internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = 
 }
 
 // ---------------------------------------------------------------- menu sheet
+
+/**
+ * Swipe up on the address bar for the tabs: while the finger is down the page follows it ([follow], 0..1); on
+ * release it either goes on into the tab switcher ([open]) or springs back ([cancel]).
+ */
+@androidx.compose.runtime.Stable
+class TabsReveal {
+    private var dragged by androidx.compose.runtime.mutableFloatStateOf(0f)
+    private var dragging by mutableStateOf(false)
+    private val settle = Animatable(0f)
+
+    /** How far towards the tab switcher the page is (0 = the page, 1 = its card). */
+    val value: Float get() = if (dragging) dragged else settle.value
+
+    fun follow(p: Float) { dragging = true; dragged = p.coerceIn(0f, 1f) }
+
+    fun open(scope: kotlinx.coroutines.CoroutineScope, onOpen: () -> Unit) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            settle.snapTo(dragged); dragging = false
+            settle.animateTo(1f, Motion.soft())
+            onOpen()
+            settle.snapTo(0f)
+        }
+    }
+
+    fun cancel(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            settle.snapTo(dragged); dragging = false
+            settle.animateTo(0f, Motion.soft())
+        }
+    }
+}
+
+/** How far up the page has come for [up] px of finger travel, over [distance] px. */
+internal fun revealProgress(up: Float, distance: Float): Float = (up / distance.coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+/** On release: into the tab switcher after a third of the way, or a quick flick up (not for a slip of [up] < 24 px). */
+internal fun revealOpens(up: Float, velocityUp: Float, distance: Float, fling: Float): Boolean =
+    up > distance * 0.35f || (velocityUp > fling && up > 24f)
+

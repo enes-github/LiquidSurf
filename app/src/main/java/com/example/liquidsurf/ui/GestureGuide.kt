@@ -42,6 +42,7 @@ val GestureTips = listOf(
     GestureTip(9, "Hold reload", "Press and hold the reload button to reload the page ignoring the cache — handy when a page looks stale."),
     GestureTip(10, "Swipe back", "Swipe in from the edge of the screen to go back. Screens shrink as you swipe so you can see what's behind, and let go early to cancel."),
     GestureTip(11, "Pull down to refresh", "At the very top of a page, pull down to reload it."),
+    GestureTip(13, "Swipe up for your tabs", "Slide the address bar up: the page shrinks into its card under your finger and your other tabs come in. Let go early and it springs back."),
     GestureTip(12, "Slide the address bar down", "Drag the address bar downward to tuck the whole navbar away for a full-screen page. Tap or swipe up on the little handle at the bottom to bring it back."),
 )
 
@@ -218,6 +219,15 @@ private fun DrawScope.drawDemo(kind: Int, t: Float, accent: Color, ink: Color) {
             rr(glass.copy(alpha = 0.34f * loop * (1f - f)), px(0.06f), barY, sw2 * 0.88f, sh * 0.11f, 20.dp.toPx())
             if (f > 0.7f) rr(ink.copy(alpha = 0.35f * loop * seg(f, 0.7f, 1f)), px(0.34f), py(0.96f), sw2 * 0.32f, 3.dp.toPx(), 2.dp.toPx())
             finger(px(0.5f), py(0.9f) + (py(0.99f) - py(0.9f)) * f, t in 0.12f..0.55f)
+        }
+        13 -> { // swipe up on the address bar: the page shrinks into its card, the other tabs come in
+            val f = seg(t, 0.2f, 0.6f)
+            val k = 1f - 0.45f * f
+            val w = sw2 * 0.9f * k; val h = sh * 0.72f * k
+            for (i in 0..1) rr(faint.copy(alpha = 0.10f * loop * f), px(0.08f + i * 0.46f), py(0.06f), sw2 * 0.38f, sh * 0.3f)
+            rr(faint.copy(alpha = 0.18f * loop), px(0.5f) - w / 2f, py(0.08f) + (1f - k) * sh * 0.5f, w, h)
+            rr(glass.copy(alpha = 0.34f * loop * (1f - f)), px(0.06f), py(0.86f), sw2 * 0.88f, sh * 0.11f, 20.dp.toPx())
+            finger(px(0.5f), py(0.9f) - (py(0.9f) - py(0.55f)) * f, t in 0.12f..0.62f)
         }
         else -> { // pull down to refresh
             val p = seg(t, 0.2f, 0.55f) * (1f - seg(t, 0.7f, 0.85f))
