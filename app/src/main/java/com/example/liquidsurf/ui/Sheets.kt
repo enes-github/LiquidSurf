@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +106,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onDone: (String)
 @Composable
 fun PickRow(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
     val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().edgeFadeScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (value, label) ->
             val on = value == selected
             Box(Modifier.clip(CircleShape).background(if (on) c.accent else if (c.isDark) Color.White.copy(0.08f) else Color.Black.copy(0.05f))
@@ -123,9 +122,10 @@ fun PickRow(options: List<Pair<String, String>>, selected: String, onPick: (Stri
  * little smaller. Either way it is never cut off or broken in the middle.
  */
 @Composable
-fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
+fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier, singleLine: Boolean = false) {
     val words = I18n.tr(text, LocalLang.current)
-    val lines = if (' ' in words.trim()) 2 else 1
+    // [singleLine]: labels side by side stay on one line (shrunk to fit), so one wrapping label can't make the row uneven.
+    val lines = if (!singleLine && ' ' in words.trim()) 2 else 1
     androidx.compose.foundation.text.BasicText(
         words,
         modifier = modifier,

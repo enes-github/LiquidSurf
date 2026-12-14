@@ -23,13 +23,16 @@ val LocalLang = compositionLocalOf { "en" }
 /** App languages offered in Settings (index 0 = follow the device). */
 object Languages {
     val codes = listOf("", "en", "tr", "de", "es")
-    val names = listOf("System", "English", "Türkçe", "Deutsch", "Español")
+    val names = listOf("System language", "English", "Türkçe", "Deutsch", "Español")
 
     /** The effective language code for a setting index. */
     fun effective(setting: Int): String {
         val c = codes.getOrElse(setting) { "" }
         if (c.isNotEmpty()) return c
-        val sys = Locale.getDefault().language
+        // The phone's own language: not Locale.getDefault(), which follows a per-app language set earlier (from
+        // Spanish back to "System", the app stayed Spanish until restarted).
+        val sys = runCatching { android.content.res.Resources.getSystem().configuration.locales[0].language }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: Locale.getDefault().language
         return if (sys in listOf("tr", "de", "es")) sys else "en"
     }
 
@@ -48,8 +51,28 @@ object I18n {
 
     fun tr(text: String, lang: String): String {
         val i = index[lang] ?: return text
-        return D[text]?.getOrNull(i) ?: text
+        D[text]?.getOrNull(i)?.let { return it }
+        // "Saved Passwords · 5": the label is translated, the count kept.
+        val dot = text.lastIndexOf(" · ")
+        if (dot > 0 && text.substring(dot + 3).all { it.isDigit() } && dot + 3 < text.length) {
+            D[text.substring(0, dot)]?.getOrNull(i)?.let { return it + text.substring(dot) }
+        }
+        return text
     }
+
+    /**
+     * A section header: translated first, then upper-cased by the rules of the app's language (Turkish "i" becomes
+     * "İ", so "Gizlilik" reads "GİZLİLİK", not "GIZLILIK").
+     */
+    fun header(text: String, lang: String): String {
+        val shown = tr(text, lang)
+        // Still English (no translation yet): English rules, so "Things" never becomes "THİNGS".
+        return shown.uppercase(Languages.locale(if (shown == text) "en" else lang.ifEmpty { "en" }))
+    }
+
+    /** A template with named places, e.g. "{n} of {m} protections on": [args] fill them after translating. */
+    fun fmt(template: String, lang: String, vararg args: Pair<String, Any>): String =
+        args.fold(tr(template, lang)) { acc, (k, v) -> acc.replace("{$k}", v.toString()) }
 
     /** "3 Tabs" style strings: [template] has {n}. */
     fun trf(template: String, lang: String, n: Int): String = tr(template, lang).replace("{n}", n.toString())
@@ -62,6 +85,14 @@ object I18n {
         "de" -> if (n == 1) "1 Tab" else "$n Tabs"
         "es" -> if (n == 1) "1 pestaña" else "$n pestañas"
         else -> if (n == 1) "1 Tab" else "$n Tabs"
+    }
+
+    /** "2 Groups" in the app language. */
+    fun groups(n: Int, lang: String): String = when (lang) {
+        "tr" -> "$n Grup"
+        "de" -> if (n == 1) "1 Gruppe" else "$n Gruppen"
+        "es" -> if (n == 1) "1 grupo" else "$n grupos"
+        else -> if (n == 1) "1 Group" else "$n Groups"
     }
 
     fun closeAll(n: Int, lang: String): String = if (n == 1) tr("Close Tab", lang) else when (lang) {
@@ -150,7 +181,7 @@ object I18n {
         e("Cookies & Site Data", "Çerezler ve Site Verileri", "Cookies & Websitedaten", "Cookies y datos de sitios"),
         e("Cookies, HTTPS, tracking, history", "Çerezler, HTTPS, izleme, geçmiş", "Cookies, HTTPS, Tracking, Verlauf", "Cookies, HTTPS, rastreo, historial"),
         e("Copy Link", "Bağlantıyı Kopyala", "Link kopieren", "Copiar enlace"),
-        e("Couldn't load the news. Check your connection and tap refresh.", "Haberler yüklenemedi. Bağlantını kontrol edip yenile'ye dokun.", "Nachrichten konnten nicht geladen werden. Verbindung prüfen und aktualisieren.", "No se pudieron cargar las noticias. Revisa tu conexión y pulsa actualizar."),
+        e("Couldn't load the news. Check your connection and tap refresh.", "Haberler yüklenemedi. Bağlantınızı kontrol edip Yenile'ye dokunun.", "Nachrichten konnten nicht geladen werden. Verbindung prüfen und aktualisieren.", "No se pudieron cargar las noticias. Revisa tu conexión y pulsa actualizar."),
         e("Cross-site cookies blocked", "Siteler arası çerezler engellendi", "Seitenübergreifende Cookies blockiert", "Cookies entre sitios bloqueadas"),
         e("Custom", "Özel", "Benutzerdefiniert", "Personalizado"),
         e("Dark", "Koyu", "Dunkel", "Oscuro"),
@@ -160,7 +191,7 @@ object I18n {
         e("Desktop Site by Default", "Varsayılan Olarak Masaüstü Sitesi", "Desktop-Seite als Standard", "Sitio de escritorio por defecto"),
         e("Developer", "Geliştirici", "Entwickler", "Desarrollador"),
         e("Developer options, reset", "Geliştirici seçenekleri, sıfırlama", "Entwickleroptionen, Zurücksetzen", "Opciones de desarrollador, restablecer"),
-        e("Device language", "Cihaz dili", "Gerätesprache", "Idioma del dispositivo"),
+        e("System language", "Sistem dili", "Systemsprache", "Idioma del sistema"),
         e("Dismiss", "Kapat", "Schließen", "Descartar"),
         e("Don't download over mobile data", "Mobil veriyle indirme", "Nicht über mobile Daten laden", "No descargar con datos móviles"),
         e("Don't suggest", "Önerme", "Nicht vorschlagen", "No sugerir"),
@@ -175,7 +206,6 @@ object I18n {
         e("Export History (JSON)", "Geçmişi Dışa Aktar (JSON)", "Verlauf exportieren (JSON)", "Exportar historial (JSON)"),
         e("Favorites", "Favoriler", "Favoriten", "Favoritos"),
         e("Favorites, news, layout and look", "Favoriler, haberler, düzen ve görünüm", "Favoriten, News, Layout und Look", "Favoritos, noticias, diseño y aspecto"),
-        e("Feedback", "Geri Bildirim", "Feedback", "Respuesta"),
         e("Files are saved to your device's Downloads folder.", "Dosyalar cihazınızın İndirilenler klasörüne kaydedilir.", "Dateien werden im Download-Ordner deines Geräts gespeichert.", "Los archivos se guardan en la carpeta Descargas de tu dispositivo."),
         e("Files you download will show up here.", "İndirdiğiniz dosyalar burada görünür.", "Heruntergeladene Dateien erscheinen hier.", "Los archivos que descargues aparecerán aquí."),
         e("Fill empty spots with sites you open often (pinnable)", "Boş yerleri sık açtığınız sitelerle doldurur (sabitlenebilir)", "Leere Plätze mit oft besuchten Seiten füllen (anheftbar)", "Rellena huecos con sitios que abres a menudo (se pueden fijar)"),
@@ -203,13 +233,13 @@ object I18n {
         e("Header", "Üst Bilgi", "Kopfbereich", "Cabecera"),
         e("Hide Colors", "Renkleri Gizle", "Farben ausblenden", "Ocultar colores"),
         e("Hide Groups", "Grupları Gizle", "Gruppen ausblenden", "Ocultar grupos"),
-        e("Hide Reader", "Okuyucuyu Gizle", "Leseansicht ausblenden", "Ocultar lector"),
+        e("Hide Reader", "Okuma Modunu Kapat", "Leseansicht ausblenden", "Ocultar lector"),
         e("Hide banner ads and block tracking networks", "Banner reklamları gizle ve izleme ağlarını engelle", "Werbebanner ausblenden und Tracking-Netzwerke blockieren", "Oculta anuncios y bloquea redes de rastreo"),
         e("History", "Geçmiş", "Verlauf", "Historial"),
         e("Home", "Ana Sayfa", "Start", "Inicio"),
-        e("Homepage", "Ana Sayfa", "Startseite", "Página de inicio"),
-        e("Homepage & New Tab", "Ana Sayfa ve Yeni Sekme", "Startseite & neuer Tab", "Inicio y nueva pestaña"),
-        e("Homepage Address", "Ana Sayfa Adresi", "Startseiten-Adresse", "Dirección de inicio"),
+        e("Homepage", "Ana Sayfa", "Homepage", "Página principal"),
+        e("Homepage & New Tab", "Ana Sayfa ve Yeni Sekme", "Homepage & neuer Tab", "Página principal y nueva pestaña"),
+        e("Homepage Address", "Ana Sayfa Adresi", "Homepage-Adresse", "Dirección de la página principal"),
         e("Icon Shape", "Simge Şekli", "Symbolform", "Forma del icono"),
         e("Images and files saved for speed", "Hız için kaydedilen görseller ve dosyalar", "Zur Beschleunigung gespeicherte Bilder und Dateien", "Imágenes y archivos guardados para mayor velocidad"),
         e("Import Bookmarks & History…", "Yer İmlerini ve Geçmişi İçe Aktar…", "Lesezeichen & Verlauf importieren…", "Importar marcadores e historial…"),
@@ -301,8 +331,8 @@ object I18n {
         e("Remove from Reading List", "Okuma Listesinden Kaldır", "Aus Leseliste entfernen", "Quitar de la lista de lectura"),
         e("Rename Group", "Grubu Yeniden Adlandır", "Gruppe umbenennen", "Renombrar grupo"),
         e("Reopen Tabs on Launch", "Açılışta Sekmeleri Yeniden Aç", "Tabs beim Start wiederherstellen", "Reabrir pestañas al iniciar"),
-        e("Request Desktop Site", "Masaüstü Sitesini İste", "Desktop-Seite anfordern", "Solicitar sitio de escritorio"),
-        e("Request Mobile Site", "Mobil Siteyi İste", "Mobile Seite anfordern", "Solicitar sitio móvil"),
+        e("Request Desktop Site", "Masaüstü Sürümünü Aç", "Desktop-Seite anfordern", "Solicitar sitio de escritorio"),
+        e("Request Mobile Site", "Mobil Sürümü Aç", "Mobile Seite anfordern", "Solicitar sitio móvil"),
         e("Request the desktop version in new tabs", "Yeni sekmelerde masaüstü sürümünü iste", "Desktop-Version in neuen Tabs anfordern", "Solicitar la versión de escritorio en pestañas nuevas"),
         e("Reset", "Sıfırla", "Zurücksetzen", "Restablecer"),
         e("Reset All Settings", "Tüm Ayarları Sıfırla", "Alle Einstellungen zurücksetzen", "Restablecer todos los ajustes"),
@@ -326,7 +356,7 @@ object I18n {
         e("Everywhere", "Her yerde", "Überall", "En todas partes"),
         e("Tabs, groups and bookmarks follow you to your computer", "Sekmeler, gruplar ve yer imleri bilgisayarınıza da gelir", "Tabs, Gruppen und Lesezeichen kommen mit auf den Computer", "Pestañas, grupos y marcadores te siguen al ordenador"),
         e("Make it yours", "Size göre olsun", "Mach ihn zu deinem", "Hazlo tuyo"),
-        e("Pick a theme, an accent colour and a background. You can change them any time in Settings.", "Tema, vurgu rengi ve arka plan seçin. İstediğiniz zaman Ayarlar'dan değiştirebilirsiniz.", "Wähle Design, Akzentfarbe und Hintergrund. Alles lässt sich jederzeit in den Einstellungen ändern.", "Elige tema, color y fondo. Puedes cambiarlos cuando quieras en Ajustes."),
+        e("Pick a language, a theme, an accent colour and a background. You can change them any time in Settings.", "Bir dil, tema, vurgu rengi ve arka plan seçin. Bunları istediğiniz zaman Ayarlar'dan değiştirebilirsiniz.", "Wähle Sprache, Design, Akzentfarbe und Hintergrund. Du kannst sie jederzeit in den Einstellungen ändern.", "Elige un idioma, un tema, un color de acento y un fondo. Puedes cambiarlos cuando quieras en Ajustes."),
         e("Choose what greets you on a new tab. Favorites can be dragged anywhere you like.", "Yeni sekmede sizi neyin karşılayacağını seçin. Favorileri istediğiniz yere sürükleyebilirsiniz.", "Wähle, was dich in einem neuen Tab begrüßt. Favoriten lassen sich überallhin ziehen.", "Elige qué aparece en una pestaña nueva. Los favoritos se pueden arrastrar donde quieras."),
         e("The tiles you pick yourself", "Kendi seçtiğiniz kutular", "Die Kacheln, die du selbst wählst", "Los mosaicos que tú eliges"),
         e("Big cards for the sites you open most", "En çok açtığınız siteler için büyük kartlar", "Große Karten für deine meistbesuchten Seiten", "Tarjetas grandes de tus sitios más visitados"),
@@ -335,7 +365,7 @@ object I18n {
         e("Choose where searches go and how strict to be.", "Aramaların nereye gideceğini ve ne kadar sıkı olunacağını seçin.", "Wähle, wohin Suchen gehen und wie streng es zugeht.", "Elige adónde van tus búsquedas y cuánta protección quieres."),
         e("Privacy", "Gizlilik", "Datenschutz", "Privacidad"),
         e("Getting around", "Gezinme", "Bedienung", "Cómo moverte"),
-        e("The gestures that are easy to miss, moving. Scroll to see them all.", "Gözden kaçan hareketler, hareket hâlinde. Hepsini görmek için kaydırın.", "Die Gesten, die man leicht übersieht, in Bewegung. Scrolle, um alle zu sehen.", "Los gestos fáciles de pasar por alto, en movimiento. Desliza para verlos todos."),
+        e("The gestures that are easy to miss, moving. Scroll to see them all.", "Kolayca gözden kaçan hareketler, canlı olarak. Hepsini görmek için kaydırın.", "Die Gesten, die man leicht übersieht, in Bewegung. Scrolle, um alle zu sehen.", "Los gestos fáciles de pasar por alto, en movimiento. Desliza para verlos todos."),
         e("What's inside", "İçinde neler var", "Was drin ist", "Qué incluye"),
         e("More than a box for addresses.", "Adres kutusundan fazlası.", "Mehr als ein Adressfeld.", "Más que una barra de direcciones."),
         e("Drag one tab onto another", "Bir sekmeyi diğerine sürükleyin", "Einen Tab auf einen anderen ziehen", "Arrastra una pestaña sobre otra"),
@@ -389,7 +419,7 @@ object I18n {
         e("Delete Folder", "Klasörü Sil", "Ordner löschen", "Eliminar carpeta"),
         e("Rename Folder", "Klasörü Yeniden Adlandır", "Ordner umbenennen", "Renombrar carpeta"),
         e("New Folder", "Yeni Klasör", "Neuer Ordner", "Nueva carpeta"),
-        e("My Order", "Benim Sıram", "Meine Reihenfolge", "Mi orden"),
+        e("My Order", "Kendi Sıram", "Meine Reihenfolge", "Mi orden"),
         e("Newest", "En Yeni", "Neueste", "Más recientes"),
         e("A–Z", "A–Z", "A–Z", "A–Z"),
         e("Edit Bookmark", "Yer İmini Düzenle", "Lesezeichen bearbeiten", "Editar marcador"),
@@ -417,11 +447,11 @@ object I18n {
         e("Anonymous Usage Data", "Anonim Kullanım Verisi", "Anonyme Nutzungsdaten", "Datos de uso anónimos"),
         e("Totals such as time used and features. Never addresses or searches.", "Kullanım süresi ve özellikler gibi toplamlar. Adresler ve aramalar asla.", "Summen wie Nutzungszeit und Funktionen. Nie Adressen oder Suchen.", "Totales como el tiempo de uso y las funciones. Nunca direcciones ni búsquedas."),
         e("Manage Account", "Hesabı Yönet", "Konto verwalten", "Gestionar cuenta"),
-        e("Forgotten passwords are reset there. The email can land in your spam folder.", "Unutulan şifre orada sıfırlanır. E-posta spam klasörüne düşebilir.", "Vergessene Passwörter werden dort zurückgesetzt. Die E-Mail kann im Spam-Ordner landen.", "Las contraseñas olvidadas se restablecen allí. El correo puede llegar a spam."),
+        e("Forgotten passwords are reset on yilansoft.com/accounts. The email can land in your spam folder.", "Unutulan parolalar yilansoft.com/accounts adresinde sıfırlanır. E-posta spam klasörüne düşebilir.", "Vergessene Passwörter werden auf yilansoft.com/accounts zurückgesetzt. Die E-Mail kann im Spam-Ordner landen.", "Las contraseñas olvidadas se restablecen en yilansoft.com/accounts. El correo puede llegar a spam."),
         e("Safety Check", "Güvenlik Kontrolü", "Sicherheitscheck", "Revisión de seguridad"),
         e("Save", "Kaydet", "Speichern", "Guardar"),
         e("Save Browsing History", "Tarama Geçmişini Kaydet", "Verlauf speichern", "Guardar historial de navegación"),
-        e("Save pages for later from the ••• menu.", "Sayfaları ••• menüsünden daha sonrası için kaydedin.", "Seiten über das ••• Menü für später speichern.", "Guarda páginas para más tarde desde el menú •••."),
+        e("Save pages for later from the ••• menu.", "Sayfaları sonra okumak için ••• menüsünden kaydedin.", "Seiten über das ••• Menü für später speichern.", "Guarda páginas para más tarde desde el menú •••."),
         e("Search Engine", "Arama Motoru", "Suchmaschine", "Buscador"),
         e("Search Suggestions", "Arama Önerileri", "Suchvorschläge", "Sugerencias de búsqueda"),
         e("Search URL", "Arama URL'si", "Such-URL", "URL de búsqueda"),
@@ -440,13 +470,13 @@ object I18n {
         e("Share…", "Paylaş…", "Teilen…", "Compartir…"),
         e("Show Favorites", "Favorileri Göster", "Favoriten anzeigen", "Mostrar favoritos"),
         e("Show Names", "Adları Göster", "Namen anzeigen", "Mostrar nombres"),
-        e("Show Reader", "Okuyucuyu Göster", "Leseansicht anzeigen", "Mostrar lector"),
+        e("Show Reader", "Okuma Modunu Aç", "Leseansicht anzeigen", "Mostrar lector"),
         e("Show in Address Bar", "Adres Çubuğunda Göster", "In Adressleiste anzeigen", "Mostrar en la barra de direcciones"),
         e("Show pictures on pages", "Sayfalardaki resimleri göster", "Bilder auf Seiten anzeigen", "Mostrar imágenes en las páginas"),
         e("Show suggestions as you type", "Yazarken önerileri göster", "Vorschläge beim Tippen anzeigen", "Mostrar sugerencias al escribir"),
         e("Sign Out of Google", "Google Hesabından Çık", "Von Google abmelden", "Cerrar sesión de Google"),
         e("Sign in to Google", "Google'a Giriş Yap", "Bei Google anmelden", "Iniciar sesión en Google"),
-        e("Sign in to Google to sync", "Senkronize etmek için Google'a giriş yap", "Zum Synchronisieren bei Google anmelden", "Inicia sesión en Google para sincronizar"),
+        e("Sign in to Google to sync", "Senkronize etmek için Google'a giriş yapın", "Zum Synchronisieren bei Google anmelden", "Inicia sesión en Google para sincronizar"),
         e("Signed in to Google", "Google'da oturum açıldı", "Bei Google angemeldet", "Sesión iniciada en Google"),
         e("Signs you into Google web services (Gmail, YouTube…)", "Google web hizmetlerine giriş yapar (Gmail, YouTube…)", "Meldet dich bei Google-Diensten an (Gmail, YouTube…)", "Te conecta a los servicios web de Google (Gmail, YouTube…)"),
         e("Signs you out of sites", "Sitelerden çıkış yapar", "Meldet dich von Websites ab", "Cierra tu sesión en los sitios"),
@@ -472,10 +502,9 @@ object I18n {
         e("Is this the same account as LiquidTube?", "LiquidTube ile aynı hesap mı?", "Ist es dasselbe Konto wie bei LiquidTube?", "¿Es la misma cuenta que LiquidTube?"),
         e("Yes. One YılanSoft account works in both apps. Each app keeps its own data.", "Evet. Tek YılanSoft hesabı iki uygulamada da çalışır; her uygulama kendi verisini tutar.", "Ja. Ein YılanSoft-Konto gilt für beide Apps; jede behält ihre eigenen Daten.", "Sí. Una cuenta YılanSoft sirve para ambas; cada app guarda sus datos."),
         e("What is synced?", "Neler eşitleniyor?", "Was wird synchronisiert?", "¿Qué se sincroniza?"),
-        e("Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.", "Yer imleri, okuma listesi, geçmiş, favoriler, ayarlar, açık sekmeler ve gönderdiğiniz sayfalar.", "Lesezeichen, Leseliste, Verlauf, Favoriten, Einstellungen, offene Tabs und gesendete Seiten.", "Marcadores, lista de lectura, historial, favoritos, ajustes, pestañas y páginas enviadas."),
         e("Can the server read my saved passwords?", "Sunucu kayıtlı parolalarımı okuyabilir mi?", "Kann der Server meine gespeicherten Passwörter lesen?", "¿Puede el servidor leer mis contraseñas guardadas?"),
         e("No. They are encrypted on your phone with a key that never leaves your devices. If you lose every device, they can't be recovered.", "Hayır. Telefonunuzda, cihazlarınızdan hiç çıkmayan bir anahtarla şifrelenir. Tüm cihazlarınızı kaybederseniz geri alınamaz.", "Nein. Sie werden auf deinem Handy mit einem Schlüssel verschlüsselt, der deine Geräte nie verlässt. Verlierst du alle Geräte, sind sie verloren.", "No. Se cifran en tu teléfono con una clave que nunca sale de tus dispositivos. Si pierdes todos los dispositivos, no se pueden recuperar."),
-        e("I forgot my password.", "Şifremi unuttum.", "Ich habe mein Passwort vergessen.", "Olvidé mi contraseña."),
+        e("I forgot my password.", "Parolamı unuttum.", "Ich habe mein Passwort vergessen.", "Olvidé mi contraseña."),
         e("Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.", "Hesabı Yönet'e dokunup \"Parolanızı mı unuttunuz?\" bağlantısını kullanın. E-postanıza bir bağlantı göndeririz; hesabınızda onaylı bir e-posta olmalı. Spam klasörüne de bakın.", "Tippe auf Konto verwalten, dann „Passwort vergessen?“. Wir senden dir einen Link, dafür braucht das Konto eine bestätigte E-Mail. Sieh auch im Spam-Ordner nach.", "Toca Administrar cuenta y luego «¿Olvidaste la contraseña?». Te enviamos un enlace, así que la cuenta necesita un correo confirmado. Mira también en spam."),
         e("Why does the bar get small or move out of the way?", "Çubuk neden küçülüyor veya kenara çekiliyor?", "Warum wird die Leiste klein?", "¿Por qué la barra se hace pequeña?"),
         e("It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.", "Okurken katlanır. Altında kendi düğmeleri olan sayfalarda ince kalır ve sitenin rengini alır. Ayarlar → Araç Çubuğu’ndan değiştirin.", "Sie klappt beim Lesen ein. Auf Seiten mit eigenen Tasten unten bleibt sie schmal und nimmt die Farbe der Seite an. Ändern unter Einstellungen → Symbolleiste.", "Se pliega al leer. En páginas con sus propios botones abajo se queda fina y toma el color del sitio. Cámbialo en Ajustes → Barra de herramientas."),
@@ -500,7 +529,6 @@ object I18n {
         e("Settings → Autofill & Passwords → Saved Passwords. They stay on this phone, locked with a key that never leaves it. Import a Google or Chrome .csv there too.", "Ayarlar → Otomatik Doldurma ve Parolalar → Kayıtlı Parolalar. Bu telefonda, telefondan çıkmayan bir anahtarla kilitli kalırlar. Google veya Chrome .csv dosyasını da oradan içe aktarın.", "Einstellungen → Autofill & Passwörter → Gespeicherte Passwörter. Sie bleiben auf diesem Handy, mit einem Schlüssel gesichert, der es nie verlässt. Dort kannst du auch eine Google- oder Chrome-.csv importieren.", "Ajustes → Autocompletar y contraseñas → Contraseñas guardadas. Se quedan en este teléfono, protegidas con una llave que nunca sale de él. Ahí también puedes importar un .csv de Google o Chrome."),
         e("Open Settings on both and tap your account at the top, then sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.", "İkisinde de Ayarlar’ı açıp üstteki hesabınıza dokunun, sonra aynı YılanSoft hesabıyla giriş yapın. LiquidSurf açıkken kendiliğinden eşitlenir.", "Öffne auf beiden die Einstellungen, tippe oben auf dein Konto und melde dich mit demselben YılanSoft-Konto an. Es synchronisiert von selbst, solange LiquidSurf offen ist.", "Abre Ajustes en ambos, toca tu cuenta arriba e inicia sesión con la misma cuenta YılanSoft. Se sincroniza solo mientras LiquidSurf está abierto."),
         e("Search passwords", "Parolalarda ara", "Passwörter suchen", "Buscar contraseñas"),
-        e("Saved Passwords · ", "Kayıtlı Parolalar · ", "Gespeicherte Passwörter · ", "Contraseñas guardadas · "),
         e("Nothing saved yet. Sign in to a site and LiquidSurf offers to keep it, or import a file below.", "Henüz kayıt yok. Bir sitede giriş yapın, LiquidSurf saklamayı önerir; ya da aşağıdan bir dosya içe aktarın.", "Noch nichts gespeichert. Melde dich auf einer Seite an, LiquidSurf bietet das Speichern an, oder importiere unten eine Datei.", "Aún no hay nada. Inicia sesión en un sitio y LiquidSurf ofrecerá guardarlo, o importa un archivo abajo."),
         e("No matches", "Eşleşme yok", "Keine Treffer", "Sin coincidencias"),
         e("No user name", "Kullanıcı adı yok", "Kein Benutzername", "Sin usuario"),
@@ -580,6 +608,7 @@ object I18n {
         e("Saved logins", "Kayıtlı girişler", "Gespeicherte Anmeldungen", "Inicios de sesión guardados"),
         e("Choose", "Seç", "Auswählen", "Elegir"),
         e("Suggest a Strong Password", "Güçlü Bir Parola Öner", "Starkes Passwort vorschlagen", "Sugerir una contraseña segura"),
+        e("Manage Passwords", "Parolaları Yönet", "Passwörter verwalten", "Gestionar contraseñas"),
         e("Tools", "Araçlar", "Werkzeuge", "Herramientas"),
         e("Copy a Strong Password", "Güçlü Bir Parola Kopyala", "Starkes Passwort kopieren", "Copiar una contraseña segura"),
         e("Offer to Save on Every Site Again", "Her Sitede Yine Kaydetmeyi Öner", "Überall wieder Speichern anbieten", "Volver a ofrecer guardar en todos los sitios"),
@@ -595,21 +624,21 @@ object I18n {
         e("Sign in to sync your browser", "Tarayıcınızı eşitlemek için giriş yapın", "Zum Synchronisieren anmelden", "Inicia sesión para sincronizar"),
         e("Sign In", "Giriş Yap", "Anmelden", "Iniciar sesión"),
         e("Create Account", "Hesap Oluştur", "Konto erstellen", "Crear cuenta"),
-        e("Repeat password", "Şifre (tekrar)", "Passwort wiederholen", "Repite la contraseña"),
-        e("New password", "Yeni şifre", "Neues Passwort", "Nueva contraseña"),
-        e("Show password", "Şifreyi göster", "Passwort anzeigen", "Mostrar contraseña"),
-        e("Hide password", "Şifreyi gizle", "Passwort verbergen", "Ocultar contraseña"),
+        e("Repeat password", "Parola (tekrar)", "Passwort wiederholen", "Repite la contraseña"),
+        e("New password", "Yeni parola", "Neues Passwort", "Nueva contraseña"),
+        e("Show password", "Parolayı göster", "Passwort anzeigen", "Mostrar contraseña"),
+        e("Hide password", "Parolayı gizle", "Passwort verbergen", "Ocultar contraseña"),
         e("One moment…", "Bir saniye…", "Einen Moment…", "Un momento…"),
         e("Fill in both fields", "İki alanı da doldurun", "Fülle beide Felder aus", "Rellena ambos campos"),
         e("At least 8 characters", "En az 8 karakter", "Mindestens 8 Zeichen", "Al menos 8 caracteres"),
-        e("The passwords don't match", "Şifreler eşleşmiyor", "Die Passwörter stimmen nicht überein", "Las contraseñas no coinciden"),
-        e("Wrong username or password", "Kullanıcı adı veya şifre yanlış", "Falscher Benutzername oder Passwort", "Usuario o contraseña incorrectos"),
+        e("The passwords don't match", "Parolalar eşleşmiyor", "Die Passwörter stimmen nicht überein", "Las contraseñas no coinciden"),
+        e("Wrong username or password", "Kullanıcı adı veya parola yanlış", "Falscher Benutzername oder Passwort", "Usuario o contraseña incorrectos"),
         e("That username is taken", "Bu kullanıcı adı alınmış", "Dieser Benutzername ist vergeben", "Ese usuario ya existe"),
         e("Use 3–32 letters, numbers or underscores", "3–32 harf, rakam veya alt çizgi kullanın", "3–32 Buchstaben, Zahlen oder Unterstriche", "Usa 3–32 letras, números o guiones bajos"),
         e("Something went wrong. Try again.", "Bir sorun oldu. Tekrar deneyin.", "Etwas ist schiefgelaufen. Versuche es erneut.", "Algo salió mal. Inténtalo de nuevo."),
         e("Too many tries. Wait a minute.", "Çok fazla deneme. Bir dakika bekleyin.", "Zu viele Versuche. Warte eine Minute.", "Demasiados intentos. Espera un minuto."),
         e("No connection", "Bağlantı yok", "Keine Verbindung", "Sin conexión"),
-        e("Scan a QR Code Instead", "Bunun yerine QR kod tara", "Stattdessen QR-Code scannen", "Escanear un código QR"),
+        e("Scan a QR Code Instead", "Bunun yerine QR kod tarayın", "Stattdessen QR-Code scannen", "Escanear un código QR en su lugar"),
         e("One account for all YılanSoft apps. In a computer browser, open yilansoft.com/liquidtube/webplayer, sign in and choose \"Sign in a phone\" to get a code.", "Tüm YılanSoft uygulamaları için tek hesap. Bilgisayarda yilansoft.com/liquidtube/webplayer adresinde giriş yapıp \"Telefonda giriş yap\"ı seçerek kod alın.", "Ein Konto für alle YılanSoft-Apps. Öffne am Computer yilansoft.com/liquidtube/webplayer, melde dich an und wähle „Telefon anmelden“.", "Una cuenta para todas las apps de YılanSoft. En el ordenador abre yilansoft.com/liquidtube/webplayer, inicia sesión y elige «Iniciar sesión en un teléfono»."),
         e("Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.", "Yer imleri, okuma listesi, geçmiş, başlangıç sayfası favorileri, ayarlar, açık sekmeler ve gönderdiğiniz sayfalar.", "Lesezeichen, Leseliste, Verlauf, Favoriten, Einstellungen, offene Tabs und gesendete Seiten.", "Marcadores, lista de lectura, historial, favoritos, ajustes, pestañas abiertas y páginas enviadas."),
         e("Turn On", "Aç", "Einschalten", "Activar"),
@@ -617,8 +646,8 @@ object I18n {
         e("Add Email", "E-posta Ekle", "E-Mail hinzufügen", "Añadir correo"),
         e("Change Email", "E-postayı Değiştir", "E-Mail ändern", "Cambiar correo"),
         e("Email", "E-posta", "E-Mail", "Correo"),
-        e("Change Password", "Şifre Değiştir", "Passwort ändern", "Cambiar contraseña"),
-        e("Save New Password", "Yeni Şifreyi Kaydet", "Neues Passwort speichern", "Guardar nueva contraseña"),
+        e("Change Password", "Parola Değiştir", "Passwort ändern", "Cambiar contraseña"),
+        e("Save New Password", "Yeni Parolayı Kaydet", "Neues Passwort speichern", "Guardar nueva contraseña"),
         e("Sign In a Browser (Scan QR)", "Tarayıcıda Giriş Yap (QR Tara)", "Browser anmelden (QR scannen)", "Iniciar sesión en un navegador (QR)"),
         e("Sign Out", "Çıkış Yap", "Abmelden", "Cerrar sesión"),
         e("Signing out keeps everything on this phone.", "Çıkış yapmak bu telefondaki hiçbir şeyi silmez.", "Beim Abmelden bleibt alles auf diesem Telefon.", "Al cerrar sesión todo se queda en este teléfono."),
@@ -633,6 +662,10 @@ object I18n {
         e("The scanner isn't ready yet. Try again in a moment.", "Tarayıcı henüz hazır değil. Birazdan tekrar deneyin.", "Der Scanner ist noch nicht bereit.", "El escáner aún no está listo."),
         e("Sign in again to keep syncing", "Eşitlemeye devam için tekrar giriş yapın", "Melde dich erneut an", "Vuelve a iniciar sesión"),
         e("Sync failed", "Eşitleme başarısız", "Synchronisierung fehlgeschlagen", "Error al sincronizar"),
+        e("The other device has an old password key. Turn password sync off and on there, then try again",
+            "Diğer cihazda eski bir parola anahtarı var. Orada parola eşitlemeyi kapatıp açın, sonra tekrar deneyin",
+            "Das andere Gerät hat einen alten Passwortschlüssel. Schalte dort die Passwort-Synchronisierung aus und wieder ein und versuche es erneut",
+            "El otro dispositivo tiene una clave de contraseñas antigua. Desactiva y activa allí la sincronización de contraseñas y vuelve a intentarlo"),
         e("Not Signed In", "Giriş Yapılmadı", "Nicht angemeldet", "Sin sesión"),
         e("Sign in under Settings to see tabs from your other devices.", "Diğer cihazlarınızın sekmelerini görmek için Ayarlar’dan giriş yapın.", "Melde dich in den Einstellungen an.", "Inicia sesión en Ajustes."),
         e("Open LiquidSurf on another device with the same account, and its tabs appear here.", "Aynı hesapla başka bir cihazda LiquidSurf’ü açın; sekmeleri burada görünür.", "Öffne LiquidSurf auf einem anderen Gerät mit demselben Konto.", "Abre LiquidSurf en otro dispositivo con la misma cuenta."),
@@ -645,15 +678,15 @@ object I18n {
         e("Tab options", "Sekme seçenekleri", "Tab-Optionen", "Opciones de pestaña"),
         e("Tabs", "Sekmeler", "Tabs", "Pestañas"),
         e("Tabs & Links", "Sekmeler ve Bağlantılar", "Tabs & Links", "Pestañas y enlaces"),
-        e("Tap again to reset all settings", "Tüm ayarları sıfırlamak için tekrar dokun", "Zum Zurücksetzen aller Einstellungen erneut tippen", "Pulsa de nuevo para restablecer todos los ajustes"),
+        e("Tap again to reset all settings", "Tüm ayarları sıfırlamak için tekrar dokunun", "Zum Zurücksetzen aller Einstellungen erneut tippen", "Pulsa de nuevo para restablecer todos los ajustes"),
         e("Tell sites not to sell or share your data", "Sitelere verilerinizi satmamalarını veya paylaşmamalarını söyle", "Websites bitten, deine Daten nicht zu verkaufen oder zu teilen", "Indica a los sitios que no vendan ni compartan tus datos"),
         e("Text", "Metin", "Text", "Texto"),
         e("Text Size", "Metin Boyutu", "Textgröße", "Tamaño del texto"),
         e("Text size, zoom, haptics", "Metin boyutu, yakınlaştırma, titreşim", "Textgröße, Zoom, Haptik", "Tamaño del texto, zoom, háptica"),
-        e("The Home button in the toolbar opens this page. With no homepage it shows the Start Page.", "Araç çubuğundaki Ana Sayfa düğmesi bu sayfayı açar. Ana sayfa yoksa Başlangıç Sayfası görünür.", "Die Home-Taste öffnet diese Seite. Ohne Startseite erscheint die Startseite der App.", "El botón Inicio abre esta página. Sin página de inicio muestra la página de inicio de la app."),
+        e("The Home button in the toolbar opens this page. With no homepage it shows the Start Page.", "Araç çubuğundaki Ana Sayfa düğmesi bu sayfayı açar. Ana sayfa yoksa Başlangıç Sayfası görünür.", "Die Home-Taste öffnet diese Seite. Ohne Homepage erscheint die Startseite.", "El botón Inicio abre esta página. Sin página principal muestra la página de inicio."),
         e("The soft colour wash behind the page", "Sayfanın arkasındaki yumuşak renk geçişi", "Der weiche Farbverlauf hinter der Seite", "El suave degradado de color detrás de la página"),
         e("Theme", "Tema", "Design", "Tema"),
-        e("Theme, accent, glass, dark pages", "Tema, vurgu, cam, koyu sayfalar", "Design, Akzent, Glas, dunkle Seiten", "Tema, acento, cristal, páginas oscuras"),
+        e("Theme, accent, background", "Tema, vurgu, arka plan", "Design, Akzent, Hintergrund", "Tema, acento, fondo"),
         e("Today's date above the greeting", "Karşılamanın üstünde bugünün tarihi", "Heutiges Datum über der Begrüßung", "La fecha de hoy sobre el saludo"),
         e("Toolbar & Gestures", "Araç Çubuğu ve Hareketler", "Symbolleiste & Gesten", "Barra y gestos"),
         e("Top stories", "Öne çıkan haberler", "Top-Meldungen", "Noticias destacadas"),
@@ -681,7 +714,7 @@ object I18n {
         e("View Downloads", "İndirilenleri Gör", "Downloads anzeigen", "Ver descargas"),
         e("Warn about dangerous sites", "Tehlikeli siteler hakkında uyar", "Vor gefährlichen Websites warnen", "Avisar de sitios peligrosos"),
         e("Web Content", "Web İçeriği", "Webinhalte", "Contenido web"),
-        e("What opens first", "İlk neyin açılacağı", "Was zuerst geöffnet wird", "Qué se abre primero"),
+        e("What opens first", "Önce ne açılsın", "Was zuerst geöffnet wird", "Qué se abre primero"),
         e("Wi-Fi Only", "Yalnızca Wi-Fi", "Nur WLAN", "Solo Wi-Fi"),
         e("Wipe history & cookies when you quit", "Çıkarken geçmişi ve çerezleri sil", "Verlauf & Cookies beim Beenden löschen", "Borra historial y cookies al salir"),
         e("You're well protected", "İyi korunuyorsunuz", "Du bist gut geschützt", "Estás bien protegido"),
@@ -773,7 +806,7 @@ object I18n {
         e("Swipe in from the edge of the screen to go back. Screens shrink as you swipe so you can see what's behind, and let go early to cancel.", "Geri gitmek için ekranın kenarından içeri kaydırın. Kaydırırken ekranlar küçülür, arkada ne olduğunu görürsünüz; iptal etmek için erken bırakın.", "Wische vom Bildschirmrand nach innen, um zurückzugehen. Bildschirme schrumpfen dabei, sodass du siehst, was dahinter liegt; lass früh los, um abzubrechen.", "Desliza desde el borde de la pantalla para volver. Las pantallas se encogen para ver lo que hay detrás; suelta antes para cancelar."),
         e("Pull down to refresh", "Yenilemek için aşağı çek", "Zum Aktualisieren herunterziehen", "Tira hacia abajo para recargar"),
         e("At the very top of a page, pull down to reload it.", "Bir sayfanın en üstünde, yeniden yüklemek için aşağı çekin.", "Ziehe ganz oben auf einer Seite nach unten, um sie neu zu laden.", "En lo más alto de una página, tira hacia abajo para recargarla."),
-        e("Welcome Tour", "Karşılama Turu", "Willkommenstour", "Tour de bienvenida"),
+        e("Welcome Tour", "Tanıtım Turu", "Willkommenstour", "Tour de bienvenida"),
         e("Sign-in Setup", "Oturum Açma Kurulumu", "Anmelde-Einrichtung", "Configuración de inicio de sesión"),
         e("Copy SHA-1", "SHA-1'i Kopyala", "SHA-1 kopieren", "Copiar SHA-1"),
         e("Open Google Cloud Credentials", "Google Cloud Kimlik Bilgilerini Aç", "Google-Cloud-Anmeldedaten öffnen", "Abrir credenciales de Google Cloud"),
@@ -792,7 +825,7 @@ object I18n {
         e("Slide the address bar left or right to flip through your tabs. Hold the Tabs button for a new one.", "Sekmelerinizi çevirmek için adres çubuğunu sola veya sağa kaydırın. Yeni sekme için Sekmeler düğmesini basılı tutun.", "Schiebe die Adressleiste nach links oder rechts, um durch die Tabs zu blättern. Halte die Tabs-Taste für einen neuen.", "Desliza la barra de direcciones a izquierda o derecha para pasar de pestaña. Mantén el botón de pestañas para abrir una nueva."),
         e("Tabs and groups", "Sekmeler ve gruplar", "Tabs und Gruppen", "Pestañas y grupos"),
         e("Hold a tab and drag it onto another to make a group. Swipe a tab away to close it, and filter to private tabs or groups at the top.", "Bir sekmeyi basılı tutup başkasının üzerine sürükleyerek grup oluşturun. Kapatmak için kaydırın; üstten gizli sekmelere veya gruplara filtreleyin.", "Halte einen Tab und ziehe ihn auf einen anderen, um eine Gruppe zu bilden. Wische einen Tab weg, um ihn zu schließen, und filtere oben nach privaten Tabs oder Gruppen.", "Mantén una pestaña y arrástrala sobre otra para crear un grupo. Desliza una para cerrarla y filtra arriba por pestañas privadas o grupos."),
-        e("Private by design", "Tasarımdan gizli", "Privat von Grund auf", "Privado por diseño"),
+        e("Private by design", "Gizlilik odaklı", "Privat von Grund auf", "Privado por diseño"),
         e("Ads and trackers are blocked, every site has its own settings, and private tabs can ask for your fingerprint before opening.", "Reklamlar ve izleyiciler engellenir, her sitenin kendi ayarları vardır ve gizli sekmeler açılmadan önce parmak izi isteyebilir.", "Werbung und Tracker werden blockiert, jede Seite hat eigene Einstellungen, und private Tabs können vor dem Öffnen deinen Fingerabdruck verlangen.", "Se bloquean anuncios y rastreadores, cada sitio tiene sus propios ajustes y las pestañas privadas pueden pedir tu huella antes de abrirse."),
         e("You're all set", "Hazırsınız", "Alles bereit", "Todo listo"),
         e("Every gesture is in Settings → Help & Feedback → Gesture Guide, any time you want a reminder.", "Her hareket, hatırlatma istediğiniz her an Ayarlar → Yardım ve Geri Bildirim → Hareket Rehberi'nde.", "Alle Gesten findest du jederzeit unter Einstellungen → Hilfe & Feedback → Gestenführer.", "Todos los gestos están en Ajustes → Ayuda y comentarios → Guía de gestos, cuando quieras un recordatorio."),
@@ -873,7 +906,7 @@ object I18n {
         e("Folding, compact bar, buttons and swipes.", "Katlama, kompakt çubuk, düğmeler ve kaydırmalar.", "Einklappen, kompakte Leiste, Tasten und Wischgesten.", "Plegado, barra compacta, botones y gestos."),
         e("Offline · Try Again", "Çevrimdışı · Tekrar Dene", "Offline · Erneut versuchen", "Sin conexión · Reintentar"),
         e("Private", "Gizli", "Privat", "Privada"),
-        e("Select Tabs", "Sekme Seç", "Tabs auswählen", "Seleccionar pestañas"),
+        e("Select Tabs", "Sekmeleri Seç", "Tabs auswählen", "Seleccionar pestañas"),
         e("Select All", "Tümünü Seç", "Alle auswählen", "Seleccionar todo"),
         e("Group", "Grupla", "Gruppieren", "Agrupar"),
         e("Bookmark", "Yer İmi", "Lesezeichen", "Marcador"),
@@ -917,8 +950,89 @@ object I18n {
         e("Health", "Sağlık", "Gesundheit", "Salud"),
         e("Choose which topics to follow (Google News).", "Takip edilecek konuları seç (Google Haberler).", "Wähle Themen aus (Google News).", "Elige los temas que quieres seguir (Google Noticias)."),
         e("News language, source, topics and layout", "Haber dili, kaynağı, konular ve düzen", "Nachrichtensprache, Quelle, Themen und Layout", "Idioma, fuente, temas y diseño de las noticias"),
-        e("Choose the language of the app. News follows it unless you pick another.", "Uygulamanın dilini seç. Başka bir dil seçmediğin sürece haberler bunu izler.", "Wähle die Sprache der App. Nachrichten folgen ihr, sofern du keine andere wählst.", "Elige el idioma de la app. Las noticias lo siguen salvo que elijas otro."),
+        e("Choose the language of the app. News follows it unless you pick another.", "Uygulamanın dilini seçin. Başka bir dil seçmediğiniz sürece haberler bunu izler.", "Wähle die Sprache der App. Nachrichten folgen ihr, sofern du keine andere wählst.", "Elige el idioma de la app. Las noticias lo siguen salvo que elijas otro."),
         e("Large Cards", "Büyük Kartlar", "Große Karten", "Tarjetas grandes"),
+        e("{n} of {m} protections on", "{m} korumadan {n} tanesi açık", "{n} von {m} Schutzfunktionen aktiv", "{n} de {m} protecciones activadas"),
+        e("Updated {time}", "Güncellendi: {time}", "Aktualisiert: {time}", "Actualizado: {time}"),
+        e("Updated — {n} hosts", "Güncellendi — {n} alan adı", "Aktualisiert — {n} Hosts", "Actualizado — {n} dominios"),
+        e("Using the built-in list", "Yerleşik liste kullanılıyor", "Integrierte Liste wird verwendet", "Usando la lista integrada"),
+        e("Couldn't download the lists", "Listeler indirilemedi", "Listen konnten nicht geladen werden", "No se pudieron descargar las listas"),
+        e("Updating…", "Güncelleniyor…", "Wird aktualisiert…", "Actualizando…"),
+        e("just now", "az önce", "gerade eben", "ahora mismo"),
+        e("{n} min ago", "{n} dk önce", "vor {n} Min.", "hace {n} min"),
+        e("{n} h ago", "{n} sa önce", "vor {n} Std.", "hace {n} h"),
+        e("{n} d ago", "{n} gün önce", "vor {n} T.", "hace {n} d"),
+        e("Send “Do Not Track”", "“İzleme” isteği gönder", "„Do Not Track“ senden", "Enviar “No rastrear”"),
+        e("Updates come from GitHub Releases ({repo}) and install in place.", "Güncellemeler GitHub Releases'ten ({repo}) gelir ve yerinde kurulur.", "Updates kommen von GitHub Releases ({repo}) und werden direkt installiert.", "Las actualizaciones llegan de GitHub Releases ({repo}) y se instalan en el sitio."),
+        e("Classic", "Klasik", "Klassisch", "Clásico"),
+        e("Deep", "Koyu", "Dunkel", "Oscuro"),
+        e("Modern", "Modern", "Modern", "Moderno"),
+        e("Scenes", "Sahneler", "Szenen", "Escenas"),
+        e("Add favorite", "Favori ekle", "Favorit hinzufügen", "Añadir favorito"),
+        e("Close tab", "Sekmeyi kapat", "Tab schließen", "Cerrar pestaña"),
+        e("Locked", "Kilitli", "Gesperrt", "Bloqueado"),
+        e("Open or close", "Aç veya kapat", "Öffnen oder schließen", "Abrir o cerrar"),
+        e("Pinned", "Sabitlendi", "Angeheftet", "Fijada"),
+        e("Selected", "Seçili", "Ausgewählt", "Seleccionado"),
+        e("Groups", "Gruplar", "Gruppen", "Grupos"),
+        e("Back to {page}", "{page} sayfasına dön", "Zurück zu {page}", "Volver a {page}"),
+        e("Sign in to YılanSoft", "YılanSoft hesabına giriş yapın", "Bei YılanSoft anmelden", "Inicia sesión en YılanSoft"),
+        e("Source Code", "Kaynak Kodu", "Quellcode", "Código fuente"),
+        e("Licence", "Lisans", "Lizenz", "Licencia"),
+        e("Release Notes", "Sürüm Notları", "Versionshinweise", "Notas de la versión"),
+        e("Privacy Policy", "Gizlilik Politikası", "Datenschutz", "Política de privacidad"),
+        e("Delete Download?", "İndirme Silinsin mi?", "Download löschen?", "¿Eliminar descarga?"),
+        e("The file is deleted from this phone.", "Dosya bu telefondan silinir.", "Die Datei wird von diesem Telefon gelöscht.", "El archivo se elimina de este teléfono."),
+        e("Remove Bookmark?", "Yer İmi Kaldırılsın mı?", "Lesezeichen entfernen?", "¿Quitar marcador?"),
+        e("It is removed from your bookmarks on every device.", "Tüm cihazlarınızdaki yer imlerinden kaldırılır.", "Es wird auf allen Geräten aus deinen Lesezeichen entfernt.", "Se quita de tus marcadores en todos los dispositivos."),
+        e("Delete Folder?", "Klasör Silinsin mi?", "Ordner löschen?", "¿Eliminar carpeta?"),
+        e("The folder goes; its bookmarks stay, outside any folder.", "Klasör silinir; içindeki yer imleri klasörsüz olarak kalır.", "Der Ordner wird gelöscht; seine Lesezeichen bleiben, ohne Ordner.", "La carpeta se elimina; sus marcadores se quedan, fuera de cualquier carpeta."),
+        e("Remove from Reading List?", "Okuma Listesinden Kaldırılsın mı?", "Aus der Leseliste entfernen?", "¿Quitar de la lista de lectura?"),
+        e("The copy saved for reading offline is deleted too.", "Çevrimdışı okumak için kaydedilen kopya da silinir.", "Die für das Offline-Lesen gespeicherte Kopie wird ebenfalls gelöscht.", "La copia guardada para leer sin conexión también se elimina."),
+        e("Delete from History?", "Geçmişten Silinsin mi?", "Aus dem Verlauf löschen?", "¿Eliminar del historial?"),
+        e("{n} visits are deleted from your history on every device.", "{n} ziyaret tüm cihazlarınızdaki geçmişten silinir.", "{n} Besuche werden auf allen Geräten aus deinem Verlauf gelöscht.", "Se eliminan {n} visitas de tu historial en todos los dispositivos."),
+        e("This visit is deleted from your history on every device.", "Bu ziyaret tüm cihazlarınızdaki geçmişten silinir.", "Dieser Besuch wird auf allen Geräten aus deinem Verlauf gelöscht.", "Esta visita se elimina de tu historial en todos los dispositivos."),
+        e("Reset Site Permissions?", "Site İzinleri Sıfırlansın mı?", "Website-Berechtigungen zurücksetzen?", "¿Restablecer permisos de sitios?"),
+        e("Every site asks again for the camera, microphone, location and the other permissions you chose.", "Her site kamera, mikrofon, konum ve seçtiğiniz diğer izinleri yeniden sorar.", "Jede Website fragt erneut nach Kamera, Mikrofon, Standort und den anderen gewählten Berechtigungen.", "Cada sitio volverá a pedir la cámara, el micrófono, la ubicación y los demás permisos que elegiste."),
+        e("Reset All Settings?", "Tüm Ayarlar Sıfırlansın mı?", "Alle Einstellungen zurücksetzen?", "¿Restablecer todos los ajustes?"),
+        e("Every setting goes back to how it was when you installed LiquidSurf. Your bookmarks, history, open tabs and passwords stay.", "Tüm ayarlar LiquidSurf'ü yüklediğiniz andaki hâline döner. Yer imleriniz, geçmişiniz, açık sekmeleriniz ve parolalarınız kalır.", "Alle Einstellungen werden wie nach der Installation von LiquidSurf. Lesezeichen, Verlauf, offene Tabs und Passwörter bleiben.", "Todos los ajustes vuelven a como estaban al instalar LiquidSurf. Tus marcadores, historial, pestañas abiertas y contraseñas se quedan."),
+        e("Clear Crash Log?", "Çökme Kaydı Silinsin mi?", "Absturzprotokoll löschen?", "¿Borrar registro de fallos?"),
+        e("The note of the last crash is deleted, so it can no longer be reported.", "Son çökmenin notu silinir, artık bildirilemez.", "Die Notiz zum letzten Absturz wird gelöscht und kann nicht mehr gemeldet werden.", "La nota del último fallo se elimina y ya no se podrá informar."),
+        e("They can be reopened from Recently Closed Tabs.", "Son Kapatılan Sekmeler'den yeniden açılabilirler.", "Sie lassen sich unter „Zuletzt geschlossene Tabs“ wieder öffnen.", "Se pueden volver a abrir desde Pestañas cerradas recientemente."),
+        e("Close All Older Tabs?", "Tüm Eski Sekmeler Kapatılsın mı?", "Alle älteren Tabs schließen?", "¿Cerrar todas las pestañas antiguas?"),
+        e("The tabs kept from earlier are closed.", "Önceden saklanan sekmeler kapatılır.", "Die von früher behaltenen Tabs werden geschlossen.", "Se cierran las pestañas guardadas de antes."),
+        e("Close Group?", "Grup Kapatılsın mı?", "Gruppe schließen?", "¿Cerrar grupo?"),
+        e("The group and all its tabs close, on your other devices too.", "Grup ve tüm sekmeleri, diğer cihazlarınızda da kapanır.", "Die Gruppe und alle ihre Tabs werden geschlossen, auch auf deinen anderen Geräten.", "El grupo y todas sus pestañas se cierran, también en tus otros dispositivos."),
+        e("Close Other Tabs?", "Diğer Sekmeler Kapatılsın mı?", "Andere Tabs schließen?", "¿Cerrar las demás pestañas?"),
+        e("Every tab but this one closes. They can be reopened from Recently Closed Tabs.", "Bu sekme dışındaki tüm sekmeler kapanır. Son Kapatılan Sekmeler'den yeniden açılabilirler.", "Alle Tabs außer diesem werden geschlossen. Sie lassen sich unter „Zuletzt geschlossene Tabs“ wieder öffnen.", "Se cierran todas las pestañas menos esta. Se pueden volver a abrir desde Pestañas cerradas recientemente."),
+        e("Sign Out This Device?", "Bu Cihazdan Çıkış Yapılsın mı?", "Dieses Gerät abmelden?", "¿Cerrar sesión en este dispositivo?"),
+        e("It stops syncing with your account until it signs in again.", "Yeniden giriş yapana kadar hesabınızla eşitlenmez.", "Es synchronisiert nicht mehr mit deinem Konto, bis es sich wieder anmeldet.", "Deja de sincronizarse con tu cuenta hasta que vuelva a iniciar sesión."),
+        e("Sign Out?", "Çıkış Yapılsın mı?", "Abmelden?", "¿Cerrar sesión?"),
+        e("This phone stops syncing. Your bookmarks, history, tabs and passwords stay on it.", "Bu telefon eşitlemeyi bırakır. Yer imleriniz, geçmişiniz, sekmeleriniz ve parolalarınız telefonda kalır.", "Dieses Telefon synchronisiert nicht mehr. Lesezeichen, Verlauf, Tabs und Passwörter bleiben darauf.", "Este teléfono deja de sincronizar. Tus marcadores, historial, pestañas y contraseñas se quedan en él."),
+        e("Delete Password?", "Parola Silinsin mi?", "Passwort löschen?", "¿Eliminar contraseña?"),
+        e("It is removed from this phone and, with password sync on, from your other devices.", "Bu telefondan ve parola eşitleme açıksa diğer cihazlarınızdan kaldırılır.", "Es wird von diesem Telefon und, mit Passwort-Sync, von deinen anderen Geräten entfernt.", "Se quita de este teléfono y, con la sincronización de contraseñas, de tus otros dispositivos."),
+        e("Remove Favorite?", "Favori Kaldırılsın mı?", "Favorit entfernen?", "¿Quitar favorito?"),
+        e("It is removed from the Start Page on every device.", "Tüm cihazlarınızdaki Başlangıç Sayfasından kaldırılır.", "Er wird auf allen Geräten von der Startseite entfernt.", "Se quita de la página de inicio en todos los dispositivos."),
+        e("Delete {name}?", "{name} silinsin mi?", "{name} löschen?", "¿Eliminar {name}?"),
+        e("One line on the Start Page", "Başlangıç Sayfasında tek satır", "Eine Zeile auf der Startseite", "Una sola línea en la página de inicio"),
+        e("The Start Page bar is a single line now: ••• for the menu on the left, the search field in the middle and Tabs on the right.", "Başlangıç Sayfası çubuğu artık tek satır: solda menü için •••, ortada arama alanı, sağda Sekmeler.", "Die Leiste der Startseite ist jetzt eine Zeile: links ••• für das Menü, in der Mitte das Suchfeld, rechts die Tabs.", "La barra de la página de inicio es ahora una sola línea: ••• para el menú a la izquierda, el campo de búsqueda en el centro y Pestañas a la derecha."),
+        e("A smoother bar between pages", "Sayfalar arasında daha akıcı çubuk", "Eine flüssigere Leiste zwischen Seiten", "Una barra más fluida entre páginas"),
+        e("When you swipe the address bar between the Start Page and websites, the bar changes shape with your finger, whether it is full, folded, or the slim bar of video sites.", "Adres çubuğunu Başlangıç Sayfası ile web siteleri arasında kaydırdığınızda çubuk parmağınızla birlikte şekil değiştirir; tam, katlı ya da video sitelerinin ince çubuğu olsun.", "Wenn du die Adressleiste zwischen Startseite und Websites wischst, ändert die Leiste ihre Form mit deinem Finger, ob voll, gefaltet oder die schmale Leiste von Videoseiten.", "Al deslizar la barra de direcciones entre la página de inicio y los sitios web, la barra cambia de forma con tu dedo, sea completa, plegada o la barra fina de los sitios de vídeo."),
+        e("One search card", "Tek arama kartı", "Eine Suchkarte", "Una sola tarjeta de búsqueda"),
+        e("Your recent sites and the suggestions share one frosted card. It no longer jumps while you type, and your typing always goes into the field.", "Son siteleriniz ve öneriler tek bir buzlu kartı paylaşır. Yazarken artık zıplamaz ve yazdıklarınız her zaman alana gider.", "Deine letzten Seiten und die Vorschläge teilen sich eine mattierte Karte. Sie springt beim Tippen nicht mehr, und deine Eingabe landet immer im Feld.", "Tus sitios recientes y las sugerencias comparten una tarjeta esmerilada. Ya no salta mientras escribes y lo que escribes siempre va al campo."),
+        e("Desktop sites that stay desktop", "Masaüstü olarak kalan masaüstü siteler", "Desktop-Seiten, die Desktop bleiben", "Sitios de escritorio que siguen siendo de escritorio"),
+        e("Request Desktop Site now really opens the desktop version, zoomed out so you see the whole page.", "Masaüstü Sürümünü Aç artık gerçekten masaüstü sürümünü açar; sayfanın tamamını görmeniz için uzaklaştırılmış olarak.", "„Desktop-Seite anfordern“ öffnet jetzt wirklich die Desktop-Version, herausgezoomt, damit du die ganze Seite siehst.", "Solicitar sitio de escritorio ahora abre de verdad la versión de escritorio, alejada para que veas la página entera."),
+        e("Passwords where you need them", "Parolalar ihtiyacınız olan yerde", "Passwörter, wo du sie brauchst", "Contraseñas donde las necesitas"),
+        e("Saved sign-ins appear right under the field you tap, the one you used last first. Passwords shows each site's icon and has a search.", "Kayıtlı girişler dokunduğunuz alanın hemen altında görünür, en son kullandığınız en üstte. Parolalar her sitenin simgesini gösterir ve bir arama içerir.", "Gespeicherte Anmeldungen erscheinen direkt unter dem angetippten Feld, die zuletzt benutzte zuerst. Passwörter zeigt das Symbol jeder Website und hat eine Suche.", "Los inicios de sesión guardados aparecen justo debajo del campo que tocas, el último usado primero. Contraseñas muestra el icono de cada sitio y tiene búsqueda."),
+        e("Asks before it deletes", "Silmeden önce sorar", "Fragt vor dem Löschen", "Pregunta antes de borrar"),
+        e("Deleting, closing many tabs, signing out and resets ask you first.", "Silme, birçok sekmeyi kapatma, çıkış yapma ve sıfırlama işlemleri önce size sorar.", "Löschen, mehrere Tabs schließen, Abmelden und Zurücksetzen fragen zuerst nach.", "Borrar, cerrar muchas pestañas, cerrar sesión y restablecer te preguntan primero."),
+        e("Smoother colours and many fixes", "Daha yumuşak renkler ve birçok düzeltme", "Sanftere Farben und viele Korrekturen", "Colores más suaves y muchas correcciones"),
+        e("Changing the background, accent or theme fades gently. Plus clearer menus in Turkish, German and Spanish, and many small fixes.", "Arka planı, vurgu rengini ya da temayı değiştirmek yumuşakça geçiş yapar. Ayrıca Türkçe, Almanca ve İspanyolca menüler daha anlaşılır ve birçok küçük düzeltme var.", "Hintergrund, Akzentfarbe oder Design wechseln sanft. Dazu klarere Menüs auf Türkisch, Deutsch und Spanisch und viele kleine Korrekturen.", "Cambiar el fondo, el color de acento o el tema se funde con suavidad. Además, menús más claros en turco, alemán y español, y muchas pequeñas correcciones."),
+        e("Where is the menu on the Start Page?", "Başlangıç Sayfasında menü nerede?", "Wo ist das Menü auf der Startseite?", "¿Dónde está el menú en la página de inicio?"),
+        e("Tap ••• on the left of the search field. Back, Forward and Share appear on websites, where there is a page for them.", "Arama alanının solundaki •••'ya dokunun. Geri, İleri ve Paylaş, bir sayfa olduğunda web sitelerinde görünür.", "Tippe auf ••• links neben dem Suchfeld. Zurück, Vorwärts und Teilen erscheinen auf Websites, wo es eine Seite dafür gibt.", "Toca ••• a la izquierda del campo de búsqueda. Atrás, Adelante y Compartir aparecen en los sitios web, donde hay una página para ellos."),
+        e("Tab Groups", "Sekme Grupları", "Tab-Gruppen", "Grupos de pestañas"),
+        e("Search devices", "Cihazlarda ara", "Geräte durchsuchen", "Buscar en dispositivos"),
+        e("Scroll sideways for more", "Daha fazlası için yana kaydırın", "Seitlich wischen für mehr", "Desliza de lado para ver más"),
         e("Recent", "Son", "Neueste", "Recientes"),
         e("Tabs ⋮", "Sekmeler ⋮", "Tabs ⋮", "Pestañas ⋮"),
         e("Close All Tabs", "Tüm Sekmeleri Kapat", "Alle Tabs schließen", "Cerrar todas las pestañas"),
@@ -958,3 +1072,30 @@ fun Text(
         softWrap = softWrap, maxLines = maxLines, minLines = minLines, onTextLayout = onTextLayout, style = style,
     )
 }
+
+/**
+ * A drop-in for Material's Icon whose description (read out by TalkBack) is in the app language, like [Text].
+ */
+@Composable
+fun Icon(
+    imageVector: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = androidx.compose.material3.LocalContentColor.current,
+) {
+    val lang = LocalLang.current
+    val said = contentDescription?.let { if (lang == "en") it else remember(it, lang) { I18n.tr(it, lang) } }
+    androidx.compose.material3.Icon(imageVector, said, modifier, tint)
+}
+
+/** "5 min ago" style times in the app language (the system's wording follows the phone, not the app). */
+fun relativeTime(then: Long, now: Long, lang: String): String {
+    val mins = ((now - then).coerceAtLeast(0L) / 60_000L).toInt()
+    return when {
+        mins < 1 -> I18n.tr("just now", lang)
+        mins < 60 -> I18n.trf("{n} min ago", lang, mins)
+        mins < 60 * 24 -> I18n.trf("{n} h ago", lang, mins / 60)
+        else -> I18n.trf("{n} d ago", lang, mins / (60 * 24))
+    }
+}
+

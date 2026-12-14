@@ -3,6 +3,7 @@ package com.example.liquidsurf.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.ArrowOutward
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +68,7 @@ import com.example.liquidsurf.ui.glass.blurredBackdrop
 import com.example.liquidsurf.ui.glass.liquidGlass
 import com.example.liquidsurf.ui.theme.AppTheme
 import com.example.liquidsurf.ui.theme.menuGlass
+import com.example.liquidsurf.ui.theme.chromeGlass
 import com.example.liquidsurf.ui.theme.quiet
 import com.example.liquidsurf.web.WebPrefs
 import androidx.compose.material.icons.rounded.Mic
@@ -155,6 +156,7 @@ fun OmniBar(
 
     // Voice search uses the phone's speech recogniser (no microphone permission of our own).
     val context = androidx.compose.ui.platform.LocalContext.current
+    val omniLang = LocalLang.current
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { go(it) }
     }
@@ -187,25 +189,23 @@ fun OmniBar(
                 .navigationBarsPadding()
                 .padding(top = 10.dp),
         ) {
-            // Nothing typed yet: your most visited and recent sites (they give way to results as you type).
+            // Above the field, in ONE place: your most visited and recent sites while nothing is typed, the
+            // suggestions while you type. They cross-fade in place (no sliding cards), and the box changes size
+            // smoothly; the rows keep their identity so a new letter doesn't rebuild the list.
             val untouched = field.text.isBlank() || field.text == initialText
             val visited = remember(library.history.size) { visitedSites(library) }
-            AnimatedVisibility(
-                visible = untouched && (visited.first.isNotEmpty() || visited.second.isNotEmpty()),
-                enter = fadeIn() + slideInVertically { it / 4 },
-                exit = fadeOut(),
-            ) {
-                Box(Modifier.padding(start = 12.dp, end = 12.dp).consumeTaps()) {
-                    ZeroSuggestions(visited.first, visited.second, backdrop) { go(it) }
-                }
+            // The list only grows while you type (fewer matches leave room instead of the box jumping down and up);
+            // it starts again when the text is cleared.
+            val tallest = remember { intArrayOf(0) }
+            if (untouched) tallest[0] = 0 else tallest[0] = maxOf(tallest[0], rows.size)
+            val mode = when {
+                !untouched && rows.isNotEmpty() -> 2
+                untouched && (visited.first.isNotEmpty() || visited.second.isNotEmpty()) -> 1
+                else -> 0
             }
-
-            // Suggestions, closest to the field at the bottom.
-            AnimatedVisibility(
-                visible = !untouched && rows.isNotEmpty(),
-                enter = fadeIn() + slideInVertically { it / 4 },
-                exit = fadeOut() + slideOutVertically { it / 4 },
-            ) {
+            // ONE card above the field: the same place, size behaviour and frosted fill whether it shows your recent and
+            // most visited sites (nothing typed) or the suggestions (while you type); only what is inside cross-fades.
+            if (mode != 0) {
                 Column(
                     Modifier
                         .padding(start = 12.dp, end = 12.dp)
@@ -213,33 +213,46 @@ fun OmniBar(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
                         .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 24.dp)
-                        // When the number of rows does change, it slides there instead of jumping.
-                        .animateContentSize(spring(stiffness = Spring.StiffnessMedium))
-                        .heightIn(max = ROW_HEIGHT * MAX_ROWS + 12.dp)
-                        .padding(vertical = 6.dp),
+                        .animateContentSize(Motion.soft()),
                 ) {
-                    rows.forEach { r ->
-                        val text = when (r) { is Suggest.Site -> r.host; is Suggest.Past -> r.query; is Suggest.Web -> r.query }
-                        SuggestionRow(
-                            text = if (r is Suggest.Site && r.title.isNotBlank()) r.title else text,
-                            sub = if (r is Suggest.Site && r.title.isNotBlank()) r.host else null,
-                            icon = r,
-                            onClick = { go(if (r is Suggest.Site) r.url else text) },
-                            onFill = { replaceText(text) },
-                            onHold = {
-                                // Forget where it came from: the visits to that page, or that search.
-                                val mine = library.history.filter { visit ->
-                                    when (r) {
-                                        is Suggest.Site -> pageAddress(visit.url) == pageAddress(r.url) ||
-                                            (!r.host.contains('/') && android.net.Uri.parse(visit.url).host?.removePrefix("www.") == r.host)
-                                        is Suggest.Past -> android.net.Uri.parse(visit.url).let { u -> u.isHierarchical && SEARCH_PARAMS.any { k -> u.getQueryParameter(k)?.trim().equals(r.query, true) } }
-                                        is Suggest.Web -> false
-                                    }
+                    androidx.compose.animation.Crossfade(mode, animationSpec = Motion.standard(), label = "omniCard") { m ->
+                        if (m == 1) ZeroContent(visited.first, visited.second) { go(it) }
+                        else Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ROW_HEIGHT * tallest[0].coerceAtMost(MAX_ROWS) + 12.dp, max = ROW_HEIGHT * MAX_ROWS + 12.dp)
+                                .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.Bottom,
+                        ) {
+                        rows.forEach { r ->
+                                val text = when (r) { is Suggest.Site -> r.host; is Suggest.Past -> r.query; is Suggest.Web -> r.query }
+                                androidx.compose.runtime.key(r.javaClass.simpleName + text) {
+                                    SuggestionRow(
+                                        text = if (r is Suggest.Site && r.title.isNotBlank()) r.title else text,
+                                        sub = if (r is Suggest.Site && r.title.isNotBlank()) r.host else null,
+                                        icon = r,
+                                        onClick = { go(if (r is Suggest.Site) r.url else text) },
+                                        onFill = { replaceText(text) },
+                                        onHold = {
+                                            // Forget where it came from: the visits to that page, or that search.
+                                            val mine = library.history.filter { visit ->
+                                                when (r) {
+                                                    is Suggest.Site -> pageAddress(visit.url) == pageAddress(r.url) ||
+                                                        (!r.host.contains('/') && android.net.Uri.parse(visit.url).host?.removePrefix("www.") == r.host)
+                                                    is Suggest.Past -> android.net.Uri.parse(visit.url).let { u -> u.isHierarchical && SEARCH_PARAMS.any { k -> u.getQueryParameter(k)?.trim().equals(r.query, true) } }
+                                                    is Suggest.Web -> false
+                                                }
+                                            }
+                                            if (mine.isEmpty()) localToast(context, "That one isn't from your history", android.widget.Toast.LENGTH_SHORT).show()
+                                            else Confirm.ask("Delete from History?", I18n.fmt("{n} visits are deleted from your history on every device.", omniLang, "n" to mine.size), "Delete") {
+                                                mine.forEach(library::removeHistory)
+                                                localToast(context, "Removed from history", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                    )
                                 }
-                                mine.forEach(library::removeHistory)
-                                localToast(context, if (mine.isEmpty()) "That one isn't from your history" else "Removed from history", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -251,6 +264,7 @@ fun OmniBar(
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(26.dp))
+                    // The same frosted fill as the card above it (not the full liquid glass, which was too much here).
                     .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 26.dp)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -579,7 +593,9 @@ internal fun localSuggestions(
 
 private fun isSearchPage(url: String): Boolean {
     val uri = android.net.Uri.parse(url)
-    val engine = uri.host?.let { h -> listOf("google", "bing", "duckduckgo", "yahoo", "yandex", "ecosia", "brave", "startpage").any { h.contains(it) } } == true
+    // The site's own name (google.com.tr -> "google"), so look-alikes such as bravehearts.shop don't count.
+    val engine = uri.host?.let { h -> com.example.liquidsurf.web.Domains.registrable(h).substringBefore('.') in
+        setOf("google", "bing", "duckduckgo", "yahoo", "yandex", "ecosia", "brave", "startpage") } == true
     return engine && SEARCH_PARAMS.any { uri.getQueryParameter(it) != null }
 }
 
@@ -591,7 +607,8 @@ internal fun pageAddress(url: String): String =
 private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Suggest.Site>, List<Suggest.Site>> {
     fun host(u: String) = runCatching { android.net.Uri.parse(u).host }.getOrNull()?.removePrefix("www.")
     val history = lib.history.filter { it.url.startsWith("http") }
-    val most = history.groupBy { host(it.url) }.entries
+    // One site, one entry: www.huffpost.com and m.huffpost.com count together.
+    val most = history.groupBy { host(it.url)?.let { h -> com.example.liquidsurf.web.Domains.registrable(h) } }.entries
         .filter { it.key != null }
         .sortedByDescending { it.value.size }
         .take(5)
@@ -602,12 +619,11 @@ private fun visitedSites(lib: com.example.liquidsurf.data.Library): Pair<List<Su
 }
 
 @Composable
-private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>, backdrop: GlassBackdrop, onOpen: (String) -> Unit) {
+private fun ZeroContent(most: List<Suggest.Site>, recent: List<Suggest.Site>, onOpen: (String) -> Unit) {
     val c = AppTheme.colors
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .liquidGlass(backdrop, menuGlass(c.isDark).quiet(), corner = 24.dp)
-            // Scrolls if the keyboard leaves little room.
+        // Inside the shared card (which gives the background). Scrolls if the keyboard leaves little room.
+        Modifier.fillMaxWidth()
             .heightIn(max = 380.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)
             .padding(vertical = 8.dp),
     ) {
@@ -621,7 +637,7 @@ private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>
                     SiteIcon(r.url, Modifier.size(26.dp), corner = 7.dp, iconPadding = 3.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(r.title, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        androidx.compose.material3.Text(r.title, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(r.host, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -637,7 +653,7 @@ private fun ZeroSuggestions(most: List<Suggest.Site>, recent: List<Suggest.Site>
                     ) {
                         SiteIcon(m.url, Modifier.size(48.dp), corner = 24.dp, fetch = true, soft = true)
                         Spacer(Modifier.height(5.dp))
-                        Text(m.title, style = AppTheme.type.caption, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        androidx.compose.material3.Text(m.title, style = AppTheme.type.caption, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(5 - most.size) { Spacer(Modifier.weight(1f)) }

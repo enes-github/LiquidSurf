@@ -54,7 +54,8 @@ val SearchEngines = listOf(
 val CustomSearchIndex get() = SearchEngines.size
 
 fun currentSearchEngine(): SearchEngine =
-    if (WebPrefs.searchEngineIndex == CustomSearchIndex && WebPrefs.customSearch.isNotBlank())
+    // A custom address must be a web address: it syncs between devices, and a "javascript:" one would run in the open page.
+    if (WebPrefs.searchEngineIndex == CustomSearchIndex && isWebUrl(WebPrefs.customSearch))
         SearchEngine("Custom", WebPrefs.customSearch.trim(), "")
     else SearchEngines.getOrElse(WebPrefs.searchEngineIndex) { SearchEngines[0] }
 

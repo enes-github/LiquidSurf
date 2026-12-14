@@ -44,13 +44,30 @@ object UpdateManager {
 
     /** True when [remote] (e.g. "v1.2.0") is a higher version than [local] ("1.1.0"). */
     fun isNewer(remote: String, local: String): Boolean {
-        fun parts(v: String) = Regex("\\d+").findAll(v).map { it.value.toInt() }.toList()
-        val a = parts(remote); val b = parts(local)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
+        // "v1.6.0-beta.2": the numbers before '-' are the version; what follows marks a pre-release of it.
+        fun split(v: String): Pair<String, String?> {
+            val from = v.indexOfFirst { it in '0'..'9' }.takeIf { it >= 0 } ?: return "" to null
+            val rest = v.substring(from)
+            val cut = rest.indexOfFirst { it == '-' || it == '+' }
+            return if (cut < 0) rest to null else rest.substring(0, cut) to rest.substring(cut + 1)
         }
-        return false
+        // Any length of number (a date tag is longer than an Int).
+        fun numbers(v: String) = Regex("[0-9]+").findAll(v).map { it.value.toBigInteger() }.toList()
+        fun compare(a: List<java.math.BigInteger>, b: List<java.math.BigInteger>): Int {
+            for (i in 0 until maxOf(a.size, b.size)) {
+                val c = a.getOrElse(i) { java.math.BigInteger.ZERO }.compareTo(b.getOrElse(i) { java.math.BigInteger.ZERO })
+                if (c != 0) return c
+            }
+            return 0
+        }
+        val (coreA, preA) = split(remote); val (coreB, preB) = split(local)
+        val core = compare(numbers(coreA), numbers(coreB))
+        if (core != 0) return core > 0
+        return when {
+            preA == null -> preB != null              // the release is newer than its betas
+            preB == null -> false
+            else -> compare(numbers(preA), numbers(preB)) > 0
+        }
     }
 
     suspend fun check(context: Context) {

@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.core.graphics.createBitmap
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.example.liquidsurf.data.FaviconCache
 import java.util.concurrent.atomic.AtomicLong
 
@@ -45,6 +47,14 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         internal set
     /** Whether this tab's page keeps controls where the toolbar sits (null: not looked yet). */
     var pinnedBottom by mutableStateOf<Boolean?>(null)
+    /**
+     * Whether this tab's bar was folded (mini) when it was last in front; null = never shown yet. Its bar comes
+     * back the same (with [pinnedBottom], that is mini or the slim ultra-mini), and a tab swipe morphs into exactly it.
+     */
+    var barFolded: Boolean? = null
+
+    /** Consecutive "no pinned controls" answers while [pinnedBottom] was true (see the screen's check). */
+    internal var pinnedMisses = 0
         internal set
     /** The site's own background colour (ARGB), behind the slim bar. */
     var pageColor by mutableStateOf<Int?>(null)
@@ -85,6 +95,20 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     /** A sign-in the visitor just made, offered for saving; and saved ones this page's form can take. */
     var passwordSave by mutableStateOf<PasswordOffer?>(null)
     var passwordFill by mutableStateOf<List<com.example.liquidsurf.data.SavedLogin>?>(null)
+    /** Where the focused sign-in field is on the page (for the list of saved logins under it); null when none is. */
+    var passwordField by mutableStateOf<FieldRect?>(null)
+        internal set
+    /** What is typed in the form's user-name field (the list shows the matching logins), and whether the focus is on the password. */
+    var passwordTyped by mutableStateOf("")
+        internal set
+    var passwordFocusIsPassword by mutableStateOf(false)
+        internal set
+    /** The form is for making an account (a new password), not for signing in: only then is a strong password offered. */
+    var passwordFormIsSignUp by mutableStateOf(false)
+        internal set
+
+    /** Closes the list of saved logins (a tap elsewhere on the page, the keyboard going away, Back). */
+    fun closePasswordList() { passwordFill = null; passwordField = null }
     private val appContext = context.applicationContext
     /** Why the page couldn't be loaded (shows our error page), or null. */
     var loadError by mutableStateOf<String?>(null)
@@ -156,6 +180,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** The site's own mobile user-agent, captured so we can restore it after Desktop mode. */
     private val mobileUa: String
+    private val desktopState: DesktopMode.State
 
     /** True while the tab has never navigated anywhere: show the start page. */
     /** True only when the user asked for the Start Page (Home / new tab) — not for transient about:blank hops. */
@@ -196,34 +221,46 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         isHorizontalScrollBarEnabled = false
         // Let the system autofill service (e.g. Google Password Manager) save & fill logins.
         importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
-        // The browser's own password manager listens for sign-in forms (never in private tabs).
-        if (!incognito) addJavascriptInterface(PasswordBridge(), "LSPass")
     }
 
-    /** What the page's script can say: "someone signed in with this" and "there is a sign-in form here". */
-    private inner class PasswordBridge {
-        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** The sign-in page that spoke to the password manager last: its site (as the engine reported it) and its answer line. */
+    private class PasswordPage(val host: String, val reply: (String) -> Unit)
+    private var passwordPage: PasswordPage? = null
 
-        @android.webkit.JavascriptInterface
-        fun captured(username: String?, password: String?) {
-            val user = username.orEmpty().take(300)
-            val pass = password.orEmpty().take(500)
-            if (pass.isEmpty()) return
-            main.post { passwordCaptured(user, pass) }
+    /**
+     * What the page's script can say: "someone signed in with this", "there is a sign-in form here", "a sign-in
+     * field was tapped". Messages arrive through the engine's message listener, which reports the sending frame's
+     * real origin and whether it is the main frame; the page can't claim either. Only the main frame of the page
+     * that is in the tab now is heard, and answers (logins to fill) go back to that same document only.
+     */
+    internal inner class PasswordBridge {
+        fun onMessage(data: String, origin: Uri, mainFrame: Boolean, reply: (String) -> Unit) {
+            if (!mainFrame || incognito || !WebPrefs.savePasswords) return
+            val site = com.example.liquidsurf.data.PasswordStore.hostOf(origin.toString()) ?: return
+            // The page that is leaving, or one not yet in the tab, doesn't speak for the tab's site.
+            if (site != com.example.liquidsurf.data.PasswordStore.hostOf(url)) return
+            val m = runCatching { org.json.JSONObject(data) }.getOrNull() ?: return
+            passwordPage = PasswordPage(site, reply)
+            when (m.optString("t")) {
+                "captured" -> m.optString("p").take(500).takeIf { it.isNotEmpty() }?.let { passwordCaptured(site, m.optString("u").take(300), it) }
+                "form" -> passwordFormSeen(site)
+                "focus" -> { noteTyping(m); passwordField = FieldRect.of(m.optJSONObject("r")); passwordFieldFocused(site) }
+                // The page scrolled, the keyboard moved it, or something was typed: the list follows.
+                "move" -> if (passwordFill != null) { noteTyping(m); FieldRect.of(m.optJSONObject("r"))?.let { passwordField = it } }
+                "blur" -> { passwordFill = null; passwordField = null }
+            }
         }
-
-        @android.webkit.JavascriptInterface
-        fun formSeen() { main.post { passwordFormSeen() } }
-
-        /** A sign-in field was tapped: saved logins for the site can be picked from a list. */
-        @android.webkit.JavascriptInterface
-        fun focused() { main.post { passwordFieldFocused() } }
     }
 
-    // The address comes from the tab, never from the page's own words, so a frame can't name another site.
-    private fun passwordCaptured(user: String, pass: String) {
-        if (!WebPrefs.savePasswords || incognito) return
-        val host = com.example.liquidsurf.data.PasswordStore.hostOf(url) ?: return
+    internal val passwords = PasswordBridge()
+
+    private fun noteTyping(m: org.json.JSONObject) {
+        passwordTyped = m.optString("v").take(300)
+        passwordFocusIsPassword = m.optBoolean("p")
+        passwordFormIsSignUp = m.optBoolean("s")
+    }
+
+    private fun passwordCaptured(host: String, user: String, pass: String) {
         if (com.example.liquidsurf.data.PasswordStore.isNever(appContext, host)) return
         val known = com.example.liquidsurf.data.PasswordStore.forHost(appContext, host).firstOrNull { it.username == user }
         if (known != null && known.password == pass) { com.example.liquidsurf.data.PasswordStore.used(appContext, known.id); return }
@@ -233,28 +270,32 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     /** As on the desktop: the login used last on this site goes in by itself, never over anything already typed. */
-    private fun passwordFormSeen() {
-        if (!WebPrefs.savePasswords || incognito) return
-        val first = com.example.liquidsurf.data.PasswordStore.forHost(appContext, com.example.liquidsurf.data.PasswordStore.hostOf(url)).firstOrNull() ?: return
-        webView.evaluateJavascript("window.__lsAuto&&window.__lsAuto(" + org.json.JSONObject.quote(first.username) + "," + org.json.JSONObject.quote(first.password) + ")", null)
+    private fun passwordFormSeen(host: String) {
+        val first = com.example.liquidsurf.data.PasswordStore.forHost(appContext, host).firstOrNull() ?: return
+        answerPage(host, org.json.JSONObject().put("t", "auto").put("u", first.username).put("p", first.password))
     }
 
-    private fun passwordFieldFocused() {
-        if (!WebPrefs.savePasswords || incognito) return
-        val found = com.example.liquidsurf.data.PasswordStore.forHost(appContext, com.example.liquidsurf.data.PasswordStore.hostOf(url))
-        passwordFill = found.ifEmpty { null }
+    private fun passwordFieldFocused(host: String) {
+        passwordFill = com.example.liquidsurf.data.PasswordStore.forHost(appContext, host).ifEmpty { null }
+    }
+
+    /** Sends to the sign-in page in the tab, if it is still [host]'s. */
+    private fun answerPage(host: String, message: org.json.JSONObject): Boolean {
+        val page = passwordPage?.takeIf { it.host == host && host == com.example.liquidsurf.data.PasswordStore.hostOf(url) } ?: return false
+        runCatching { page.reply(message.toString()) }
+        return true
     }
 
     /** Puts a made-up password into the page's password fields (a repeat field gets the same one). */
     fun suggestPassword(password: String) {
-        webView.evaluateJavascript("window.__lsSuggest&&window.__lsSuggest(" + org.json.JSONObject.quote(password) + ")", null)
+        passwordPage?.let { answerPage(it.host, org.json.JSONObject().put("t", "suggest").put("p", password)) }
         passwordFill = null
     }
 
     /** Types a saved login into the page's form. */
     fun fillPassword(login: com.example.liquidsurf.data.SavedLogin) {
-        webView.evaluateJavascript("window.__lsFill&&window.__lsFill(" + org.json.JSONObject.quote(login.username) + "," + org.json.JSONObject.quote(login.password) + ")", null)
-        com.example.liquidsurf.data.PasswordStore.used(appContext, login.id)
+        if (answerPage(login.host, org.json.JSONObject().put("t", "fill").put("u", login.username).put("p", login.password)))
+            com.example.liquidsurf.data.PasswordStore.used(appContext, login.id)
         passwordFill = null
     }
 
@@ -282,13 +323,30 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     init {
-        webView.setOnTouchListener { _, _ -> touchedAt = android.os.SystemClock.uptimeMillis(); false }
-        mobileUa = webView.settings.userAgentString
+        webView.setOnTouchListener { _, e ->
+            touchedAt = android.os.SystemClock.uptimeMillis()
+            if (e.pointerCount > 1) userZoomed = true          // a pinch: the page's zoom is yours now
+            // A tap on the page (outside the list of saved logins) closes the list and still reaches the page:
+            // the field tapped then gets the focus, and its own list if it has one.
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN && passwordFill != null) closePasswordList()
+            false
+        }
+        mobileUa = DesktopMode.cleanUa(webView.settings.userAgentString)
+        desktopState = DesktopMode.State(mobileUa)
         applyPrefs()
         BlobDownload.prepare(webView)
+        // The browser's own password manager listens for sign-in forms (never in private tabs). The engine tells
+        // which frame and origin each message comes from; without this listener (an old System WebView) it stays off.
+        if (!incognito) runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.addWebMessageListener(webView, "LSPass", setOf("*")) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+                    message.data?.let { passwords.onMessage(it, sourceOrigin, isMainFrame) { text -> replyProxy.postMessage(text) } }
+                }
+            }
+        }
         if (WebPrefs.desktopByDefault) {
             desktopSite = true
-            webView.settings.apply { userAgentString = DESKTOP_UA; useWideViewPort = true; loadWithOverviewMode = true }
+            DesktopMode.apply(webView, desktopState, true)
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -304,14 +362,16 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     // Pages may not launch other apps unless you tapped.
                     if (scheme != "http" && scheme != "https" && !request.hasGesture() && !request.isRedirect) return true
                 }
-                if (request.isForMainFrame && (scheme == "http" || scheme == "https")) { pageHost = request.url.host; applySiteRules(pageHost) }
+                // No navigation is started from inside this callback: the engine is still deciding this one, and
+                // current WebView versions stop the app (a native CHECK) on a load begun here. They are posted.
+                if (request.isForMainFrame && (scheme == "http" || scheme == "https")) { pageHost = request.url.host; applySiteRules(pageHost, insideCallback = true) }
                 if (WebPrefs.stripTracking && request.isForMainFrame && (scheme == "http" || scheme == "https") && request.hasGesture()) {
                     val clean = LinkCleaner.clean(request.url.toString())
-                    if (clean != request.url.toString()) { view.loadUrl(clean); return true }
+                    if (clean != request.url.toString()) { afterCallback { view.loadUrl(clean) }; return true }
                 }
                 if (scheme == "http" && WebPrefs.httpsOnly && request.isForMainFrame) {
                     val up = upgradeToHttps(request.url.toString())
-                    if (up != request.url.toString()) { view.loadUrl(up); return true }
+                    if (up != request.url.toString()) { afterCallback { view.loadUrl(up) }; return true }
                 }
                 if (scheme != "http" && scheme != "https") {
                     if (WebPrefs.externalApps && request.isForMainFrame) openExternally(view.context, request.url.toString())
@@ -358,13 +418,16 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) {
+                userZoomed = false
                 loadStartedAt = if (u != null && u != "about:blank") android.os.SystemClock.elapsedRealtime() else 0
                 if (u != null && upgraded?.first != u) { /* a different navigation: forget any pending HTTPS fallback */ if (upgraded?.second != u) upgraded = null }
                 loading = true
-                if (passwordFill != null && com.example.liquidsurf.data.PasswordStore.hostOf(u.orEmpty()) != com.example.liquidsurf.data.PasswordStore.hostOf(url)) passwordFill = null
+                if (passwordFill != null && com.example.liquidsurf.data.PasswordStore.hostOf(u.orEmpty()) != com.example.liquidsurf.data.PasswordStore.hostOf(url)) { passwordFill = null; passwordField = null }
+                // A new document answers for itself once its script speaks; the old one's line is closed.
+                if (passwordPage?.host != com.example.liquidsurf.data.PasswordStore.hostOf(u.orEmpty())) passwordPage = null
                 // A failed https:// attempt may report a start after its error: keep the question up.
                 if (u != upgraded?.first || insecureUrl == null) { loadError = null; insecureUrl = null }
-                if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) view.stopLoading() }
+                if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) afterCallback { view.stopLoading() } }
                 // Treat about:blank as "no page", so the Start Page shows (Home button).
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
                 if (u != null) {
@@ -377,7 +440,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
             override fun onPageCommitVisible(view: WebView, u: String?) {
                 // Not when offline: then the remembered page stays up (the error screen is covered by it).
-                if (loadError == null) { restoring = false; restoredShot = null }
+                if (loadError == null) { restoring = false; dropRestoredShotWhenDrawn(view) }
                 if (u != "about:blank") pageShown(true)
                 injectInset()
                 if (AdBlock.enabledFor(pageHost)) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
@@ -396,6 +459,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onPageFinished(view: WebView, u: String?) {
+                // A desktop page that still opened zoomed in (its own viewport came after the first layout) is
+                // zoomed out once to show its whole width; not after you have pinched.
+                if (desktopSite && !userZoomed) {
+                    @Suppress("DEPRECATION") val sc = view.scale
+                    DesktopMode.fitZoom(sc, view.width)?.let { z -> runCatching { view.zoomBy(z) } }
+                }
                 if (loadStartedAt > 0 && !incognito && loadError == null) {
                     val took = android.os.SystemClock.elapsedRealtime() - loadStartedAt
                     com.example.liquidsurf.data.Usage.add("load." + when { took < 1000 -> "1"; took < 3000 -> "3"; took < 10_000 -> "10"; else -> "more" })
@@ -531,13 +600,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             val extra = result.extra
             // The page says where the link goes, what it says and which picture it is.
             val reply = android.os.Handler(android.os.Looper.getMainLooper()) { message ->
-                val link = message.data.getString("url")?.takeIf { it.startsWith("http") }
-                    ?: extra?.takeIf { type == WebView.HitTestResult.SRC_ANCHOR_TYPE && it.startsWith("http") }
-                val image = if (picture) message.data.getString("src")?.takeIf { it.isNotBlank() } ?: extra else null
-                if (link != null || image != null) {
-                    longPressedText = message.data.getString("title")?.trim()?.takeIf { it.isNotEmpty() }
-                    longPressedImage = image
-                    longPressedUrl = link ?: image
+                longPressTarget(type, extra, message.data.getString("url"), message.data.getString("src"), message.data.getString("title"))?.let { t ->
+                    longPressedText = t.text
+                    longPressedImage = t.image
+                    longPressedUrl = t.link ?: t.image
                 }
                 true
             }
@@ -607,6 +673,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     /** Host of the page being shown (read from the network thread for per-site ad blocking). */
     @Volatile var pageHost: String? = null
     private var autoDesktop = false
+    /** Set when you pinch-zoom a page (cleared on the next page): the automatic fit then leaves the zoom alone. */
+    private var userZoomed = false
+    private var autoDesktopFamily: String? = null
 
     /** Apply this site's own switches (JavaScript, Desktop site) before its page loads. */
     /** This site's remembered text size, else the global one. */
@@ -618,14 +687,25 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     private fun javaScriptFor(host: String?): Boolean =
         when (host?.let { SitePrefs.get(it, SitePrefs.JS) }) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
 
-    private fun applySiteRules(host: String?) {
+    private fun applySiteRules(host: String?, insideCallback: Boolean = false) {
         if (host.isNullOrEmpty()) return
         webView.settings.textZoom = zoomFor(host)
         webView.settings.javaScriptEnabled = javaScriptFor(host)
-        val wantsDesktop = SitePrefs.get(host, SitePrefs.DESKTOP) == SitePrefs.ON
-        if (wantsDesktop && !desktopSite) { autoDesktop = true; toggleDesktopSite() }
-        else if (!wantsDesktop && autoDesktop && desktopSite) { autoDesktop = false; toggleDesktopSite() }
+        // A site's desktop setting covers its mobile and www hosts too (m.youtube.com and www.youtube.com are one
+        // site): turning desktop on moves m.youtube.com to www.youtube.com, which must not switch it off again.
+        val family = DesktopMode.hostFamily(host)
+        val wantsDesktop = DesktopMode.familyHosts(host).any { SitePrefs.get(it, SitePrefs.DESKTOP) == SitePrefs.ON }
+        if (wantsDesktop && !desktopSite) { autoDesktop = true; autoDesktopFamily = family; toggleDesktopSite(insideCallback) }
+        // Only a site's own automatic rule switches back, and only when you leave that site; your own choice stays.
+        else if (!wantsDesktop && autoDesktop && desktopSite && family != autoDesktopFamily) { autoDesktop = false; toggleDesktopSite(insideCallback) }
     }
+
+    /** Set when the tab is closed for good: nothing posted for it runs any more. */
+    @Volatile private var destroyed = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Runs [block] once the engine's current callback has returned (never inside it), unless the tab is gone by then. */
+    private fun afterCallback(block: () -> Unit) { mainHandler.post { if (!destroyed) block() } }
 
     private fun offerInsecure(http: String) {
         loading = false
@@ -668,14 +748,20 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** Switch between the desktop and mobile user-agent, then reload. */
     fun toggleDesktopSite() {
+        autoDesktop = false            // your own choice: it stays (across the site's hosts) until you change it
+        toggleDesktopSite(insideCallback = false)
+    }
+
+    private fun toggleDesktopSite(insideCallback: Boolean) {
         com.example.liquidsurf.data.Usage.feature("desktop_site")
         desktopSite = !desktopSite
-        webView.settings.apply {
-            userAgentString = if (desktopSite) DESKTOP_UA else mobileUa
-            useWideViewPort = true
-            loadWithOverviewMode = true
-        }
-        webView.reload()
+        // The agent, the client hints and the layout width together (the string alone left most sites mobile).
+        DesktopMode.apply(webView, desktopState, desktopSite)
+        // A site that sent you to its mobile host (m.youtube.com, en.m.wikipedia.org) is opened at its desktop
+        // address; otherwise the page is reloaded with the new identity.
+        val target = if (desktopSite) webView.url?.let { DesktopMode.desktopUrl(it) } else null
+        val go = { if (target != null) webView.loadUrl(target) else webView.reload() }
+        if (insideCallback) afterCallback { go() } else go()
     }
 
     /** Toggle a simplified, readable view of the current article. */
@@ -736,6 +822,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         restoredShot = null; restoring = false
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
+        if (!isWebUrl(target) && !target.startsWith("about:")) {
+            // mailto:, tel: … go to the app that handles them, as a tapped link would.
+            if (WebPrefs.externalApps) openExternally(webView.context, target)
+            return
+        }
         Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
         pendingUrl = null
         url = target
@@ -780,6 +871,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             val shot = TabPreviews.load(app, savedUrl) ?: return@Thread
             // Not webView.post: a tab that isn't on screen would hold that back until it was opened.
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                shot.prepareToDraw()
                 if (thumbnail == null) { thumbnail = shot; if (restoring || pendingUrl != null) restoredShot = shot }
             }
         }.start()
@@ -810,8 +902,48 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
      * content like YouTube's thumbnails and video frames is exact). Used by the tab-swipe pager and
      * the tab grid. Never stretched: callers draw it at its own aspect.
      */
-    fun adoptScreenShot(bmp: Bitmap) {
+    /**
+     * The colour of the page's bottom edge in its last screen copy. The copy stops above the floating bar (the bar
+     * would be in it otherwise); the swipe fills the rest with this colour instead of leaving a dark band.
+     */
+    var shotEdge: Int = 0
+        private set
+
+    /**
+     * What the page looked like (address, scroll position, size) when its full-area picture was last made; null
+     * when the stored picture is only partly real. A quick copy for a gesture is skipped when this still matches.
+     */
+    var shotKey: String? = null
+
+    /** The key [shotKey] would have now, for a picture [w] x [h] pixels. */
+    fun shotKeyNow(w: Int, h: Int): String = "$url|${webView.scrollX},${webView.scrollY}|$w x $h"
+
+    private var visualRequest = 0L
+
+    /**
+     * The remembered picture of a page that is reloading stays over it until the WebView has actually drawn the
+     * new page (a visual-state callback, not just "committed"), so the change is never to a blank frame.
+     */
+    internal fun dropRestoredShotWhenDrawn(view: WebView) {
+        if (restoredShot == null) return
+        val id = ++visualRequest
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val drop = Runnable { if (visualRequest == id) restoredShot = null }
+        val asked = runCatching {
+            view.postVisualStateCallback(id, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { if (requestId == id) main.post(drop) }
+            })
+        }.isSuccess
+        // Never stuck: if the engine doesn't answer (or can't be asked), the picture goes anyway.
+        main.postDelayed(drop, if (asked) 1200 else 0)
+    }
+
+    fun adoptScreenShot(bmp: Bitmap, fullKey: String? = null) {
+        shotKey = fullKey
         pageShot = bmp
+        shotEdge = edgeColour(bmp)
+        // Sent to the GPU now, off the main thread, not on the first frame that shows it (a swipe, the tab grid).
+        bmp.prepareToDraw()
         ShotBudget.touch(this)
         val scale = (900f / bmp.width).coerceAtMost(1f)
         if (isBlank) {
@@ -823,7 +955,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             return
         }
         if (loadError != null || isFlat(bmp)) return
-        thumbnail = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+        thumbnail = (if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp)
+            .also { it.prepareToDraw() }
     }
 
     /** Fallback grid thumbnail via a software draw (used when a screen copy isn't possible). */
@@ -856,11 +989,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             val canvas = Canvas(bmp)
             canvas.scale(scale, scale)
             webView.draw(canvas)
-            if (!isFlat(bmp)) thumbnail = bmp
+            if (!isFlat(bmp)) thumbnail = bmp.also { it.prepareToDraw() }
         }
     }
 
     fun destroy() {
+        destroyed = true
         runCatching {
             (refreshLayout.parent as? ViewGroup)?.removeView(refreshLayout)
             refreshLayout.removeView(webView)
@@ -879,12 +1013,15 @@ private object ShotBudget {
     fun touch(tab: BrowserTab) {
         order.remove(tab)
         order.addLast(tab)
-        while (order.size > 4) order.removeFirst().pageShot = null
+        while (order.size > 4) order.removeFirst().let { it.pageShot = null; it.shotKey = null }
     }
 }
 
 /** A closed tab held briefly so the user can undo the close. */
-class ClosedTab(val tab: BrowserTab, val index: Int, val dissolved: TabGroup? = null, val others: List<BrowserTab> = emptyList())
+class ClosedTab(val tab: BrowserTab, val index: Int, val dissolved: TabGroup? = null, val others: List<BrowserTab> = emptyList()) {
+    /** The blank tab made because this was the last one: Undo takes it away again if it is still untouched. */
+    var stopGap: BrowserTab? = null
+}
 
 /** A named folder of tabs. [colorIndex] indexes the UI's group color palette. */
 class TabGroup(val id: Long, name: String, colorIndex: Int, var shareId: String = java.util.UUID.randomUUID().toString().replace("-", "")) {
@@ -931,6 +1068,23 @@ class BrowserModel(
 
     private val ids = AtomicLong(0)
     private val groupIds = AtomicLong(0)
+
+    /** The last normal page that was in front: what a restart opens. */
+    private var lastSavedFront: BrowserTab? = null
+
+    private val warmer = android.os.Handler(android.os.Looper.getMainLooper())
+    private val warm = Runnable {
+        val cur = current ?: return@Runnable
+        // The tabs a swipe reaches next, if they were restored without loading: loaded now, in the background, so
+        // swiping to them shows the page itself instead of a reload.
+        listOf(neighbor(-1, cur.groupId != null), neighbor(1, cur.groupId != null)).forEach { t -> if (t != null && !t.incognito) t.wake() }
+    }
+
+    /** A moment after the tab in front changes (so the switch itself stays smooth), its neighbours get ready. */
+    private fun prewarmNeighbours() {
+        warmer.removeCallbacks(warm)
+        warmer.postDelayed(warm, 1500)
+    }
 
     /** Tab groups (folders). A tab references one by [BrowserTab.groupId]. */
     val groups: SnapshotStateList<TabGroup> = mutableStateListOf()
@@ -1054,8 +1208,9 @@ class BrowserModel(
      * The tabs an address-bar swipe can reach from [tab]: its own group, or the other ungrouped tabs.
      * Private and normal tabs never mix.
      */
-    fun peers(tab: BrowserTab): List<BrowserTab> =
-        tabs.filter { it.groupId == tab.groupId && (tab.groupId != null || it.incognito == tab.incognito) }
+    fun peers(tab: BrowserTab, withinGroup: Boolean = true): List<BrowserTab> =
+        if (!withinGroup && tab.groupId != null) tabs.filter { it.incognito == tab.incognito }
+        else tabs.filter { it.groupId == tab.groupId && it.incognito == tab.incognito }
 
     /**
      * Switch to the tab [delta] steps from the current one. When [withinGroup] and the
@@ -1063,7 +1218,7 @@ class BrowserModel(
      */
     fun switchRelative(delta: Int, withinGroup: Boolean) {
         val cur = current ?: return
-        val list = peers(cur)
+        val list = peers(cur, withinGroup)
         val i = list.indexOf(cur)
         if (i < 0) return
         val ni = (i + delta).coerceIn(0, list.lastIndex)
@@ -1076,7 +1231,7 @@ class BrowserModel(
      */
     fun neighbor(delta: Int, withinGroup: Boolean): BrowserTab? {
         val cur = current ?: return null
-        val list = peers(cur)
+        val list = peers(cur, withinGroup)
         val i = list.indexOf(cur)
         if (i < 0) return null
         return list.getOrNull(i + delta)
@@ -1114,6 +1269,7 @@ class BrowserModel(
             }
             currentIndex = restoredIndex.coerceIn(0, tabs.lastIndex)
             current?.wake()
+            prewarmNeighbours()
         } else {
             newTab(select = true)
         }
@@ -1232,6 +1388,7 @@ class BrowserModel(
             current?.used = System.currentTimeMillis()
             current?.wake()
             persist()
+            prewarmNeighbours()
         }
     }
 
@@ -1251,7 +1408,7 @@ class BrowserModel(
         // Kept for Undo: if this close dissolved the group, undoing it brings the group back.
         lastClosed = ClosedTab(tab, idx, group?.takeIf { it !in groups }, members.filter { it !== tab })
         if (tabs.isEmpty()) {
-            newTab(select = true)
+            lastClosed?.stopGap = newTab(select = true)
         } else {
             currentIndex = (if (front != null && front !== tab) tabs.indexOf(front) else idx).coerceIn(0, tabs.lastIndex)
             current?.wake()
@@ -1277,6 +1434,8 @@ class BrowserModel(
     fun undoClose() {
         val cl = lastClosed ?: return
         lastClosed = null
+        // The empty tab that stood in for the closed one goes again, unless it has been used meanwhile.
+        cl.stopGap?.takeIf { it in tabs && it.isBlank && !it.canGoBack && tabs.size == 1 }?.let { tabs.remove(it); it.destroy() }
         val i = cl.index.coerceIn(0, tabs.size)
         tabs.add(i, cl.tab)
         cl.dissolved?.let { group ->
@@ -1458,8 +1617,10 @@ class BrowserModel(
         val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
             .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId, it.leftGroup, it.used) }
         onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId) })
-        val curIdx = current?.let { c -> tabs.filter { !it.incognito && it.url.isNotBlank() }.indexOf(c) }
-            ?.coerceAtLeast(0) ?: 0
+        // With a private or blank tab in front, the normal page you were on last is the one to reopen.
+        val savedTabs = tabs.filter { !it.incognito && it.url.isNotBlank() }
+        current?.takeIf { it in savedTabs }?.let { lastSavedFront = it }
+        val curIdx = savedTabs.indexOf(lastSavedFront).coerceAtLeast(0)
         onPersist?.invoke(saved, curIdx)
     }
 }
@@ -1474,8 +1635,10 @@ fun normalizeToUrl(raw: String): String {
     // "HTTPS://…" typed with capitals is still an address.
     val scheme = Regex("^(https?|about):", RegexOption.IGNORE_CASE).find(q)
     if (scheme != null) return scheme.value.lowercase() + q.substring(scheme.value.length)
+    // Mail, phone and map links typed or pasted: kept as they are, for the app that handles them.
+    if (Regex("^(mailto|tel|sms|geo):\\S+$", RegexOption.IGNORE_CASE).matches(q)) return q
     // Things on your own network rarely have certificates.
-    if (Regex("""^(localhost|(\d{1,3}\.){3}\d{1,3})(:\d+)?(/\S*)?$""", RegexOption.IGNORE_CASE).matches(q)) return "http://$q"
+    if (Regex("""^(localhost|(\d{1,3}\.){3}\d{1,3}|\[[0-9a-fA-F:.]+])(:\d+)?(/\S*)?$""", RegexOption.IGNORE_CASE).matches(q)) return "http://$q"
     val looksLikeDomain = !q.contains(" ") && q.contains(".") &&
         !q.startsWith(".") && !q.endsWith(".") && !Regex("""^[\d.,]+$""").matches(q)
     return if (looksLikeDomain) {
@@ -1505,8 +1668,10 @@ internal fun parseCssColor(raw: String?): Int? {
         when {
             s.startsWith("#") -> {
                 s = s.substring(1)
-                if (s.length == 3) s = s.map { "$it$it" }.joinToString("")
+                if (s.length == 3 || s.length == 4) s = s.map { "$it$it" }.joinToString("")
                 if (s.length < 6) return null
+                // "#rrggbb00": no colour at all.
+                if (s.length == 8 && s.substring(6, 8).toInt(16) == 0) return null
                 val r = s.substring(0, 2).toInt(16)
                 val g = s.substring(2, 4).toInt(16)
                 val b = s.substring(4, 6).toInt(16)
@@ -1516,6 +1681,8 @@ internal fun parseCssColor(raw: String?): Int? {
                 val nums = s.substringAfter('(').substringBefore(')')
                     .split(',').map { it.trim().toFloat() }
                 if (nums.size < 3) return null
+                // A transparent background ("rgba(0, 0, 0, 0)", what pages without a colour report) is no colour.
+                if (nums.size >= 4 && nums[3] <= 0f) return null
                 val r = nums[0].toInt().coerceIn(0, 255)
                 val g = nums[1].toInt().coerceIn(0, 255)
                 val b = nums[2].toInt().coerceIn(0, 255)
@@ -1539,10 +1706,8 @@ if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendCh
 m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=10, user-scalable=yes');}catch(e){}})();
 """
 
-/** A desktop Chrome user-agent for the "Request Desktop Site" option. */
-private const val DESKTOP_UA =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-        "Chrome/128.0.0.0 Safari/537.36"
+/** A desktop Chrome user-agent for the "Request Desktop Site" option (see [DesktopMode]). */
+private val DESKTOP_UA = DesktopMode.DESKTOP_UA
 
 /**
  * A compact reader-view script: find the densest article container, then replace the
@@ -1610,16 +1775,64 @@ private fun openExternally(context: Context, url: String) {
     }
 }
 
+/** The average colour of a picture's last row (9 samples across), opaque; 0 for an empty picture. */
+internal fun edgeColour(bmp: Bitmap): Int = runCatching {
+    if (bmp.width <= 0 || bmp.height <= 0) return 0
+    val y = bmp.height - 1
+    var r = 0; var g = 0; var b = 0
+    for (i in 0 until 9) {
+        val c = bmp.getPixel(((bmp.width - 1) * i) / 8, y)
+        r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF
+    }
+    (0xFF shl 24) or ((r / 9) shl 16) or ((g / 9) shl 8) or (b / 9)
+}.getOrDefault(0)
+
+/** What a long press landed on: a web link, a picture, and the link's own words. */
+internal data class LongPress(val link: String?, val image: String?, val text: String?)
+
+/**
+ * Reads a long press from the engine's hit test ([type], [extra]) and what the page said about the node
+ * ([url], [src], [title]). Only web links count as links; null when it is neither a link nor a picture.
+ */
+internal fun longPressTarget(type: Int, extra: String?, url: String?, src: String?, title: String?): LongPress? {
+    val picture = type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+    if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && !picture) return null
+    val link = url?.takeIf { isWebUrl(it) } ?: extra?.takeIf { type == WebView.HitTestResult.SRC_ANCHOR_TYPE && isWebUrl(it) }
+    val image = if (picture) src?.takeIf { it.isNotBlank() } ?: extra else null
+    if (link == null && image == null) return null
+    return LongPress(link, image, title?.trim()?.takeIf { it.isNotEmpty() })
+}
+
 /** A sign-in waiting to be saved; [update] when the site and user name are saved already with another password. */
+/**
+ * A sign-in field's box as the page reported it: in CSS pixels of the visible viewport (pinch zoom applied),
+ * and the page's pixels-per-CSS-pixel ratio [d] (see `fieldInWindow` for the screen position).
+ */
+data class FieldRect(val x: Float, val y: Float, val w: Float, val h: Float, val d: Float) {
+    companion object {
+        /** Null for anything that isn't a sensible box (missing, not numbers, empty, absurdly large). */
+        fun of(o: org.json.JSONObject?): FieldRect? {
+            o ?: return null
+            val v = listOf("x", "y", "w", "h", "d").map { o.optDouble(it, Double.NaN).toFloat() }
+            if (v.any { !it.isFinite() } || v[2] <= 0f || v[3] <= 0f || v.any { kotlin.math.abs(it) > 1_000_000f }) return null
+            return FieldRect(v[0], v[1], v[2], v[3], v[4])
+        }
+    }
+}
+
 class PasswordOffer(val host: String, val url: String, val username: String, val password: String, val update: Boolean)
 
 /**
  * Runs in every page: reports a password that was just submitted, says when a sign-in form is on screen,
- * and fills one in (`__lsFill`), the way a person typing would, so sites that watch the keys still notice.
+ * and fills one in, the way a person typing would, so sites that watch the keys still notice. It talks over
+ * the `LSPass` message channel; logins come back only as answers to this document, and the fill functions
+ * live inside this closure (nothing on `window` to call or replace).
  */
 private const val PASSWORD_JS = """
 (function(){try{
- if(window.__lsPw)return;window.__lsPw=1;
+ var bridge=window.LSPass;
+ if(window.__lsPw||!bridge||!bridge.postMessage)return;window.__lsPw=1;
+ function post(o){try{bridge.postMessage(JSON.stringify(o))}catch(e){}}
  function vis(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'}
  function pws(){return [].slice.call(document.querySelectorAll('input[type=password]')).filter(vis)}
  function userField(p){
@@ -1627,21 +1840,38 @@ private const val PASSWORD_JS = """
   var all=[].slice.call(scope.querySelectorAll('input')).filter(function(i){return i!==p&&vis(i)&&/^(text|email|tel|)${'$'}/i.test(i.type||'')});
   var before=all.filter(function(i){return i.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_FOLLOWING});
   return before.length?before[before.length-1]:(all[0]||null)}
- function send(){var ps=pws();for(var i=0;i<ps.length;i++){if(ps[i].value){var u=userField(ps[i]);LSPass.captured(u?u.value:'',ps[i].value);return}}}
+ function send(){var ps=pws();for(var i=0;i<ps.length;i++){if(ps[i].value){var u=userField(ps[i]);post({t:'captured',u:u?u.value:'',p:ps[i].value});return}}}
  document.addEventListener('submit',send,true);
  document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.type==='password')send()},true);
  document.addEventListener('click',function(e){
   var t=e.target&&e.target.closest&&e.target.closest('button,input[type=submit],[role=button]');
   if(t&&(t.type==='submit'||/sign|log ?in|continue|next|submit|giri|anmeld|iniciar|entrar|connexion/i.test(t.textContent||t.value||''))&&pws().some(function(p){return p.value}))send()},true);
- var seen=false;function look(){if(!seen&&pws().length){seen=true;LSPass.formSeen()}}
- look();new MutationObserver(look).observe(document.documentElement,{childList:true,subtree:true});
  function set(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(el,v);
   el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
- window.__lsFill=function(u,p){var ps=pws();if(!ps.length)return;var f=ps[0],ui=userField(f);if(u&&ui)set(ui,u);set(f,p)};
- window.__lsAuto=function(u,p){var f=pws().filter(function(e){return e.autocomplete!=='new-password'})[0];if(!f||f.value)return;
-  var ui=userField(f);if(ui&&ui.value&&ui.value!==u)return;if(ui&&u)set(ui,u);set(f,p)};
- window.__lsSuggest=function(p){pws().forEach(function(e){set(e,p)})};
- document.addEventListener('focusin',function(e){var t=e.target;
-  if(t&&t.tagName==='INPUT'&&(t.type==='password'||/user|email|login/i.test((t.autocomplete||'')+(t.name||'')+(t.id||'')+(t.type||''))))LSPass.focused()},true);
+ function fill(u,p){var ps=pws();if(!ps.length)return;var f=ps[0],ui=userField(f);if(u&&ui)set(ui,u);set(f,p)}
+ function auto(u,p){var f=pws().filter(function(e){return e.autocomplete!=='new-password'})[0];if(!f||f.value)return;
+  var ui=userField(f);if(ui&&ui.value&&ui.value!==u)return;if(ui&&u)set(ui,u);set(f,p)}
+ function suggest(p){pws().forEach(function(e){set(e,p)})}
+ bridge.onmessage=function(e){var m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(m.t==='auto')auto(m.u,m.p);else if(m.t==='fill')fill(m.u,m.p);else if(m.t==='suggest')suggest(m.p)};
+ var seen=false;function look(){if(!seen&&pws().length){seen=true;post({t:'form'})}}
+ look();new MutationObserver(look).observe(document.documentElement,{childList:true,subtree:true});
+ // A form for a new account: a field asking for a new password, a second password field to confirm it, or one named so.
+ function signup(t){var f=t.form||document,ps=[].slice.call(f.querySelectorAll('input[type=password]'));
+  if(ps.length>=2)return true;
+  return ps.some(function(e){return e.autocomplete==='new-password'||/confirm|repeat|retype|again|verify|new.?pass/i.test((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||''))})}
+ function typed(t){var pw=t.type==='password',u=pw?userField(t):t;return {v:u&&u.value?String(u.value).slice(0,300):'',p:pw,s:signup(t)}}
+ function login(t){return t&&t.tagName==='INPUT'&&(t.type==='password'||/user|email|login/i.test((t.autocomplete||'')+(t.name||'')+(t.id||'')+(t.type||'')))}
+ // The field's box as seen on screen (visual viewport, pinch zoom included), in CSS px, with the pixel ratio.
+ function box(el){var b=el.getBoundingClientRect(),v=window.visualViewport,s=v?v.scale:1,ox=v?v.offsetLeft:0,oy=v?v.offsetTop:0;
+  return {x:(b.left-ox)*s,y:(b.top-oy)*s,w:b.width*s,h:b.height*s,d:window.devicePixelRatio||1}}
+ var active=null,pending=false;
+ function follow(){if(active&&!pending){pending=true;requestAnimationFrame(function(){pending=false;if(active){var i=typed(active);post({t:'move',r:box(active),v:i.v,p:i.p,s:i.s})}})}}
+ document.addEventListener('focusin',function(e){var t=e.target;if(login(t)){active=t;var i=typed(t);post({t:'focus',r:box(t),v:i.v,p:i.p,s:i.s})}},true);
+ document.addEventListener('input',function(e){if(e.target===active)follow()},true);
+ document.addEventListener('focusout',function(e){if(e.target!==active)return;
+  setTimeout(function(){if(!login(document.activeElement)){active=null;post({t:'blur'})}},150)},true);
+ window.addEventListener('scroll',follow,true);window.addEventListener('resize',follow);
+ if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',follow)}
 }catch(e){}})();
 """

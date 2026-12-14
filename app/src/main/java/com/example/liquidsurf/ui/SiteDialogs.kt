@@ -103,7 +103,7 @@ fun RecentlyClosedDialog(items: List<com.example.liquidsurf.data.SavedTab>, back
                         SiteIcon(t.url, Modifier.size(32.dp), corner = 9.dp, iconPadding = 5.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t.title.ifBlank { com.example.liquidsurf.web.displayHost(t.url) }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            androidx.compose.material3.Text(t.title.ifBlank { com.example.liquidsurf.web.displayHost(t.url) }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(com.example.liquidsurf.web.displayHost(t.url), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
                         }
                     }
@@ -140,7 +140,7 @@ fun SendToDeviceDialog(devices: List<com.example.liquidsurf.data.DeviceTabs>, ba
                         androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Devices, null, tint = c.accent, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(d.name, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            androidx.compose.material3.Text(d.name, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             // Tells apart two devices with the same name.
                             Text(android.text.format.DateUtils.getRelativeTimeSpanString(d.time).toString(), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
                         }

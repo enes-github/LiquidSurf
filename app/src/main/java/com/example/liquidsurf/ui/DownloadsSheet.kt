@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,7 +129,7 @@ private fun DownloadRow(d: Download, onRename: () -> Unit) {
         ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(d.name.ifBlank { "File" }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.material3.Text(d.name.ifBlank { "File" }, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium), color = c.secondaryLabel)
             if (d.status == DownloadStatus.RUNNING || d.status == DownloadStatus.PAUSED) {
                 Spacer(Modifier.height(6.dp))
@@ -175,7 +174,10 @@ private fun CompletedMenu(d: Download, onRename: () -> Unit) {
                 }
             }
             MenuEntry("Rename", Icons.Rounded.Edit, c.label) { open = false; onRename() }
-            MenuEntry("Delete", Icons.Rounded.Delete, Color(0xFFFF453A)) { open = false; Downloader.remove(context, d.id) }
+            MenuEntry("Delete", Icons.Rounded.Delete, Color(0xFFFF453A)) {
+                open = false
+                Confirm.ask("Delete Download?", "The file is deleted from this phone.", "Delete") { Downloader.remove(context, d.id) }
+            }
         }
     }
 }

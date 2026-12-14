@@ -12,9 +12,13 @@ class Invite(val code: String, val started: Long = System.currentTimeMillis())
 
 /** Saved logins as sealed `ls.password` values: the format of `docs/PASSWORD_SYNC.md`. */
 object VaultLogins {
+    /**
+     * "used" stays in the format (0 = not said) but is not sent: a fill on one phone is not a change to the login,
+     * so it neither uploads the login again nor makes an old password look newer elsewhere.
+     */
     fun plain(l: SavedLogin): JSONObject = JSONObject()
         .put("host", l.host).put("url", l.url).put("name", l.name).put("username", l.username)
-        .put("password", l.password).put("note", l.note).put("saved", l.saved).put("used", l.used)
+        .put("password", l.password).put("note", l.note).put("saved", l.saved).put("used", 0L)
 
     fun fromPlain(o: JSONObject) = SavedLogin(
         id = java.util.UUID.randomUUID().toString(), host = o.getString("host"), url = o.optString("url"), name = o.optString("name", o.getString("host")),

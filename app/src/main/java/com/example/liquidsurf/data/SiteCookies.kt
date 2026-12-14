@@ -13,7 +13,8 @@ object SiteCookies {
         return out
     }
 
-    fun hostOf(url: String): String? = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() }
+    /** Read as the engine reads it (names with "_", Unicode names as punycode, loose characters in the path). */
+    fun hostOf(url: String): String? = if (com.example.liquidsurf.web.isWebUrl(url)) com.example.liquidsurf.web.hostOfUrl(url) else null
 
     /**
      * For each cookie the engine describes ("name=value; Domain=.x.com; Path=/; Secure; ..."), the line that
@@ -30,7 +31,10 @@ object SiteCookies {
             append(name).append("=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=").append(path)
             // "domain=host" without a leading dot is the engine's way of saying "this host only": no Domain attribute then.
             if (domain != null && domain.startsWith(".")) append("; Domain=").append(domain)
-            if (secure || name.startsWith("__Secure-") || name.startsWith("__Host-")) append("; Secure")
+            val partitioned = parts.drop(1).any { it.equals("Partitioned", ignoreCase = true) }
+            if (secure || partitioned || name.startsWith("__Secure-") || name.startsWith("__Host-")) append("; Secure")
+            // A partitioned cookie is only matched (and so only deleted) by a partitioned line.
+            if (partitioned) append("; Partitioned")
         }
     }
 }

@@ -8,4 +8,6 @@
     <string name="media_pause">Pause</string>
     <string name="media_channel">Media playback</string>
     <string name="media_tap">Tap to return to LiquidSurf</string>
+    <string name="widget_favorites_empty">Add favourites on the Start Page to see them here.</string>
+    <string name="widget_description">Search bar. Make it taller to add your favourite sites.</string>
 </resources>

@@ -71,6 +71,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -84,7 +86,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -119,14 +120,14 @@ internal val CatSafety = Cat("safety", "Safety Check", "Review your protections"
 internal val CatPrivacy = Cat("privacy", "Privacy & Security", "Cookies, HTTPS, tracking, history", Icons.Rounded.Security, Color(0xFF0A84FF))
 internal val CatSites = Cat("sites", "Site Settings", "Permissions and content per site", Icons.Rounded.Tune, Color(0xFFFF9F0A))
 internal val CatDownloads = Cat("downloads", "Downloads", "Network, notifications", Icons.Rounded.Download, Color(0xFF64D2FF))
-internal val CatAppearance = Cat("appearance", "Appearance", "Theme, accent, glass, dark pages", Icons.Rounded.Palette, Color(0xFFBF5AF2))
+internal val CatAppearance = Cat("appearance", "Appearance", "Theme, accent, background", Icons.Rounded.Palette, Color(0xFFBF5AF2))
 internal val CatToolbar = Cat("toolbar", "Toolbar & Gestures", "Address bar, scrolling, swipes", Icons.Rounded.TouchApp, Color(0xFFFF375F))
 internal val CatAccess = Cat("access", "Accessibility", "Text size, zoom, haptics", Icons.Rounded.Accessibility, Color(0xFF0A84FF))
 internal val CatSearch = Cat("search", "Search Engine", "Default search & suggestions", Icons.Rounded.Search, Color(0xFF5E5CE6))
 internal val CatStart = Cat("startpage", "Start Page", "Favorites, news, layout and look", Icons.Rounded.GridView, Color(0xFF5AC8FA))
 internal val CatHome = Cat("home", "Homepage & New Tab", "What opens first", Icons.Rounded.Home, Color(0xFFFF9500))
 internal val CatTabs = Cat("tabs", "Tabs & Links", "Restore, background tabs, app links", Icons.Rounded.Tab, Color(0xFF30B0C7))
-internal val CatLang = Cat("lang", "Languages", "App language & translation", Icons.Rounded.Translate, Color(0xFF34C759))
+internal val CatLang = Cat("lang", "Language", "App language & translation", Icons.Rounded.Translate, Color(0xFF34C759))
 internal val CatNews = Cat("newsfeed", "News Feed", "News language, source, topics and layout", Icons.Rounded.RssFeed, Color(0xFFFF6B35))
 internal val CatData = Cat("data", "Import, Export & Data", "Chrome import, bookmarks, clear data", Icons.Rounded.ImportExport, Color(0xFF8E8E93))
 internal val CatAdvanced = Cat("advanced", "Advanced", "Developer options, reset", Icons.Rounded.Build, Color(0xFF8E8E93))
@@ -174,7 +175,9 @@ fun SettingsScreen(
                 SettingsHome(onOpen = { SettingsNav.fromAppearance = false; onPage(it) }, onDismiss = onDismiss)
             } else {
                 val cat = AllCats[p]
-                SettingsPage(title = cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss) {
+                // Back is named after the page it goes back to (Autofill & Passwords, not always Settings).
+                val parentTitle = settingsParent(p)?.let { AllCats[it]?.title } ?: "Settings"
+                SettingsPage(title = cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
                     when (p) {
                         "sync" -> AccountSyncPage()
                         "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)
@@ -259,6 +262,7 @@ fun SettingsScreen(
 internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 10.dp),
@@ -295,6 +299,23 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter))
         Spacer(Modifier.navigationBarsPadding().height(40.dp))
     }
+    StatusScrim()
+    }
+}
+
+/**
+ * The fade under the status bar on scrolling pages (as on the browser screen): content scrolling up melts into
+ * the page colour instead of running into the clock.
+ */
+@Composable
+internal fun StatusScrim() {
+    val c = AppTheme.colors
+    val bg = if (c.isDark) c.background else c.elevated
+    val inset = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        Modifier.fillMaxWidth().height(inset + 16.dp)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to bg, 0.62f to bg.copy(alpha = 0.92f), 1f to bg.copy(alpha = 0f))),
+    )
 }
 
 @Composable
@@ -327,25 +348,50 @@ internal fun NavRow(cat: Cat, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsPage(title: String, onBack: () -> Unit, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPage(title: String, onBack: () -> Unit, onDone: () -> Unit, backLabel: String = "Settings", content: @Composable ColumnScope.() -> Unit) {
     val c = AppTheme.colors
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        // The round back button and the page's large title share one row (as in LiquidTube); it stays at the top,
+        // and the title shrinks to a compact one as the page scrolls. "Done" is only on the top level.
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = Gutter, top = 14.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = Gutter - 4.dp, end = Gutter, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back", tint = c.accent, modifier = Modifier.size(30.dp))
+            Box(
+                Modifier.size(40.dp)
+                    .graphicsLayer { shadowElevation = 6.dp.toPx(); shape = CircleShape; clip = true }
+                    .background(if (c.isDark) Color.White.copy(alpha = 0.12f) else Color.White)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, I18n.fmt("Back to {page}", LocalLang.current, "page" to I18n.tr(backLabel, LocalLang.current)), tint = c.accent, modifier = Modifier.size(28.dp))
             }
-            Text("Settings", style = AppTheme.type.callout, color = c.accent, modifier = Modifier.weight(1f).clickable(onClick = onBack))
-            Text("Done", style = AppTheme.type.headline, color = c.accent,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onDone).padding(horizontal = 10.dp, vertical = 4.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                title, style = AppTheme.type.largeTitle, color = c.label, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).graphicsLayer {
+                    val k = headerCollapse(scroll.value.toFloat(), with(density) { 80.dp.toPx() })
+                    val sc = 1f - 0.4f * k
+                    scaleX = sc; scaleY = sc
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                },
+            )
         }
-        Text(title, style = AppTheme.type.title1, color = c.label, modifier = Modifier.padding(start = Gutter + 4.dp, end = Gutter, bottom = 4.dp))
-        content()
-        Spacer(Modifier.navigationBarsPadding().height(48.dp))
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+            content()
+            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+        }
+    }
+    StatusScrim()
     }
 }
+
+/** How far a page's large title has shrunk (0 = full size, 1 = compact) after scrolling [scrolled] of [over] pixels. */
+internal fun headerCollapse(scrolled: Float, over: Float): Float = (scrolled / over.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
 // ---------------------------------------------------------------- shared bits
 

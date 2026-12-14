@@ -7,4 +7,6 @@
     <string name="media_pause">Pausar</string>
     <string name="media_channel">Reproducción de medios</string>
     <string name="media_tap">Toca para volver a LiquidSurf</string>
+    <string name="widget_favorites_empty">Añade favoritos en la página de inicio para verlos aquí.</string>
+    <string name="widget_description">Barra de búsqueda. Hazla más alta para ver tus sitios favoritos.</string>
 </resources>

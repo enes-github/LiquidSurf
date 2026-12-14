@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,24 +64,37 @@ internal fun AccountCard(onClick: () -> Unit) {
     val c = AppTheme.colors
     val sync = LocalStore.current.sync
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Monogram(if (sync.signedIn) sync.account else "Y", 46)
+        // Signed in: "YılanSoft Account" with your avatar and name; signed out: the way in (as in LiquidTube).
+        Monogram(if (sync.signedIn) sync.account else "Y", 46, personal = sync.signedIn)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (sync.signedIn) sync.account else "YılanSoft Account", style = AppTheme.type.headline, color = c.label, maxLines = 1)
-            Text(
-                if (sync.signedIn) "Syncing your browser across devices" else "Sign in to sync your browser",
-                style = AppTheme.type.footnote, color = c.secondaryLabel,
-            )
+            Text(if (sync.signedIn) "YılanSoft Account" else "Sign in to YılanSoft", style = AppTheme.type.headline, color = c.label, maxLines = 1)
+            if (sync.signedIn) androidx.compose.material3.Text(sync.account, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
+            else Text("Sign in to sync your browser", style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun Monogram(name: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(AppTheme.colors.accent), contentAlignment = Alignment.Center) {
-        androidx.compose.material3.Text(name.take(1).uppercase(), color = Color.White, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold)
+private fun Monogram(name: String, size: Int, personal: Boolean = true) {
+    // A person's avatar: their first letter on a gradient that is always the same for that name (LiquidTube's
+    // colours and sizes); the signed-out "Y" keeps the accent colour.
+    val brush = if (personal) Brush.linearGradient(avatarColors(name)) else androidx.compose.ui.graphics.SolidColor(AppTheme.colors.accent)
+    Box(Modifier.size(size.dp).clip(CircleShape).background(brush), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.Text(name.trim().take(1).uppercase(Languages.locale(LocalLang.current)), color = Color.White, fontSize = (size * 0.46f).sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** The avatar gradient for a name: the same set, and the same pick, as LiquidTube's. */
+internal fun avatarColors(name: String): List<Color> {
+    val sets = listOf(
+        listOf(Color(0xFFFF5E62), Color(0xFFD7263D)), listOf(Color(0xFF4FACFE), Color(0xFF2B5BD7)),
+        listOf(Color(0xFFFF6CAB), Color(0xFFB33AA8)), listOf(Color(0xFF43E97B), Color(0xFF1E9E63)),
+        listOf(Color(0xFFB27CFF), Color(0xFF5B3CC4)), listOf(Color(0xFFFFB347), Color(0xFFE5532D)),
+        listOf(Color(0xFF38D5E8), Color(0xFF1B8FA8)), listOf(Color(0xFF7F7FD5), Color(0xFF5B6CC4)),
+    )
+    return sets[(name.lowercase().hashCode() and 0x7fffffff) % sets.size]
 }
 
 @Composable
@@ -125,20 +138,9 @@ private fun BigButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun Segments(create: Boolean, onChange: (Boolean) -> Unit) {
-    val c = AppTheme.colors
-    Row(
-        Modifier.padding(horizontal = Gutter, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (c.isDark) c.elevated else c.background).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(false to "Sign In", true to "Create Account").forEach { (value, label) ->
-            val on = create == value
-            val fill by animateColorAsState(if (on) c.accent else Color.Transparent, label = "segment")
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(fill).clickable { onChange(value) }.padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (on) Color.White else c.secondaryLabel) }
-        }
+    // The app's one segmented control (sliding accent pill).
+    Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
+        SegmentedControl(listOf("Sign In", "Create Account"), if (create) 1 else 0) { onChange(it == 1) }
     }
 }
 
@@ -205,12 +207,20 @@ internal fun ColumnScope.AccountSyncPage() {
         var password by remember { mutableStateOf("") }
         var again by remember { mutableStateOf("") }
         Segments(create) { create = it; error = null }
-        Column(Modifier.animateContentSize()) {
-            Group {
-                Field(name, { name = it }, "Username")
-                RowDivider()
-                Field(password, { password = it }, "Password", secret = true)
-                if (create) {
+        // Creating an account adds "Repeat password": the card grows (and the button below moves down with it)
+        // as the field slides in; signing in folds it away the same way. One animation drives both.
+        Group {
+            Field(name, { name = it }, "Username")
+            RowDivider()
+            Field(password, { password = it }, "Password", secret = true)
+            androidx.compose.animation.AnimatedVisibility(
+                create,
+                enter = androidx.compose.animation.expandVertically(Motion.standard(), expandFrom = Alignment.Top) +
+                    androidx.compose.animation.fadeIn(Motion.standard()) + androidx.compose.animation.slideInVertically(Motion.standard()) { -it / 4 },
+                exit = androidx.compose.animation.shrinkVertically(Motion.standard(), shrinkTowards = Alignment.Top) +
+                    androidx.compose.animation.fadeOut(Motion.quick()),
+            ) {
+                Column {
                     RowDivider()
                     Field(again, { again = it }, "Repeat password", secret = true)
                 }
@@ -228,7 +238,7 @@ internal fun ColumnScope.AccountSyncPage() {
         }
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { ManageAccountPill { manageAccount(context) } }
         Group { ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() } }
-        Note("Forgotten passwords are reset there. The email can land in your spam folder.")
+        Note("Forgotten passwords are reset on yilansoft.com/accounts. The email can land in your spam folder.")
         Note("One account for all YılanSoft apps. In a computer browser, open yilansoft.com/liquidtube/webplayer, sign in and choose \"Sign in a phone\" to get a code.")
     } else {
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -270,13 +280,21 @@ internal fun ColumnScope.AccountSyncPage() {
                             style = AppTheme.type.footnote, color = if (s.current) c.accent else c.secondaryLabel)
                     }
                     if (!s.current) Text("Sign Out", style = AppTheme.type.subhead, color = Color(0xFFFF453A),
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { scope.launch { sync.removeSession(s.id); sessions = sync.sessions() } }.padding(8.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                            Confirm.ask("Sign Out This Device?", "It stops syncing with your account until it signs in again.", "Sign Out") {
+                                scope.launch { sync.removeSession(s.id); sessions = sync.sessions() }
+                            }
+                        }.padding(8.dp))
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        Group { ActionRow("Sign Out", Icons.AutoMirrored.Rounded.Logout, destructive = true) { work({ sync.signOut(); null }) } }
+        Group {
+            ActionRow("Sign Out", Icons.AutoMirrored.Rounded.Logout, destructive = true) {
+                Confirm.ask("Sign Out?", "This phone stops syncing. Your bookmarks, history, tabs and passwords stay on it.", "Sign Out") { work({ sync.signOut(); null }) }
+            }
+        }
         Note("Signing out keeps everything on this phone.")
     }
 

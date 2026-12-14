@@ -17,6 +17,7 @@ import com.example.liquidsurf.data.UpdateManager
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.HelpOutline
 import android.net.Uri
+import androidx.compose.ui.draw.shadow
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -90,7 +91,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -127,7 +127,7 @@ internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit
         ToggleRow("Save & Fill Passwords", "Offers to keep a sign-in, and to fill it in next time", st.savePasswords) { st.updateSavePasswords(it) }
         RowDivider()
         val saved = com.example.liquidsurf.data.PasswordStore.logins.size
-        ActionRow(if (saved == 0) "Saved Passwords" else "Saved Passwords · $saved", Icons.Rounded.Key) { onOpenPage("passwords") }
+        ActionRow(if (saved == 0) "Saved Passwords" else "Saved Passwords · $saved", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenPage("passwords") }
         RowDivider()
         ActionRow("Import Passwords (CSV)…", Icons.Rounded.FileDownload) { importPasswords() }
     }
@@ -173,7 +173,7 @@ internal fun ColumnScope.SafetyPage() {
                 tint = if (on == items.size) Color(0xFF30D158) else Color(0xFFFF9F0A), modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(if (on == items.size) "You're well protected" else "$on of ${items.size} protections on", style = AppTheme.type.headline, color = c.label)
+                Text(if (on == items.size) "You're well protected" else I18n.fmt("{n} of {m} protections on", LocalLang.current, "n" to on, "m" to items.size), style = AppTheme.type.headline, color = c.label)
                 Text("Based on your current settings", style = AppTheme.type.footnote, color = c.secondaryLabel)
             }
         }
@@ -223,7 +223,7 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
         RowDivider()
         BlocklistRow()
         RowDivider()
-        ToggleRow("Send \"Do Not Track\"", "Ask sites not to track you", st.doNotTrack) { st.updateDoNotTrack(it); apply() }
+        ToggleRow("Send “Do Not Track”", "Ask sites not to track you", st.doNotTrack) { st.updateDoNotTrack(it); apply() }
         RowDivider()
         ToggleRow("Global Privacy Control", "Tell sites not to sell or share your data", st.globalPrivacyControl) { st.updateGlobalPrivacyControl(it); apply() }
     }
@@ -302,7 +302,9 @@ internal fun ColumnScope.SitesPage(model: BrowserModel) {
                 }
             }
             RowDivider()
-            ActionRow("Reset All Site Permissions", null, destructive = true) { SitePrefs.resetAll(); version++ }
+            ActionRow("Reset All Site Permissions", null, destructive = true) {
+                Confirm.ask("Reset Site Permissions?", "Every site asks again for the camera, microphone, location and the other permissions you chose.", "Reset") { SitePrefs.resetAll(); version++ }
+            }
         }
     }
 }
@@ -312,7 +314,7 @@ internal fun ColumnScope.DownloadsPage(onDownloads: () -> Unit) {
     val st = LocalStore.current.settings
     GroupLabel("Downloads")
     Group {
-        ActionRow("View Downloads", Icons.Rounded.Download, onClick = onDownloads)
+        ActionRow("View Downloads", Icons.AutoMirrored.Rounded.KeyboardArrowRight, onClick = onDownloads)
         RowDivider()
         ToggleRow("Wi-Fi Only", "Don't download over mobile data", st.downloadWifiOnly) { st.updateDownloadWifiOnly(it); syncWebPrefs(st) }
         RowDivider()
@@ -330,7 +332,11 @@ internal fun BackgroundPicker() {
     val st = LocalStore.current.settings
     // A style is a position in the server's list; categories only change where it is shown.
     val all = com.example.liquidsurf.data.Backgrounds.list
-    val groups = all.sortedBy { it.rank }.groupBy { it.group }.toList()
+    // A background the app couldn't read keeps its place in the list but isn't offered.
+    val groups = all.filter { it.name.isNotEmpty() }.sortedBy { it.rank }.groupBy { it.group }.toList()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // Four to a row (each row scrolls sideways for more; its ends fade to show there is more).
+    val tileW = backgroundTileWidth(maxWidth.value, 13f, 6f, 4).dp
     Column(Modifier.padding(bottom = 6.dp)) {
         groups.forEachIndexed { n, (title, washes) ->
             if (n > 0) RowDivider()
@@ -343,28 +349,33 @@ internal fun BackgroundPicker() {
                 state = row,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 8.dp).edgeFade(row),
             ) {
-                items(choices.size) { i -> BackgroundTile(choices[i], i == chosen, all) }
+                items(choices.size) { i -> BackgroundTile(choices[i], i == chosen, all, tileW) }
             }
         }
     }
+    }
 }
 
+/** The width of a tile so that [count] fit across [width] dp, inside [padding] dp at each end, [gap] dp apart. */
+internal fun backgroundTileWidth(width: Float, padding: Float, gap: Float, count: Int): Float =
+    ((width - 2 * padding - gap * (count - 1)) / count.coerceAtLeast(1)).coerceAtLeast(40f)
+
 @Composable
-private fun BackgroundTile(wash: com.example.liquidsurf.data.Wash?, selected: Boolean, all: List<com.example.liquidsurf.data.Wash>) {
+private fun BackgroundTile(wash: com.example.liquidsurf.data.Wash?, selected: Boolean, all: List<com.example.liquidsurf.data.Wash>, width: androidx.compose.ui.unit.Dp = 66.dp) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.width(66.dp).bounceClick(pressedScale = 0.94f) {
+        Modifier.width(width).bounceClick(pressedScale = 0.94f) {
             if (wash == null) st.updateStartWash(false) else { st.updateStartWash(true); st.updateStartWashStyle(all.indexOf(wash)) }
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // The chosen one gets an accent ring with a little air inside it, like the accent colour dots.
         Box(
-            Modifier.size(width = 62.dp, height = 90.dp)
+            Modifier.size(width = width - 4.dp, height = (width - 4.dp) * (90f / 62f))
                 .border(2.dp, if (selected) c.accent else Color.Transparent, RoundedCornerShape(17.dp))
                 .padding(4.dp),
         ) {
@@ -487,6 +498,7 @@ internal fun ColumnScope.ToolbarPage() {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ColumnScope.AccessibilityPage(model: BrowserModel) {
     val c = AppTheme.colors
@@ -498,12 +510,21 @@ internal fun ColumnScope.AccessibilityPage(model: BrowserModel) {
             Text("${st.textZoom}%", style = AppTheme.type.subhead, color = c.secondaryLabel)
         }
         Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
+            // iOS-style: a round white thumb with a soft shadow on a thin track (like the switches), not Material's bar.
+            val track = if (c.isDark) Color.White.copy(0.14f) else Color.Black.copy(0.1f)
             Slider(
                 value = st.textZoom.toFloat(),
                 onValueChange = { st.updateTextZoom((it / 10).toInt() * 10); applyAll(model, st) },
                 valueRange = 50f..200f,
-                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent,
-                    inactiveTrackColor = if (c.isDark) Color.White.copy(0.14f) else Color.Black.copy(0.1f)),
+                thumb = {
+                    Box(Modifier.size(26.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White))
+                },
+                track = { state ->
+                    val frac = ((state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(track)) {
+                        Box(Modifier.fillMaxWidth(frac).height(4.dp).clip(CircleShape).background(c.accent))
+                    }
+                },
             )
         }
         RowDivider()
@@ -599,7 +620,7 @@ internal fun ColumnScope.StartPageSettings(onOpenPage: (String) -> Unit) {
     }
     GroupLabel("Sections")
     Group {
-        ToggleRow("Frequently Visited", "The sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
+        ToggleRow("Most Visited", "The sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
         PaddedRow { Text("Cards", style = AppTheme.type.callout, color = if (st.startFrequent) AppTheme.colors.label else AppTheme.colors.tertiaryLabel, modifier = Modifier.weight(1f)) }
         Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             SegmentedControl(listOf("2", "4", "6"), listOf(2, 4, 6).indexOf(st.startFrequentCount).coerceAtLeast(0)) { st.updateStartFrequentCount(listOf(2, 4, 6)[it]) }
@@ -732,7 +753,7 @@ internal fun ColumnScope.TabsPage(model: BrowserModel) {
 }
 
 internal val TranslateLanguages = listOf(
-    "" to "Device language", "en" to "English", "es" to "Español", "fr" to "Français", "de" to "Deutsch", "it" to "Italiano",
+    "" to "System language", "en" to "English", "es" to "Español", "fr" to "Français", "de" to "Deutsch", "it" to "Italiano",
     "pt" to "Português", "tr" to "Türkçe", "ru" to "Русский", "ja" to "日本語", "ko" to "한국어", "zh-CN" to "中文 (简体)",
     "ar" to "العربية", "hi" to "हिन्दी", "nl" to "Nederlands", "pl" to "Polski", "uk" to "Українська",
 )
@@ -746,7 +767,7 @@ internal fun ColumnScope.LanguagePage() {
             if (i > 0) RowDivider()
             RadioRow(
                 name,
-                if (i == 0) java.util.Locale.getDefault().displayLanguage else "",
+                if (i == 0) runCatching { android.content.res.Resources.getSystem().configuration.locales[0].displayLanguage }.getOrDefault(java.util.Locale.getDefault().displayLanguage) else "",
                 st.appLanguage == i,
             ) { st.updateAppLanguage(i) }
         }
@@ -813,11 +834,15 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
     }
     GroupLabel("Reset")
     Group {
-        ActionRow(if (confirmReset) "Tap again to reset all settings" else "Reset All Settings", null, destructive = true) {
-            if (confirmReset) { st.resetAll(); applyAll(model, st); confirmReset = false } else confirmReset = true
+        ActionRow("Reset All Settings", null, destructive = true) {
+            Confirm.ask("Reset All Settings?", "Every setting goes back to how it was when you installed LiquidSurf. Your bookmarks, history, open tabs and passwords stay.", "Reset") {
+                st.resetAll(); applyAll(model, st)
+            }
         }
         RowDivider()
-        ActionRow("Reset Site Permissions", null, destructive = true) { SitePrefs.resetAll() }
+        ActionRow("Reset Site Permissions", null, destructive = true) {
+            Confirm.ask("Reset Site Permissions?", "Every site asks again for the camera, microphone, location and the other permissions you chose.", "Reset") { SitePrefs.resetAll() }
+        }
     }
     Note("Resetting settings keeps your bookmarks, history and open tabs.")
     GroupLabel("System")
@@ -835,6 +860,7 @@ private val Faq = listOf(
     "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.",
     "Can the server read my saved passwords?" to "No. They are encrypted on your phone with a key that never leaves your devices. If you lose every device, they can't be recovered.",
     "I forgot my password." to "Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
+    "Where is the menu on the Start Page?" to "Tap ••• on the left of the search field. Back, Forward and Share appear on websites, where there is a page for them.",
     "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.",
     "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
     "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",
@@ -845,13 +871,15 @@ private fun FaqRow(question: String, answer: String) {
     val c = AppTheme.colors
     var open by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize().padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize(Motion.standard()).padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
+        // The chevron turns over the same time the answer opens.
+        val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, Motion.standard(), label = "faqChevron")
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(question, style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
+            Text(question, style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f).padding(end = 12.dp))
             androidx.compose.material3.Icon(
                 Icons.Rounded.ExpandMore, null, tint = if (open) c.accent else c.tertiaryLabel,
-                modifier = Modifier.size(20.dp).rotate(if (open) 180f else 0f),
+                modifier = Modifier.size(20.dp).rotate(turn),
             )
         }
         if (open) Text(answer, style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
@@ -881,13 +909,14 @@ internal fun BlocklistRow() {
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     val last = settings.blocklistUpdated
-    val sub = result ?: if (last == 0L) "Using the built-in list" else "Updated " + android.text.format.DateUtils.getRelativeTimeSpanString(last).toString()
+    val lang = LocalLang.current
+    val sub = result ?: if (last == 0L) "Using the built-in list" else I18n.fmt("Updated {time}", lang, "time" to relativeTime(last, System.currentTimeMillis(), lang))
     Row(
         Modifier.fillMaxWidth().clickable(enabled = !busy) {
             busy = true; result = "Updating…"
             scope.launch {
                 val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.liquidsurf.web.AdBlock.update(context) }
-                if (n > 0) { settings.updateBlocklistUpdated(System.currentTimeMillis()); result = "Updated — %,d hosts".format(n) } else result = "Couldn't download the lists"
+                if (n > 0) { settings.updateBlocklistUpdated(System.currentTimeMillis()); result = I18n.fmt("Updated — {n} hosts", lang, "n" to "%,d".format(Languages.locale(lang), n)) } else result = "Couldn't download the lists"
                 busy = false
             }
         }.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -911,8 +940,12 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
         return UpdateManager.ISSUES_URL + "/new?title=" + Uri.encode(title) + "&labels=" + Uri.encode(label) + "&body=" + Uri.encode(body)
     }
     fun open(url: String) { onDismiss(); model.newTab(url = url, select = true) }
+    // What's New first: the page shown once after an update, here again whenever you want it.
+    var newsOpen by remember { mutableStateOf(false) }
     GroupLabel("Learn")
     Group {
+        ActionRow("What's New", Icons.Rounded.Lightbulb, chip = Color(0xFF30D158)) { newsOpen = true }
+        RowDivider()
         ActionRow("Gesture Guide", Icons.Rounded.TouchApp, chip = Color(0xFF5E5CE6)) { onOpenPage("guide") }
         RowDivider()
         ActionRow("Welcome Tour", Icons.Rounded.Explore, chip = Color(0xFF30D158)) { settings.updateOnboarded(false); onDismiss() }
@@ -937,13 +970,11 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
                 open(url)
             }
             RowDivider()
-            ActionRow("Clear Crash Log", Icons.Rounded.Close, destructive = true) { com.example.liquidsurf.data.CrashLog.clear(context); crashShown = null }
+            ActionRow("Clear Crash Log", Icons.Rounded.Close, destructive = true) {
+                Confirm.ask("Clear Crash Log?", "The note of the last crash is deleted, so it can no longer be reported.", "Clear") { com.example.liquidsurf.data.CrashLog.clear(context); crashShown = null }
+            }
         }
         Note("LiquidSurf kept a note of its last crash on this device. It is only shared if you tap Report — you see the text before you submit.")
-    }
-    var newsOpen by remember { mutableStateOf(false) }
-    Group {
-        ActionRow("What's New", Icons.Rounded.Lightbulb, chip = Color(0xFF30D158)) { newsOpen = true }
     }
     if (newsOpen) WhatsNewDialog { newsOpen = false }
     GroupLabel("Feedback")
@@ -1022,7 +1053,19 @@ internal fun ColumnScope.AboutPage() {
     }
     val available = update as? UpdateState.Available
     if (available != null && available.notes.isNotBlank()) Note(available.notes.lines().take(8).joinToString("\n"))
-    Note("Updates come from GitHub Releases (" + UpdateManager.REPO + ") and install in place.")
+    Note(I18n.fmt("Updates come from GitHub Releases ({repo}) and install in place.", LocalLang.current, "repo" to UpdateManager.REPO))
+    // The project's own pages, opened in LiquidSurf itself.
+    fun openHere(url: String) = runCatching {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    GroupLabel("Project")
+    Group {
+        ActionRow("Source Code", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO) }
+        RowDivider()
+        ActionRow("Licence", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO + "/blob/main/LICENSE") }
+        RowDivider()
+        ActionRow("Release Notes", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO + "/releases") }
+    }
 }
 
 // ---------------------------------------------------------------- account card

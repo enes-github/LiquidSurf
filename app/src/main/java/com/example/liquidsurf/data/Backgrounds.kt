@@ -60,13 +60,16 @@ object Backgrounds {
     private fun parse(text: String): List<Wash> {
         val a = JSONArray(text)
         return (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i)
-            val layers = o.getJSONArray("layers")
-            Wash(
-                o.getString("id"), o.getString("name"), o.optString("group", "More"), o.optInt("rank", 9),
-                if (o.isNull("tint")) null else color(o.getString("tint")),
-                (0 until layers.length()).mapNotNull { layer(layers.getJSONObject(it)) },
-            )
+            val o = a.optJSONObject(i) ?: JSONObject()
+            // A choice is stored as a position, so a background that can't be read keeps its place, as a plain one.
+            runCatching {
+                val layers = o.getJSONArray("layers")
+                Wash(
+                    o.getString("id"), o.getString("name"), o.optString("group", "More"), o.optInt("rank", 9),
+                    if (o.isNull("tint")) null else color(o.getString("tint")),
+                    (0 until layers.length()).mapNotNull { layers.optJSONObject(it)?.let(::layer) },
+                )
+            }.getOrElse { Wash(o.optString("id", "unreadable-$i"), "", o.optString("group", "More"), o.optInt("rank", 9), null, emptyList()) }
         }
     }
 

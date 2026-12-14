@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -201,7 +200,10 @@ internal fun ColumnScope.PasswordsPage() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DialogButton(if (reveal) "Hide" else "Show", filled = false, tint = c.label, modifier = Modifier.weight(1f)) { if (reveal) reveal = false else unlocked { reveal = true } }
-                    DialogButton("Delete", filled = true, tint = Color(0xFFFF453A), modifier = Modifier.weight(1f)) { PasswordStore.delete(context, login.id); open = null }
+                    DialogButton("Delete", filled = true, tint = Color(0xFFFF453A), modifier = Modifier.weight(1f)) {
+                        open = null
+                        Confirm.ask("Delete Password?", "It is removed from this phone and, with password sync on, from your other devices.", "Delete") { PasswordStore.delete(context, login.id) }
+                    }
                 }
                 DialogButton("Close", filled = false, tint = c.label, modifier = Modifier.fillMaxWidth()) { open = null }
             },

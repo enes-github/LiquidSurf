@@ -14,7 +14,8 @@ fun historyDay(time: Long, locale: Locale, now: Long = System.currentTimeMillis(
     val day: LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
     val today: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     return when {
-        day == today -> "Today"
+        // A visit from another device whose clock is ahead is still the latest: today, not a weekday to come.
+        !day.isBefore(today) -> "Today"
         day == today.minusDays(1) -> "Yesterday"
         else -> DateTimeFormatter.ofPattern(if (day.isAfter(today.minusYears(1))) "EEEE, d MMMM" else "d MMMM yyyy", locale).format(day)
     }

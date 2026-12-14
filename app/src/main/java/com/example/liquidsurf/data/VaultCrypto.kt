@@ -66,8 +66,11 @@ object VaultCrypto {
 
     /** Null when the key, the data or the context is not the one it was sealed with. */
     fun open(key: ByteArray, iv: String, data: String, aad: String): ByteArray? = runCatching {
+        // Exactly what seal() makes: a 12-byte nonce and a full 128-bit tag.
+        val nonce = unb64(iv)
+        require(nonce.size == 12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, unb64(iv)))
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         cipher.updateAAD(aad.toByteArray())
         cipher.doFinal(unb64(data))
     }.getOrNull()

@@ -102,7 +102,8 @@ object Downloader {
 
     private fun save() {
         val a = JSONArray()
-        items.forEach { d ->
+        // A download from a private tab is listed only while the app runs: its address isn't written to storage.
+        items.filterNot { it.private }.forEach { d ->
             a.put(JSONObject().put("id", d.id).put("url", d.url).put("name", d.name).put("mime", d.mime).put("ua", d.userAgent)
                 .put("ref", d.referer).put("uri", d.uri.toString()).put("total", d.total).put("done", d.done).put("status", d.status.name).put("v", d.version).put("p", d.private))
         }
@@ -142,7 +143,7 @@ object Downloader {
             val head = url.substringAfter("data:").substringBefore(',')
             val body = url.substringAfter(',')
             val mime = mimeType?.takeIf { it.isNotBlank() } ?: head.substringBefore(';').ifBlank { "text/plain" }
-            val bytes = if (head.endsWith(";base64")) android.util.Base64.decode(body, android.util.Base64.DEFAULT) else Uri.decode(body).toByteArray()
+            val bytes = if (head.endsWith(";base64", ignoreCase = true)) android.util.Base64.decode(body, android.util.Base64.DEFAULT) else Uri.decode(body).toByteArray()
             val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
             val name = "download.$extension"
             val values = ContentValues().apply {
@@ -288,13 +289,25 @@ object Downloader {
                 val location = next.getHeaderField("Location")
                 if (code !in 300..399 || location == null) break
                 if (++hops > 10) error("Too many redirects")
-                address = URL(address, location)
+                val target = URL(address, location)
+                // A secure download never goes on over plain http.
+                if (address.protocol == "https" && target.protocol != "https") error("Redirect to an insecure address")
+                address = target
                 next.disconnect()
             }
+            val connection = conn!!
+            // "Nothing past the end": the file was already whole when it was paused.
+            if (code == 416 && onDisk > 0 && connection.getHeaderField("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() == onDisk) {
+                app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                main.post { finish(d, stop, DownloadStatus.DONE, onDisk) }
+                return
+            }
             if (code !in 200..299) error("HTTP $code")
+            // A part must start where the file on disk ends, or the two would be spliced into a broken file.
+            if (code == 206 && onDisk > 0 && connection.getHeaderField("Content-Range")?.let { Regex("bytes\\s+(\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() } != onDisk)
+                error("The server sent a different part")
             val appending = code == 206 && onDisk > 0        // a server without range support starts over
             val start = if (appending) onDisk else 0L
-            val connection = conn!!
             val length = connection.contentLengthLong
             if (!appending) {
                 // A weak tag ("W/…") can't be used to resume; the date can.

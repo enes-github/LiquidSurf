@@ -24,7 +24,8 @@ data class ImportResult(val bookmarks: Int, val history: Int, val message: Strin
 // ------------------------------------------------------------------ bookmarks (HTML)
 
 private val TOKEN = Regex("""<H3[^>]*>(.*?)</H3>|<DL[^>]*>|</DL>|<A\s+([^>]*?)>(.*?)</A>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-private val HREF = Regex("""HREF\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
+/** HREF="…", HREF='…' or a bare HREF=…, as different exporters write it. */
+private val HREF = Regex("""HREF\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", RegexOption.IGNORE_CASE)
 private val ADD_DATE = Regex("""ADD_DATE\s*=\s*"(\d+)"""", RegexOption.IGNORE_CASE)
 /** The wrappers browsers put around everything: not folders anyone made. */
 private val ROOTS = setOf("bookmarks bar", "other bookmarks", "mobile bookmarks", "bookmarks", "liquidsurf", "bookmarks toolbar", "favorites bar")
@@ -39,12 +40,13 @@ fun parseBookmarksHtml(html: String): List<Bookmark> {
         val token = m.value.uppercase()
         when {
             token.startsWith("<H3") -> heading = text(m.groupValues[1])
-            token.startsWith("<DL") -> { inside.add(heading?.takeIf { it.lowercase() !in ROOTS && it.isNotEmpty() }); heading = null }
+            // Browser wrappers ("Bookmarks bar", "LiquidSurf") are only the outer lists; deeper down such a name is a real folder.
+            token.startsWith("<DL") -> { inside.add(heading?.takeIf { (inside.size > 1 || it.lowercase() !in ROOTS) && it.isNotEmpty() }); heading = null }
             token.startsWith("</DL") -> inside.removeLastOrNull()
             else -> {
                 val attrs = m.groupValues[2]
-                val url = HREF.find(attrs)?.groupValues?.get(1)?.let(::unescapeHtml) ?: continue
-                if (!(url.startsWith("http://") || url.startsWith("https://"))) continue
+                val url = HREF.find(attrs)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.let(::unescapeHtml) ?: continue
+                if (!com.example.liquidsurf.web.isWebUrl(url)) continue
                 val added = ADD_DATE.find(attrs)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L) ?: 0L
                 out += Bookmark(url, text(m.groupValues[3]).ifBlank { url }, added, inside.firstOrNull { it != null })
             }
@@ -72,13 +74,21 @@ fun exportBookmarksHtml(bookmarks: List<Bookmark>): String = buildString {
 }
 
 private fun escapeHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+private val NUMERIC_ENTITY = Regex("&#(?:[xX]([0-9a-fA-F]{1,6})|([0-9]{1,7}));")
+
 private fun unescapeHtml(s: String) = s.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
-    .replace("&#39;", "'").replace("&amp;", "&")
+    .replace("&nbsp;", " ")
+    .replace(NUMERIC_ENTITY) { m ->
+        val code = m.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull(16) ?: m.groupValues[2].toIntOrNull()
+        if (code != null && Character.isValidCodePoint(code) && code != 0) String(Character.toChars(code)) else m.value
+    }
+    .replace("&amp;", "&")      // last, so "&amp;lt;" stays the text "&lt;"
 
 // ------------------------------------------------------------------ history (JSON)
 
 fun parseHistoryJson(text: String): List<HistoryEntry> = runCatching {
-    val root = text.trim()
+    // Files saved on Windows often start with a byte-order mark.
+    val root = text.trim().removePrefix("﻿").trim()
     val arr: JSONArray = if (root.startsWith("[")) JSONArray(root) else {
         val o = JSONObject(root)
         o.optJSONArray("Browser History") ?: o.optJSONArray("history") ?: JSONArray()
@@ -86,7 +96,8 @@ fun parseHistoryJson(text: String): List<HistoryEntry> = runCatching {
     (0 until arr.length()).mapNotNull { i ->
         val o = arr.optJSONObject(i) ?: return@mapNotNull null
         val url = o.optString("url", o.optString("u"))
-        if (url.isBlank()) return@mapNotNull null
+        // History opens what it lists: web pages only.
+        if (!com.example.liquidsurf.web.isWebUrl(url)) return@mapNotNull null
         val title = o.optString("title", o.optString("t"))
         val time = when {
             o.has("time_usec") -> o.optLong("time_usec") / 1000L      // Chrome Takeout
@@ -110,6 +121,9 @@ class ParsedImport(val bookmarks: List<Bookmark>, val history: List<HistoryEntry
 
 /** Files bigger than this inside an export are not bookmarks or history. */
 private const val MAX_FILE = 80 * 1024 * 1024
+
+/** All the bookmark and history files of one archive together. */
+private const val MAX_TOTAL = 160L * 1024 * 1024
 
 /** The rest of [input] as text, or null if it is larger than [MAX_FILE]. */
 private fun readCapped(input: InputStream): String? {
@@ -143,18 +157,20 @@ fun readImport(source: InputStream): ParsedImport {
         if (head.contains("NETSCAPE-Bookmark-file", ignoreCase = true)) bookmarks.addAll(parseBookmarksHtml(text))
         // Inside a zip only Chrome's history layout counts; other JSON files may also mention addresses.
         else if (!strict || text.contains("\"Browser History\"")) {
-            val first = head.trimStart().firstOrNull()
+            val first = head.removePrefix("﻿").trimStart().firstOrNull()
             if (first == '{' || first == '[') history.addAll(parseHistoryJson(text))
             else if (!strict) bookmarks.addAll(parseBookmarksHtml(text))
         }
     }
     if (isZip) {
         ZipInputStream(input).use { zip ->
-            while (true) {
+            // Each file is capped, and so is what is read in all: a crafted archive can't fill the memory.
+            var total = 0L
+            while (total < MAX_TOTAL) {
                 val e = zip.nextEntry ?: break
                 val n = e.name.lowercase()
                 if (e.isDirectory || !(n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".json")) || isReadingList(n)) continue
-                readCapped(zip)?.let { take(it, strict = true) }
+                readCapped(zip)?.let { total += it.length; take(it, strict = true) }
             }
         }
     } else {

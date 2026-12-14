@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -175,7 +174,18 @@ private fun Welcome() {
 private fun ColumnScope.MakeItYours() {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
-    Heading("Make it yours", "Pick a theme, an accent colour and a background. You can change them any time in Settings.")
+    Heading("Make it yours", "Pick a language, a theme, an accent colour and a background. You can change them any time in Settings.")
+    // Language first: the rest of the tour then reads in it.
+    GroupLabel("Language")
+    Group {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            val lang = LocalLang.current
+            PickRow(
+                Languages.names.mapIndexed { i, n -> i.toString() to (if (i == 0) I18n.tr(n, lang) else n) },
+                st.appLanguage.toString(),
+            ) { st.updateAppLanguage(it.toInt()) }
+        }
+    }
     GroupLabel("Theme")
     Group {
         Box(Modifier.padding(16.dp)) { SegmentedControl(listOf("System", "Light", "Dark"), st.themeMode) { st.updateThemeMode(it) } }
@@ -205,7 +215,7 @@ private fun ColumnScope.YourStartPage() {
         RowDivider()
         ToggleRow("Favorites", "The tiles you pick yourself", st.startFavorites) { st.updateStartFavorites(it) }
         RowDivider()
-        ToggleRow("Frequently Visited", "Big cards for the sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
+        ToggleRow("Most Visited", "Big cards for the sites you open most", st.startFrequent) { st.updateStartFrequent(it) }
         RowDivider()
         ToggleRow("Reading List", "Pages you saved for later", st.startReading) { st.updateStartReading(it) }
         RowDivider()

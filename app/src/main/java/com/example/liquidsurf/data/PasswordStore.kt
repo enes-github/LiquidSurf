@@ -85,6 +85,8 @@ object PasswordStore {
 
     @Synchronized
     private fun write(context: Context) {
+        // Never over a file that was not read first: the list in memory would be empty, not the real one.
+        if (!loaded) { android.util.Log.w("LiquidSurf", "Passwords not written: the file was not read first"); return }
         val array = JSONArray()
         logins.forEach {
             array.put(
@@ -112,16 +114,29 @@ object PasswordStore {
         val text = url.trim()
         val secure = text.startsWith("https://", true) || "://" !in text || (plainHttpToo && text.startsWith("http://", true))
         if (!secure) return null
-        val host = runCatching { Uri.parse(if ("://" in text) text else "https://$text").host }.getOrNull() ?: return null
-        return host.lowercase().removePrefix("www.").takeIf { it.isNotEmpty() && "." in it }
+        // Without "://", something like "javascript:…" is a scheme, not a site ("example.com:8443" is a site).
+        if ("://" !in text && Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\\d)").containsMatchIn(text)) return null
+        // Read as the engine reads it: user info and port dropped, punycode, no trailing dot.
+        val host = com.example.liquidsurf.web.hostOfUrl(if ("://" in text) text else "https://$text") ?: return null
+        return siteKey(host).takeIf { it.isNotEmpty() && "." in it }
     }
+
+    /** What logins are filed and looked up under: the host without "www.", as [hostOf] gives it. */
+    private fun siteKey(host: String) = (com.example.liquidsurf.web.normalizeHost(host) ?: host.lowercase()).removePrefix("www.")
 
     /** Logins for a page, the one used last first (that is the one filled in by itself). */
     fun forHost(context: Context, pageHost: String?): List<SavedLogin> {
         ensure(context)
-        val host = pageHost?.lowercase()?.removePrefix("www.") ?: return emptyList()
-        return logins.filter { it.host == host }.sortedByDescending { maxOf(it.used, it.saved) }
+        val host = pageHost?.let(::siteKey)?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return ordered(logins.filter { it.host == host })
     }
+
+    /**
+     * Several logins for one site: the one used last first, then the others by when they were saved.
+     * Filling a login marks it used (on this phone only: "used" is not synced), so it moves to the top.
+     */
+    fun ordered(list: List<SavedLogin>): List<SavedLogin> =
+        list.sortedWith(compareByDescending<SavedLogin> { it.used }.thenByDescending { it.saved })
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("passwords", Context.MODE_PRIVATE)
 
@@ -164,14 +179,19 @@ object PasswordStore {
         return true
     }
 
-    /** From password sync: adds or updates by site and user name, the more recently saved or used one winning. */
+    /**
+     * From password sync: adds or updates by site and user name. The password changed last ([SavedLogin.saved]) wins:
+     * filling an old password later must not make it "newer" than a change made on another device.
+     */
     fun applySync(context: Context, incoming: List<SavedLogin>) {
         ensure(context)
         var changed = false
-        for (l in incoming) {
+        for (arrived in incoming) {
+            // Another device may file a site with "www." or capitals: here it is looked up without them.
+            val l = arrived.copy(host = siteKey(arrived.host))
             val at = logins.indexOfFirst { it.host == l.host && it.username == l.username }
             if (at < 0) { logins += l; changed = true }
-            else if (maxOf(l.saved, l.used) > maxOf(logins[at].saved, logins[at].used)) { logins[at] = l.copy(id = logins[at].id); changed = true }
+            else if (l.saved > logins[at].saved) { logins[at] = l.copy(id = logins[at].id, used = maxOf(l.used, logins[at].used)); changed = true }
         }
         if (changed) write(context)
     }
@@ -183,16 +203,19 @@ object PasswordStore {
     }
 
     fun used(context: Context, id: String) {
+        ensure(context)
         val at = logins.indexOfFirst { it.id == id }
         if (at >= 0) { logins[at] = logins[at].copy(used = System.currentTimeMillis()); write(context) }
     }
 
+    // Both read the file first: as the first password action after a start they would otherwise save an empty list.
     fun delete(context: Context, id: String) {
-        logins.removeAll { it.id == id }
-        write(context)
+        ensure(context)
+        if (logins.removeAll { it.id == id }) write(context)
     }
 
     fun deleteAll(context: Context) {
+        ensure(context)
         logins.clear()
         write(context)
     }
@@ -249,12 +272,14 @@ object PasswordStore {
         if (url < 0 || pass < 0) return PasswordImport(0, 0, 0)
         var added = 0; var updated = 0; var skipped = 0
         for (row in rows.drop(1)) {
-            fun cell(i: Int) = if (i in row.indices) row[i].trim() else ""
+            // Text cells lose surrounding spaces and the formula guard [exportCsv] adds; a password is taken exactly as written.
+            fun cell(i: Int) = if (i in row.indices) unguard(row[i].trim()) else ""
             val address = cell(url)
+            val password = if (pass in row.indices) row[pass] else ""
             val host = hostOf(address)
-            if (host == null || address.startsWith("android://") || cell(pass).isEmpty()) { skipped++; continue }
+            if (host == null || address.startsWith("android://") || password.isEmpty()) { skipped++; continue }
             val before = logins.size
-            val changed = save(context, host, address, if (user >= 0) cell(user) else "", cell(pass), cell(title), cell(note))
+            val changed = save(context, host, address, if (user >= 0) cell(user) else "", password, cell(title), cell(note))
             when { logins.size > before -> added++; changed -> updated++; else -> skipped++ }
         }
         return PasswordImport(added, updated, skipped)
@@ -262,9 +287,22 @@ object PasswordStore {
 
     private fun quote(v: String) = if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
 
-    /** The same five columns Google writes, so the file opens anywhere. It holds every password in plain text. */
+    private val formulaStart = setOf('=', '+', '-', '@', '\t', '\r')
+
+    /** A spreadsheet runs a cell that starts like a formula: such text gets a leading apostrophe, as Excel itself writes it. */
+    private fun guard(v: String) = if (v.firstOrNull() in formulaStart) "'$v" else v
+    private fun unguard(v: String) = if (v.length > 1 && v[0] == '\'' && v[1] in formulaStart) v.substring(1) else v
+
+    /**
+     * The same five columns Google writes, so the file opens anywhere. It holds every password in plain text.
+     * Names, addresses, user names and notes (which websites can choose) are guarded against formulas; the password
+     * is written exactly, since another password manager would otherwise import it with the apostrophe.
+     */
     fun exportCsv(): String = buildString {
         append("name,url,username,password,note\n")
-        logins.forEach { append(listOf(it.name, it.url.ifBlank { "https://${it.host}/" }, it.username, it.password, it.note).joinToString(",") { v -> quote(v) }).append('\n') }
+        logins.forEach {
+            append(listOf(guard(it.name), guard(it.url.ifBlank { "https://${it.host}/" }), guard(it.username), it.password, guard(it.note))
+                .joinToString(",") { v -> quote(v) }).append('\n')
+        }
     }
 }

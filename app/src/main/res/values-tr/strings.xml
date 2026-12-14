@@ -7,4 +7,6 @@
     <string name="media_pause">Duraklat</string>
     <string name="media_channel">Medya oynatma</string>
     <string name="media_tap">LiquidSurf\'e dönmek için dokun</string>
+    <string name="widget_favorites_empty">Favorilerinizi burada görmek için Başlangıç Sayfası\'na ekleyin.</string>
+    <string name="widget_description">Arama çubuğu. Favori sitelerinizi eklemek için uzatın.</string>
 </resources>

@@ -100,7 +100,8 @@ object AdBlock {
 
     /** Whether [host] is on the list (without counting it as a blocked request). */
     fun isListed(host: String?): Boolean {
-        var h = host?.lowercase() ?: return false
+        // "doubleclick.net." (with the root dot) is the same host and must not slip through.
+        var h = host?.lowercase()?.trimEnd('.') ?: return false
         while (true) {
             if (h in hosts) return true
             val dot = h.indexOf('.')
@@ -111,7 +112,7 @@ object AdBlock {
 
     fun shouldBlock(host: String?): Boolean {
         if (host.isNullOrEmpty()) return false
-        var h = host.lowercase()
+        var h = host.lowercase().trimEnd('.')
         // Walk up the domain: a.b.example.com -> b.example.com -> example.com
         while (true) {
             if (h in hosts) { blockedCount++; return true }

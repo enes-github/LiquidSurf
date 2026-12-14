@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -200,6 +201,11 @@ fun Modifier.liquidGlass(
     backdrop: GlassBackdrop,
     style: GlassStyle,
     corner: Dp = 1000.dp,
+    /**
+     * A flat colour laid over what the glass sees (under its tint, sheen and rim), read at draw time. Opaque, it
+     * looks exactly like glass over a plain backdrop of that colour; its alpha blends between the two continuously.
+     */
+    flat: (() -> Color)? = null,
 ): Modifier = composed {
     val layer = rememberGraphicsLayer()
     var position by remember { mutableStateOf(Offset.Zero) }
@@ -244,6 +250,7 @@ fun Modifier.liquidGlass(
             }
             clipPath(shape) {
                 translate(-pad, -pad) { drawLayer(layer) }
+                flat?.invoke()?.takeIf { it.alpha > 0f }?.let { drawRect(it) }
                 drawRect(style.tint)
                 drawRect(
                     Brush.verticalGradient(
@@ -312,18 +319,31 @@ fun Modifier.scrollEdge(
 fun Modifier.blurredBackdrop(backdrop: GlassBackdrop, blur: Dp): Modifier = composed {
     val layer = rememberGraphicsLayer()
     var position by remember { mutableStateOf(Offset.Zero) }
+    // What the blurred layer holds. It is recorded in the backdrop's own coordinates, so when this element
+    // moves (a sheet sliding in) the same blurred picture is only shifted: nothing is recorded or blurred again.
+    val recorded = remember { arrayOfNulls<Any>(1) }
+    val extent = remember { floatArrayOf(0f, 0f) }
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
             val pad = (blur * 2).toPx()
-            val rec = IntSize((size.width + pad * 2).toInt().coerceAtLeast(1), (size.height + pad * 2).toInt().coerceAtLeast(1))
-            layer.record(size = rec) {
-                drawRect(backdrop.background)
-                translate(backdrop.origin.x - position.x + pad, backdrop.origin.y - position.y + pad) { drawBackdrop(backdrop) }
-            }
+            val at = position - backdrop.origin                          // this element, in backdrop coordinates
+            val needW = maxOf(backdrop.contentSize.width, at.x + size.width, extent[0])
+            val needH = maxOf(backdrop.contentSize.height, at.y + size.height, extent[1])
             val b = blur.toPx().coerceAtLeast(0.1f)
-            layer.renderEffect = RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
-            translate(-pad, -pad) { drawLayer(layer) }
+            val key = listOf(backdrop.snapshot, backdrop.prevSnapshot, backdrop.blend, backdrop.snapshotHeight, backdrop.prevHeight,
+                backdrop.contentSize, backdrop.background, needW, needH, b)
+            if (recorded[0] != key) {
+                recorded[0] = key
+                extent[0] = needW; extent[1] = needH
+                layer.record(size = IntSize((needW + pad * 2).toInt().coerceAtLeast(1), (needH + pad * 2).toInt().coerceAtLeast(1))) {
+                    drawRect(backdrop.background)
+                    translate(pad, pad) { drawBackdrop(backdrop) }
+                }
+                layer.renderEffect = RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
+            }
+            // The same area as before: this element and the blur's margin around it.
+            clipRect(-pad, -pad, size.width + pad, size.height + pad) { translate(-at.x - pad, -at.y - pad) { drawLayer(layer) } }
         }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Set for the one frame in which a back swipe swaps a page itself, so no second page animation plays. */
@@ -31,8 +32,12 @@ fun PredictiveBack(enabled: Boolean, stays: () -> Boolean = { false }, onBack: (
     val progress = remember { mutableFloatStateOf(0f) }
     val back = rememberUpdatedState(onBack)
     val remains = rememberUpdatedState(stays)
+    // A cancelled swipe slides back home; the handler's own job is cancelled then, so it runs here.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val returning = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     PredictiveBackHandler(enabled = enabled) { events ->
         var committed = false
+        returning[0]?.cancel()               // a new swipe takes the page from wherever it is
         try {
             // The finger drags the page up to most of the way; the rest happens on release.
             events.collect { progress.floatValue = it.progress * 0.85f }
@@ -50,7 +55,12 @@ fun PredictiveBack(enabled: Boolean, stays: () -> Boolean = { false }, onBack: (
             }
         } catch (e: CancellationException) {
             BackSwipe.swapping = false
-            if (!committed) progress.floatValue = 0f
+            if (!committed) {
+                val from = progress.floatValue
+                returning[0] = scope.launch {
+                    animate(from, 0f, animationSpec = tween(180, easing = FastOutSlowInEasing)) { v, _ -> progress.floatValue = v }
+                }
+            }
             throw e
         }
     }

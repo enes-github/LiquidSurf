@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.ui.graphics.Color
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -12,7 +13,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +38,8 @@ internal fun ProfilesRow() {
     var removing by remember { mutableStateOf<Profile?>(null) }
     var profiles by remember { mutableStateOf(Profiles.list(context)) }
     val current = Profiles.current(context)
-    val main = I18n.tr("Main Profile", LocalLang.current)
+    val lang = LocalLang.current
+    val main = I18n.tr("Main Profile", lang)
 
     fun switch(id: String) {
         open = false
@@ -48,7 +49,9 @@ internal fun ProfilesRow() {
         context.activity()?.recreate()
     }
 
-    Group { ActionRow("Profiles", Icons.Rounded.People) { open = true } }
+    // Drawn like the other settings rows: a coloured icon tile, the current profile under the name, a chevron.
+    val shownName = profiles.firstOrNull { it.id == current }?.name ?: main
+    Group { NavRow(Cat("profiles", "Profiles", shownName, Icons.Rounded.People, Color(0xFF5856D6))) { open = true } }
 
     if (open) {
         AlertDialog(
@@ -64,7 +67,12 @@ internal fun ProfilesRow() {
                             androidx.compose.material3.Text(p.name, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             if (p.id.isNotEmpty()) {
                                 Icon(Icons.Rounded.Edit, "Rename", tint = c.secondaryLabel, modifier = Modifier.size(32.dp).clickable { naming = p }.padding(6.dp))
-                                if (p.id != current) Icon(Icons.Rounded.Close, "Delete", tint = c.secondaryLabel, modifier = Modifier.size(32.dp).clickable { removing = p }.padding(6.dp))
+                                if (p.id != current) Icon(Icons.Rounded.Close, "Delete", tint = c.secondaryLabel, modifier = Modifier.size(32.dp).clickable {
+                                    // The app's own confirmation (title, explanation, red Delete, Cancel).
+                                    Confirm.ask(I18n.fmt("Delete {name}?", lang, "name" to p.name), "Its tabs, history, bookmarks and sign-ins are deleted from this phone.", "Delete") {
+                                        Profiles.delete(context, p.id); profiles = Profiles.list(context)
+                                    }
+                                }.padding(6.dp))
                             }
                         }
                     }
@@ -74,7 +82,7 @@ internal fun ProfilesRow() {
                 }
             },
             confirmButton = { Text("Add Profile", style = AppTheme.type.headline, color = c.accent, modifier = Modifier.clickable { naming = Profile("new", "") }.padding(8.dp)) },
-            dismissButton = { Text("Done", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clickable { open = false }.padding(8.dp)) },
+            dismissButton = { Text("Done", style = AppTheme.type.headline, color = c.accent, modifier = Modifier.clickable { open = false }.padding(8.dp)) },
         )
     }
     naming?.let { p ->
@@ -83,17 +91,5 @@ internal fun ProfilesRow() {
             profiles = Profiles.list(context)
         }) { naming = null }
     }
-    removing?.let { p ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            containerColor = c.elevated,
-            title = { androidx.compose.material3.Text(p.name, style = AppTheme.type.headline, color = c.label) },
-            text = { Text("Its tabs, history, bookmarks and sign-ins are deleted from this phone.", style = AppTheme.type.callout, color = c.label) },
-            confirmButton = {
-                Text("Delete", style = AppTheme.type.headline, color = androidx.compose.ui.graphics.Color(0xFFFF453A),
-                    modifier = Modifier.clickable { Profiles.delete(context, p.id); profiles = Profiles.list(context); removing = null }.padding(8.dp))
-            },
-            dismissButton = { Text("Cancel", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.clickable { removing = null }.padding(8.dp)) },
-        )
-    }
+
 }

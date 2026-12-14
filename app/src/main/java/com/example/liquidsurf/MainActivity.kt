@@ -99,12 +99,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.example.liquidsurf.web.MediaKeepAliveService.stop(this)
+        com.example.liquidsurf.ui.Motion.refresh(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.liquidsurf.data.CrashLog.install(this)
         com.example.liquidsurf.data.Downloader.init(this)
+        com.example.liquidsurf.ui.Motion.refresh(this)        // the system "Remove animations" switch
+        com.example.liquidsurf.ui.FrameStats.install(this)      // debug builds only: frame timings in logcat
         // Keep the system splash (icon on cream) up until our launch screen has drawn: no empty frame between them.
         if (savedInstanceState == null) {
             val decor = window.decorView
@@ -271,6 +274,7 @@ class MainActivity : ComponentActivity() {
                     accent = accent,
                     glassRefraction = settings.glassRefraction,
                 ) {
+                    com.example.liquidsurf.ui.ConfirmHost()     // "Are you sure?" before anything that loses data
                     val model = remember {
                         // Mirror stored prefs onto the live engine before any tab is built.
                         com.example.liquidsurf.web.syncWebPrefs(settings)

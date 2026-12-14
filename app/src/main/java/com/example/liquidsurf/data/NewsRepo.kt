@@ -108,26 +108,28 @@ object NewsRepo {
         return c.inputStream.use { parse(it, provider) }
     }
 
-    private val rfc822 = ThreadLocal.withInitial { SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US) }
-    private val iso = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US) }
+    /** RSS dates ("+0300" or "+03:00" zones) and ISO ones (with or without milliseconds), as feeds write them. */
+    private val formats = listOf("EEE, dd MMM yyyy HH:mm:ss zzz", "EEE, dd MMM yyyy HH:mm:ss XXX", "yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+        .map { p -> ThreadLocal.withInitial { SimpleDateFormat(p, Locale.US) } }
 
-    private fun parseDate(s: String): Long =
-        runCatching { rfc822.get()!!.parse(s)?.time }.getOrNull()
-            ?: runCatching { iso.get()!!.parse(s)?.time }.getOrNull() ?: 0L
+    private fun parseDate(s: String): Long = formats.firstNotNullOfOrNull { f -> runCatching { f.get()!!.parse(s)?.time }.getOrNull() } ?: 0L
 
     private fun parse(input: java.io.InputStream, provider: NewsProvider): List<NewsItem> {
-        val parser = android.util.Xml.newPullParser()
+        // Names as written ("dc:date", "media:thumbnail"): Android's parser would otherwise drop the prefixes.
+        val parser = android.util.Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false) }
         parser.setInput(input, null)
         val out = ArrayList<NewsItem>()
         var inItem = false
+        var itemDepth = 0
         var title = ""; var link = ""; var source = ""; var sourceUrl = ""; var date = 0L; var image = ""
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
-                    "item" -> { inItem = true; title = ""; link = ""; source = ""; sourceUrl = ""; date = 0L; image = "" }
-                    "title" -> if (inItem) title = parser.nextText().trim()
-                    "link" -> if (inItem) link = parser.nextText().trim()
+                    "item" -> { inItem = true; itemDepth = parser.depth; title = ""; link = ""; source = ""; sourceUrl = ""; date = 0L; image = "" }
+                    // The story's own title and link only, not those of a picture or a related page inside it.
+                    "title" -> if (inItem && parser.depth == itemDepth + 1) title = parser.nextText().trim()
+                    "link" -> if (inItem && parser.depth == itemDepth + 1) link = parser.nextText().trim()
                     "pubDate", "dc:date" -> if (inItem) date = parseDate(parser.nextText().trim())
                     "source" -> if (inItem) { sourceUrl = parser.getAttributeValue(null, "url") ?: ""; source = parser.nextText().trim() }
                     "media:thumbnail", "media:content", "enclosure" -> if (inItem && image.isEmpty()) {
@@ -139,7 +141,8 @@ object NewsRepo {
                 XmlPullParser.END_TAG -> if (parser.name == "item" && inItem) {
                     inItem = false
                     val clean = if (source.isNotEmpty()) title.removeSuffix(" - $source") else title
-                    if (clean.isNotBlank() && link.isNotBlank()) {
+                    // A story opens its link: web addresses only.
+                    if (clean.isNotBlank() && com.example.liquidsurf.web.isWebUrl(link)) {
                         out.add(
                             NewsItem(
                                 clean, link,

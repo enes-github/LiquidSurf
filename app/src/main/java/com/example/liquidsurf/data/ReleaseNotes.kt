@@ -32,7 +32,8 @@ object ReleaseNotes {
             val heading = block.lineSequence().first().lowercase()
             val lang = when {
                 "yenilik" in heading -> "tr"
-                "neu" in heading -> "de"
+                // The word "neu" ("Was ist neu", "Neuigkeiten"), not "neural" or "revenue".
+                "neuigkeit" in heading || Regex("\\bneu\\b").containsMatchIn(heading) -> "de"
                 "novedades" in heading -> "es"
                 else -> "en"
             }

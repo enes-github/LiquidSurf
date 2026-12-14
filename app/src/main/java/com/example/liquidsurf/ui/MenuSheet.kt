@@ -93,7 +93,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.liquidsurf.data.LocalStore
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -195,17 +194,23 @@ internal fun MenuSheet(
                 onClick = onDismiss,
             ),
     ) {
+        // On the Start Page the menu comes out of the round ••• button on the left of its one-line bar; on web pages
+        // out of the toolbar's ••• on the right, as before.
+        val fromLeft = !hasPage
         Column(
             Modifier
-                .align(Alignment.BottomEnd)
+                .align(if (fromLeft) Alignment.BottomStart else Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = ExpandedBarHeight + 20.dp)
+                .padding(
+                    start = if (fromLeft) 14.dp else 0.dp, end = if (fromLeft) 0.dp else 16.dp,
+                    bottom = if (fromLeft) BarMargin + OneLineBarHeight + 12.dp else ExpandedBarHeight + 20.dp,
+                )
                 .graphicsLayer {
                     alpha = appear
                     val s = 0.85f + 0.15f * appear
                     scaleX = s
                     scaleY = s
-                    transformOrigin = TransformOrigin(1f, 1f)
+                    transformOrigin = TransformOrigin(if (fromLeft) 0f else 1f, 1f)
                 }
                 .width(252.dp)
                 .heightIn(max = 540.dp)
@@ -219,7 +224,7 @@ internal fun MenuSheet(
                 QuickAction("New Tab", Icons.Rounded.Add, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true) }
                 QuickAction("Private", Icons.Rounded.VisibilityOff, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true, incognito = true) }
                 // It puts the page among the Start Page favorites, so it is a star called Favorite (filled once it is one).
-                QuickAction("Favorite", if (pinned >= 0) Icons.Rounded.Star else Icons.Rounded.StarBorder, Modifier.weight(1f), enabled = hasPage, active = pinned >= 0) {
+                if (hasPage) QuickAction("Favorite", if (pinned >= 0) Icons.Rounded.Star else Icons.Rounded.StarBorder, Modifier.weight(1f), active = pinned >= 0) {
                     onDismiss()
                     tab?.let {
                         if (pinned >= 0) favorites.remove(pinned) else {
@@ -231,9 +236,13 @@ internal fun MenuSheet(
                         com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Favorites" else "Added to Favorites", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
-                QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f), enabled = hasPage) { onDismiss(); tab?.let { shareUrl(it) } }
+                else QuickAction("Downloads", Icons.Rounded.Download, Modifier.weight(1f)) { onDownloads() }
+                if (hasPage) QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f)) { onDismiss(); tab?.let { shareUrl(it) } }
+                // On the Start Page there is no page to save or share: its places, not greyed-out page actions.
+                else QuickAction("Bookmarks", Icons.Rounded.Bookmarks, Modifier.weight(1f)) { onLibrary() }
             }
             MenuDivider()
+            if (hasPage) {
             MenuRow(
                 if (bookmarked) "Remove Bookmark" else "Add Bookmark",
                 if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -311,6 +320,9 @@ internal fun MenuSheet(
                 }
             }
             MenuDivider()
+            }
+            // The Start Page has no toolbar row: Forward is here when there is a page to go forward to.
+            if (!hasPage && tab?.canGoForward == true) MenuRow("Forward", Icons.AutoMirrored.Rounded.ArrowForwardIos) { onDismiss(); tab.webView.goForward() }
             MenuRow("Bookmarks & History", Icons.Rounded.Bookmarks) {
                 onLibrary()
             }
@@ -322,7 +334,7 @@ internal fun MenuSheet(
                 onSettings()
             }
             // Reload only appears here when it isn't already in the address bar.
-            if (!LocalStore.current.settings.barReload) {
+            if (hasPage && !LocalStore.current.settings.barReload) {
                 MenuRow("Reload", Icons.Rounded.Refresh, enabled = hasPage) { onDismiss(); tab?.webView?.reload() }
             }
             MenuDivider()
@@ -351,7 +363,7 @@ private fun QuickAction(
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
         androidx.compose.foundation.layout.Spacer(Modifier.height(5.dp))
-        FitText(label, AppTheme.type.caption, tint, Modifier.fillMaxWidth().padding(horizontal = 2.dp))
+        FitText(label, AppTheme.type.caption, tint, Modifier.fillMaxWidth().padding(horizontal = 2.dp), singleLine = true)
     }
 }
 

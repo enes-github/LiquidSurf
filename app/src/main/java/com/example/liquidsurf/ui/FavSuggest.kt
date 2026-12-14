@@ -137,7 +137,7 @@ fun FavSuggestions(typed: String, onPick: (SiteHint) -> Unit) {
                 SiteIcon(h.url, Modifier.size(28.dp), corner = 8.dp, iconPadding = 4.dp)
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(h.title, style = AppTheme.type.callout.copy(fontWeight = FontWeight.Medium), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.Text(h.title, style = AppTheme.type.callout.copy(fontWeight = FontWeight.Medium), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(h.sub, style = AppTheme.type.footnote, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -70,6 +70,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,7 +84,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -148,7 +149,7 @@ internal fun ClearDataDialog(
 
             // Time range chips.
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().edgeFadeScroll(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ClearRanges.forEachIndexed { i, (label, _) ->
@@ -282,8 +283,8 @@ internal fun AppDialog(
 
 @Composable
 internal fun GroupLabel(text: String) {
-    Text(
-        text.uppercase(),
+    androidx.compose.material3.Text(
+        I18n.header(text, LocalLang.current),
         style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
         color = AppTheme.colors.secondaryLabel,
         modifier = Modifier.padding(start = Gutter + 4.dp, end = Gutter, top = 22.dp, bottom = 7.dp),
@@ -341,7 +342,8 @@ internal fun ToggleRow(title: String, subtitle: String? = null, checked: Boolean
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        // Air between the words and the switch, so a long subtitle never runs into it.
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = AppTheme.type.callout, color = if (enabled) c.label else c.tertiaryLabel)
             if (subtitle != null) Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
@@ -369,9 +371,10 @@ internal fun RadioRow(title: String, subtitle: String, selected: Boolean, onClic
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = AppTheme.type.callout, color = c.label)
-            Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel)
+            // A row without a subtitle is one line, centred (no empty line under it).
+            if (subtitle.isNotEmpty()) Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
         if (selected) Icon(Icons.Rounded.Check, null, tint = c.accent, modifier = Modifier.size(20.dp))
     }
@@ -380,21 +383,39 @@ internal fun RadioRow(title: String, subtitle: String, selected: Boolean, onClic
 @Composable
 internal fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val c = AppTheme.colors
-    Row(
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val hapticsOn = com.example.liquidsurf.data.LocalStore.current.settings.hapticFeedback
+    // The accent pill slides to the chosen option (soft spring); the labels change colour as it passes.
+    val pos by androidx.compose.animation.core.animateFloatAsState(selected.toFloat(), Motion.soft(), label = "segment")
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
             .background(if (c.isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        options.forEachIndexed { i, label ->
-            val isSel = i == selected
-            Box(
-                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(10.dp))
-                    .background(if (isSel) c.accent else Color.Transparent)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                FitText(label, AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), if (isSel) Color.White else c.label, Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+        val n = options.size.coerceAtLeast(1)
+        val gap = 3.dp
+        val cell = (maxWidth - gap * (n - 1)) / n
+        Box(
+            Modifier
+                .graphicsLayer { translationX = segmentPillX(pos, cell.toPx(), gap.toPx()) }
+                .width(cell).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(c.accent),
+        )
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            options.forEachIndexed { i, label ->
+                val on = (1f - kotlin.math.abs(pos - i)).coerceIn(0f, 1f)
+                Box(
+                    Modifier.weight(1f).fillMaxSize()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            if (i != selected && hapticsOn) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onSelect(i)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FitText(label, AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), androidx.compose.ui.graphics.lerp(c.label, Color.White, on), Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                }
             }
         }
     }
 }
+
+/** Where the segmented control's pill sits for a (possibly in-between) position [pos]: cells [cell] wide, [gap] apart. */
+internal fun segmentPillX(pos: Float, cell: Float, gap: Float): Float = pos * (cell + gap)

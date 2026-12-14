@@ -34,6 +34,7 @@ object SitePrefs {
     fun init(p: SharedPreferences) {
         prefs = p
         map.clear()
+        defaults.fill(ASK)          // no saved defaults (or fewer of them) means Ask
         p.getString("site_defaults", null)?.split(",")?.forEachIndexed { i, v -> if (i < 3) defaults[i] = v.toIntOrNull() ?: 0 }
         runCatching {
             val o = JSONObject(p.getString("site_perms", "{}"))
@@ -53,7 +54,7 @@ object SitePrefs {
     fun get(host: String, kind: Int): Int = map[key(host)]?.getOrNull(kind) ?: ASK
 
     /** The decision that actually applies: the site's own, else the global default. */
-    fun effective(host: String, kind: Int): Int = get(host, kind).let { if (it == ASK) defaults[kind] else it }
+    fun effective(host: String, kind: Int): Int = get(host, kind).let { if (it == ASK) defaults.getOrElse(kind) { ASK } else it }
 
     fun setDefault(kind: Int, value: Int) {
         defaults[kind] = value
@@ -64,7 +65,7 @@ object SitePrefs {
     fun resetAll() { map.clear(); save() }
 
     fun set(host: String, kind: Int, value: Int) {
-        if (host.isBlank()) return
+        if (host.isBlank() || kind !in 0 until SLOTS) return
         val arr = map.getOrPut(key(host)) { IntArray(SLOTS) }
         arr[kind] = value
         if (arr.all { it == ASK }) map.remove(key(host))

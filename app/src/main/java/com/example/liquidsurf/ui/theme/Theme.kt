@@ -2,6 +2,7 @@
 
 package com.example.liquidsurf.ui.theme
 
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -86,6 +87,19 @@ private val LightColors = AppColors(
 
 private val LocalAppColors = staticCompositionLocalOf { DarkColors }
 
+/** The palette part way between light (0) and dark (1). Exactly the light or dark palette at the ends. */
+internal fun themeColors(dark: Float): AppColors {
+    if (dark <= 0f) return LightColors
+    if (dark >= 1f) return DarkColors
+    fun m(a: Color, b: Color) = androidx.compose.ui.graphics.lerp(a, b, dark)
+    val l = LightColors; val d = DarkColors
+    return AppColors(
+        background = m(l.background, d.background), elevated = m(l.elevated, d.elevated), fill = m(l.fill, d.fill),
+        label = m(l.label, d.label), secondaryLabel = m(l.secondaryLabel, d.secondaryLabel), tertiaryLabel = m(l.tertiaryLabel, d.tertiaryLabel),
+        separator = m(l.separator, d.separator), chrome = m(l.chrome, d.chrome), accent = l.accent, isDark = dark >= 0.5f,
+    )
+}
+
 // ------------------------------------------------------------- typography
 
 // Inter (variable) - the closest freely-licensed match for SF Pro. The opsz axis
@@ -131,7 +145,11 @@ fun LiquidSurfTheme(
     glassRefraction: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val c = (if (darkTheme) DarkColors else LightColors).copy(accent = accent)
+    // Switching between light and dark crossfades every colour over 300 ms (instant with animations off).
+    val dark by androidx.compose.animation.core.animateFloatAsState(if (darkTheme) 1f else 0f, com.example.liquidsurf.ui.Motion.theme(), label = "theme")
+    // A new accent colour blends in over the same time.
+    val shownAccent by androidx.compose.animation.animateColorAsState(accent, com.example.liquidsurf.ui.Motion.theme(), label = "accent")
+    val c = themeColors(dark).copy(accent = shownAccent)
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = c.accent, background = c.background, surface = c.background,

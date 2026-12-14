@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.draggable
@@ -66,7 +67,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,6 +128,12 @@ fun StartPage(
     feed: FeedState,
     backdrop: com.example.liquidsurf.ui.glass.GlassBackdrop,
     modifier: Modifier = Modifier,
+    /**
+     * The Start Page of a neighbouring tab, drawn live beside the page in front so a tab swipe shows the real page.
+     * It shows the same data but has no side effects on the screen (feed position, edit mode, Back handling, the
+     * glass); the same instance becomes the front page when the swipe lands, so nothing is rebuilt.
+     */
+    preview: Boolean = false,
 ) {
     val c = AppTheme.colors
     val store = LocalStore.current
@@ -140,14 +146,22 @@ fun StartPage(
     var editMode by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<FavDraft?>(null) }
     // Tell the screen when favorites are being edited, so Back leaves edit mode instead of going back a page.
-    LaunchedEffect(editMode, draft) { feed.editing = editMode || draft != null }
-    LaunchedEffect(feed.editBackRequest) {
-        if (feed.editBackRequest > 0) { if (draft != null) draft = null else editMode = false }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { feed.editing = false } }
+    if (!preview) {
+        LaunchedEffect(editMode, draft) { feed.editing = editMode || draft != null }
+        LaunchedEffect(feed.editBackRequest) {
+            if (feed.editBackRequest > 0) { if (draft != null) draft = null else editMode = false }
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { feed.editing = false } }
+    } else LaunchedEffect(Unit) { editMode = false; draft = null }
     // Free-form placement (edit mode): the lifted cell, how far it has moved, and where every cell is.
     var dragSlot by remember { mutableStateOf(-1) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    // The frame a tile is dropped: every tile is already drawn at its new cell, so the grid must not
+    // animate them there a second time from their old cells.
+    var dropFrame by remember { mutableStateOf(false) }
+    LaunchedEffect(dropFrame) {
+        if (dropFrame) { androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }; dropFrame = false }
+    }
     val cellRects = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     var dropSlot by remember { mutableStateOf(-1) }
     // The one-line favorites row, and where it is on screen.
@@ -229,6 +243,7 @@ fun StartPage(
 
     fun finishDrag() {
         if (dragSlot >= 0 && dropSlot >= 0 && dropSlot != dragSlot) {
+            dropFrame = true
             favorites.arrange(
                 // Only the tiles that moved: untouched suggestions stay suggestions, in the same cells.
                 (occupied.keys + autoBySlot.keys).filter { landing(it) != it }.map { slot ->
@@ -262,9 +277,11 @@ fun StartPage(
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val sheet = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheet.value }.collect { feed.progress = it } }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { feed.progress = 0f } }
-    LaunchedEffect(feed.closeRequest) { if (feed.closeRequest > 0) sheet.animateTo(0f, androidx.compose.animation.core.spring(0.9f, 300f)) }
+    if (!preview) {
+        LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheet.value }.collect { feed.progress = it.coerceIn(0f, 1f) } }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { feed.progress = 0f } }
+        LaunchedEffect(feed.closeRequest) { if (feed.closeRequest > 0) sheet.animateTo(0f, androidx.compose.animation.core.spring(0.9f, 300f)) }
+    } else LaunchedEffect(Unit) { sheet.snapTo(0f) }   // a neighbour shows its page at rest (feed lowered)
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(c.background)) {
         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -273,7 +290,8 @@ fun StartPage(
         val navDp = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Resting position: the feed's top (header + the first card's edge) shows just above the search bar.
         val peek = if (st.startNews) 64.dp else 0.dp
-        val travel = with(density) { (maxHeight - topGap - navDp - 158.dp - peek).toPx() }.coerceAtLeast(1f)
+        // Resting just above the one-line bar (pill and round buttons) with a little air.
+        val travel = with(density) { (maxHeight - topGap - navDp - (BarMargin * 2 + OneLineBarHeight + 10.dp) - peek).toPx() }.coerceAtLeast(1f)
         // The feed comes after everything else: while more of the page is still below the screen, its header
         // is that much further down, and it arrives as you reach the end.
         val pageScroll = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -393,7 +411,11 @@ fun StartPage(
                         onClick = { if (editMode) draft = FavDraft(idx, fav.name, fav.url) else onOpen(fav.url) },
                         onLongClick = { if (!editMode) editMode = true },
                         // ✕ removes it and stops suggesting it; the pin un-pins it (it may come back as a suggestion).
-                        onRemove = { favorites.dismiss(displayHost(fav.url)); favorites.remove(idx) },
+                        onRemove = {
+                            Confirm.ask("Remove Favorite?", "It is removed from the Start Page on every device.", "Remove") {
+                                favorites.dismiss(displayHost(fav.url)); favorites.remove(idx)
+                            }
+                        },
                         onUnpin = { favorites.remove(idx) },
                         dragging = drag, dragOffset = if (drag) dragOffset else Offset.Zero, shift = shift, sorting = dragSlot >= 0,
                         onBounds = { cellRects[slot] = it },
@@ -424,16 +446,25 @@ fun StartPage(
             }
         }
 
-        Box(Modifier.fillMaxSize().glassSource(backdrop, c.background)) {
+        // A neighbour records into its own backdrop: the bars' glass refracts only the page in front.
+        val ownBackdrop = com.example.liquidsurf.ui.glass.rememberGlassBackdrop()
+        Box(Modifier.fillMaxSize().glassSource(if (preview) ownBackdrop else backdrop, c.background)) {
         // Soft, colourful wash behind everything — the page's "wallpaper".
-        Box(
-            Modifier.fillMaxSize().drawBehind {
-                if (!st.startWash) return@drawBehind
-                val wash = Backgrounds.list.getOrNull(st.startWashStyle) ?: Backgrounds.list.firstOrNull() ?: return@drawBehind
-                drawRect(Backgrounds.base(wash, c.background, c.isDark))
-                with(Backgrounds) { paint(wash, c.accent, c.isDark) }
-            },
-        )
+        // Changing it crossfades from the old one to the new one (Motion.theme), never a hard switch.
+        androidx.compose.animation.Crossfade(
+            targetState = if (st.startWash) st.startWashStyle else -1,
+            animationSpec = Motion.theme(),
+            label = "wash",
+        ) { style ->
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    if (style < 0) return@drawBehind
+                    val wash = Backgrounds.list.getOrNull(style) ?: Backgrounds.list.firstOrNull() ?: return@drawBehind
+                    drawRect(Backgrounds.base(wash, c.background, c.isDark))
+                    with(Backgrounds) { paint(wash, c.accent, c.isDark) }
+                },
+            )
+        }
         LazyVerticalGrid(
             state = pageScroll,
             columns = GridCells.Fixed(4),
@@ -441,7 +472,7 @@ fun StartPage(
                 .then(if (st.startNews) Modifier.nestedScroll(pullUp) else Modifier)
                 .graphicsLayer {
                     // The page scrolls away above the feed, as one long page.
-                    val p = sheet.value
+                    val p = sheet.value.coerceAtLeast(0f)      // moves with the feed, which stops at closed
                     translationY = -p * travel
                     alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
                 },
@@ -501,7 +532,7 @@ fun StartPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(page.title.ifBlank { page.url }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            androidx.compose.material3.Text(page.title.ifBlank { page.url }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Spacer(Modifier.height(2.dp))
                             Text("${I18n.tr("Sent from", LocalLang.current)} ${page.fromDevice}", style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
                         }
@@ -559,12 +590,15 @@ fun StartPage(
                     } ?: autoBySlot[slot]?.let { "a-" + it.host } ?: "e-$slot"
                 },
             ) { slot ->
-                favoriteCell(slot, Modifier.animateItem())
+                favoriteCell(slot, Modifier.animateItem(
+                    placementSpec = if (dropFrame) null
+                    else androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold),
+                ))
             }
 
             // ---- Frequently Visited (big cards tinted by each site's icon colour)
             if (st.startFrequent) {
-                fullSpan { Box(Modifier.padding(top = 10.dp)) { SectionHeader("Frequently Visited", trailing = null) {} } }
+                fullSpan { Box(Modifier.padding(top = 10.dp)) { SectionHeader("Most Visited", trailing = null) {} } }
                 if (frequent.isEmpty()) {
                     fullSpan {
                         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(groupFill(c.isDark)).padding(18.dp)) {
@@ -622,7 +656,8 @@ fun StartPage(
             news = news,
             height = maxHeight - topGap,
             travel = travel,
-            progress = { sheet.value },
+            // Never below closed: a flick shut can make the spring dip under 0 for a moment.
+            progress = { sheet.value.coerceAtLeast(0f) },
             belowFold = { belowFold.value },
             bottomInset = bottomInset,
             pullDown = pullDown,
@@ -650,7 +685,9 @@ fun StartPage(
                     if (d.index < 0) favorites.add(d.name, d.url) else favorites.update(d.index, d.name, d.url)
                     draft = null
                 },
-                onRemove = { favorites.remove(d.index); draft = null },
+                onRemove = {
+                    Confirm.ask("Remove Favorite?", "It is removed from the Start Page on every device.", "Remove") { favorites.remove(d.index); draft = null }
+                },
                 onMove = { delta -> favorites.move(d.index, delta); draft = null },
             )
         }
@@ -716,17 +753,19 @@ private fun NewsCard(
 
     @Composable
     fun Meta() {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Source and time take all the room left of ⋮, which therefore sits at the same place on every card.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             if (st.newsShowSource) {
                 if (item.sourceUrl.isNotBlank()) {
                     SiteIcon(item.sourceUrl, Modifier.size(18.dp), corner = 5.dp, fetch = true, iconPadding = 2.dp)
                     Spacer(Modifier.width(7.dp))
                 }
-                Text(item.source, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                androidx.compose.material3.Text(item.source, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 val ago = timeAgo(item.time)
-                if (ago.isNotEmpty()) Text("  ·  $ago", style = AppTheme.type.caption, color = c.tertiaryLabel, maxLines = 1)
+                if (ago.isNotEmpty()) androidx.compose.material3.Text("  ·  $ago", style = AppTheme.type.caption, color = c.tertiaryLabel, maxLines = 1, softWrap = false)
             }
-            Spacer(Modifier.weight(1f))
+            }
             Box {
                 Box(
                     Modifier.size(30.dp).clip(CircleShape).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = true },
@@ -763,7 +802,7 @@ private fun NewsCard(
             Column {
                 NewsArt(item, Modifier.fillMaxWidth().height(150.dp), big = true)
                 Column(Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
-                    Text(item.title, style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.Text(item.title, style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
                     Meta()
                 }
@@ -771,7 +810,7 @@ private fun NewsCard(
         } else {
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, style = AppTheme.type.callout.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.Text(item.title, style = AppTheme.type.callout.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(10.dp))
                     Meta()
                 }
@@ -821,7 +860,8 @@ private fun NewsSheet(
             // Room for the status bar grows as the header arrives at the top.
             androidx.compose.foundation.layout.Spacer(
                 Modifier.layout { measurable, constraints ->
-                    val h = (statusTop.toPx() * progress()).toInt()
+                    // Clamped: a negative height would crash the layout.
+                    val h = (statusTop.toPx() * progress().coerceIn(0f, 1f)).toInt()
                     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = h))
                     layout(constraints.maxWidth, h) { placeable.place(0, 0) }
                 },
@@ -838,6 +878,10 @@ private fun NewsSheet(
                 }
             }
         }
+        // Stories rise in one after another the first time the feed is opened (or loads while open); never again
+        // when you scroll back to them.
+        val stagger = remember { Stagger() }
+        val opened by remember { androidx.compose.runtime.derivedStateOf { progress() > 0.3f } }
         androidx.compose.foundation.lazy.LazyColumn(
             // At rest only the header shows; the stories fade in as the feed rises (not behind the bars).
             Modifier.fillMaxSize().graphicsLayer { alpha = (progress() * 3f).coerceIn(0f, 1f) }.nestedScroll(pullDown),
@@ -847,7 +891,17 @@ private fun NewsSheet(
                 news == null -> item { Text("Loading the news…", style = AppTheme.type.callout, color = c.secondaryLabel, modifier = Modifier.padding(20.dp)) }
                 news.isEmpty() -> item { Text("Couldn't load the news. Check your connection and tap refresh.", style = AppTheme.type.callout, color = c.secondaryLabel, modifier = Modifier.padding(20.dp)) }
                 else -> items(news.size, key = { "${it}-${news[it].link}" }, contentType = { if (it == 0) 0 else 1 }) { i ->
-                    NewsCard(news[i], hero = i == 0, first = i == 0, last = i == news.lastIndex, onOpen = onOpen, onOpenNewTab = onOpenNewTab)
+                    val link = news[i].link
+                    val shown = remember(link) { androidx.compose.animation.core.Animatable(if (stagger.seen(link)) 1f else 0f) }
+                    LaunchedEffect(link, opened) {
+                        if (opened && shown.value < 1f) {
+                            kotlinx.coroutines.delay(stagger.delayFor(link, android.os.SystemClock.uptimeMillis()).toLong())
+                            shown.animateTo(1f, Motion.standard())
+                        }
+                    }
+                    Box(Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 12.dp.toPx() }) {
+                        NewsCard(news[i], hero = i == 0, first = i == 0, last = i == news.lastIndex, onOpen = onOpen, onOpenNewTab = onOpenNewTab)
+                    }
                 }
             }
         }
@@ -961,7 +1015,7 @@ private fun FrequentCard(site: FrequentSite, onClick: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             val name = com.example.liquidsurf.web.SiteNames.name(site.host)
-            Text(name, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.material3.Text(name, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(site.host, style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -1005,6 +1059,9 @@ private fun FavoriteTile(
     )
     // Edit mode settles the tiles back a little instead of shaking them.
     val rest by animateFloatAsState(if (editing) 0.92f else 1f, androidx.compose.animation.core.spring(0.7f, 500f), label = "rest")
+    // Lifted at once when the drag starts; set down with the same spring as the rest, not in one frame.
+    val lift by animateFloatAsState(if (dragging) 1f else 0f,
+        if (dragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(0.7f, 500f), label = "lift")
     // A new buzz each time the others make way.
     LaunchedEffect(shift) { if (sorting && shift != Offset.Zero) buzz() }
     Column(
@@ -1013,7 +1070,7 @@ private fun FavoriteTile(
             .onGloballyPositioned { onBounds(androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
             .graphicsLayer {
                 alpha = enter
-                val s = (0.86f + 0.14f * enter) * (if (dragging) 1.12f else rest)
+                val s = (0.86f + 0.14f * enter) * (rest + (1.12f - rest) * lift)
                 scaleX = s; scaleY = s
                 val held = if (sorting) slide else Offset.Zero
                 translationY = (1f - enter) * 26f + dragOffset.y + held.y
@@ -1035,8 +1092,9 @@ private fun FavoriteTile(
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    shadowElevation = (if (dragging) 20 else 0).dp.toPx(); shape = RoundedCornerShape(tileCorner); clip = false
-                    ambientShadowColor = Color.Black.copy(alpha = 0.10f); spotShadowColor = Color.Black.copy(alpha = if (dragging) 0.28f else 0.14f)
+                    val l = lift.coerceIn(0f, 1f)        // the spring may dip below 0; a shadow can't
+                    shadowElevation = (20 * l).dp.toPx(); shape = RoundedCornerShape(tileCorner); clip = false
+                    ambientShadowColor = Color.Black.copy(alpha = 0.10f); spotShadowColor = Color.Black.copy(alpha = 0.14f + 0.14f * l)
                 },
             ) {
                 SiteIcon(fav.url, Modifier.fillMaxSize(), corner = tileCorner, fetch = true, iconPadding = 11.dp, soft = settings.startTileShape == 2)
@@ -1065,7 +1123,7 @@ private fun FavoriteTile(
         }
         if (settings.startTileNames) {
             Spacer(Modifier.height(6.dp))
-            Text(
+            androidx.compose.material3.Text(
                 fav.name.ifBlank { displayHost(fav.url) },
                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                 color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -1214,3 +1272,23 @@ private class SpeedMeter {
 }
 
 /** Background colour washes for the Start Page. */
+
+/**
+ * Staggered first appearances: items starting within 300 ms of each other form one wave, each [Motion.STAGGER] ms
+ * after the one before; an item is only ever introduced once ([seen] afterwards).
+ */
+internal class Stagger {
+    private val done = HashSet<String>()
+    private var waveStart = Long.MIN_VALUE / 2
+    private var inWave = 0
+
+    fun seen(key: String): Boolean = key in done
+
+    /** The delay before [key] appears, asked at [now] (ms); marks it seen. */
+    fun delayFor(key: String, now: Long): Int {
+        done += key
+        if (now - waveStart > 300) { waveStart = now; inWave = 0 }
+        return Motion.staggerDelay(inWave++)
+    }
+}
+

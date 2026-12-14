@@ -91,7 +91,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.liquidsurf.data.LocalStore
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -219,12 +218,18 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var undoSwiped by remember { mutableStateOf(false) }
     var findOpen by remember { mutableStateOf(false) }
     var minimized by remember { mutableStateOf(false) }
+    // When the tab in front last changed: the new page's first scroll reports (a restored position, a layout
+    // settling) must not fold or open the bar it arrived with; only your own scrolling does.
+    val lastSwitch = remember { longArrayOf(0L) }
     // Shared horizontal offset driving the tab-switch slide — used by both the across-page
     // swipe and the address-bar swipe so they animate identically.
     val swipe = remember { PageSwipeState() }
     swipe.scope = rememberCoroutineScope()
     val feed = remember { FeedState() }
     val snapper = remember { arrayOfNulls<() -> Unit>(1) }
+    // The same, but the page picture covers the whole page area, the part under the floating bar too (drawn by the
+    // WebView itself, which costs a few milliseconds): only when the page is at rest, never as a gesture starts.
+    val fullSnapper = remember { arrayOfNulls<() -> Unit>(1) }
     val view = LocalView.current
 
     val store = LocalStore.current
@@ -235,9 +240,33 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Slide the address bar down to tuck the navbar away; a handle at the bottom brings it back.
     var chromeHidden by remember { mutableStateOf(false) }
     val hideP = animateFloatAsState(if (chromeHidden && !homeMode) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 320f), label = "chromeHide")
+    val handleShown = remember { androidx.compose.runtime.derivedStateOf { hideP.value > 0.02f } }
     LaunchedEffect(homeMode, tab?.id) { if (homeMode || findOpen) chromeHidden = false }
     BackHandler(enabled = chromeHidden && !homeMode) { chromeHidden = false }
-    val detach = animateFloatAsState(if (homeMode) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 240f), label = "searchDetach")
+    // How far the bar is in its Start Page form (0 = the address pill in the navbar, 1 = the page's search bar).
+    // Outside a swipe it springs to the page in front. During a tab swipe it follows the swipe itself: half way to
+    // a Start Page tab, the bar is half way through the morph; cancelling morphs it back. When a switch lands, the
+    // resting value is set to where the swipe left it, so nothing jumps.
+    val homeNow = androidx.compose.runtime.rememberUpdatedState(homeMode)
+    val detachRest = remember { androidx.compose.runtime.mutableFloatStateOf(if (homeMode) 1f else 0f) }
+    LaunchedEffect(homeMode) {
+        val to = if (homeMode) 1f else 0f
+        if (detachRest.floatValue != to) {
+            androidx.compose.animation.core.animate(detachRest.floatValue, to, animationSpec = spring(dampingRatio = 0.82f, stiffness = 240f)) { v, _ -> detachRest.floatValue = v }
+        }
+    }
+    val detach = remember {
+        object : androidx.compose.runtime.State<Float> {
+            override val value: Float
+                get() {
+                    // All inputs read every time (see barForm below).
+                    val active = swipe.active; val settling = swipe.settling; val x = swipe.x
+                    val home = homeNow.value; val prev = swipe.prevTab?.isBlank; val next = swipe.nextTab?.isBlank
+                    val rest = detachRest.floatValue
+                    return if (active && !settling) chromeMorph(x, swipe.widthPx, home, prev, next) else rest
+                }
+        }
+    }
     val sitePrompt = tab?.sitePrompt
     // Tell the sync which tabs are open here (for "Devices" on your other devices).
     val syncCtl = LocalSync.current
@@ -268,14 +297,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
     LaunchedEffect(tab?.id, tab?.url, tab?.loading) {
         kotlinx.coroutines.delay(450)
-        if (model.current?.loading == false) snapper[0]?.invoke()
+        if (model.current?.loading == false) fullSnapper[0]?.invoke()
         // The Start Page again once the launch screen and its entrance have finished.
         if (model.current?.isBlank == true) { kotlinx.coroutines.delay(2800); if (model.current?.isBlank == true) snapper[0]?.invoke() }
     }
     LaunchedEffect(tab?.id) {
         scrollPulse.collectLatest {
             kotlinx.coroutines.delay(350)
-            if (model.current?.loading == false) snapper[0]?.invoke()
+            if (model.current?.loading == false) fullSnapper[0]?.invoke()
         }
     }
 
@@ -340,6 +369,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         while (true) {
             if (frozen.value) { frozenAt = SystemClock.uptimeMillis(); kotlinx.coroutines.delay(50); continue }
             if (SystemClock.uptimeMillis() - frozenAt < 320) { kotlinx.coroutines.delay(30); continue }   // let the menu fade out first
+            // During a tab swipe nothing is copied: a window copy every few frames costs the gesture its smoothness
+            // (and would only catch the pages mid-slide). The glass keeps the picture it had; copying resumes on release.
+            if (swipe.active && !swipe.settling) { kotlinx.coroutines.delay(16); continue }
             val busy = model.current?.loading == true || swipe.active || SystemClock.uptimeMillis() - lastActive[0] < 700
             if (pixelCopy(window, android.graphics.Rect(0, 0, w, srcH), bufs[i])) {
                 backdrop.snapshotHeight = srcH.toFloat()
@@ -364,17 +396,59 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Start a tab-switch slide. The CURRENT page stays live (crisp, translated by a layer only
     // for the brief swipe — the page is static then, so no scroll-flicker); only the incoming
     // neighbours are snapshots. No synchronous capture here, so the swipe starts smoothly.
+    // After a switch the snapshot stays until the live page has really drawn (at most 1.2 s), then melts away.
+    swipe.awaitDrawn = {
+        val web = model.current?.webView
+        if (web == null) kotlinx.coroutines.delay(170)
+        else {
+            kotlinx.coroutines.withTimeoutOrNull(1200) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    runCatching { web.postVisualStateCallback(0L, object : android.webkit.WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { if (cont.isActive) cont.resumeWith(Result.success(Unit)) }
+                    }) }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(Unit)) }
+                }
+            }
+            kotlinx.coroutines.delay(32)                // two more frames on screen before the fade starts
+        }
+    }
     fun beginSwipe(withinGroup: Boolean) {
         swipe.widthPx = view.width.toFloat().coerceAtLeast(1f)
+        // A flick during the previous switch's slide completes that switch first; the neighbours below are then
+        // those of the tab it switched to, and the page carries on from where it was.
+        swipe.completeInFlight()
+        // On the Start Page the glass refracts the page live; during a swipe that would blur the sliding pages
+        // every frame. It refracts a still copy of the Start Page instead until the swipe is over.
+        model.current?.takeIf { it.isBlank }?.pageShot?.let { shot ->
+            val top = androidx.core.view.ViewCompat.getRootWindowInsets(view)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
+            steadyGlass(shot, top, view.width)?.let { backdrop.snapshotHeight = 0f; backdrop.prevSnapshot = null; backdrop.snapshot = it.asImageBitmap() }
+        }
         // Capture the page we're leaving right now — the most up-to-date version — so it is what
         // you see when you swipe back to it. Then use each neighbour's full-resolution shot.
         snapper[0]?.invoke()
         fun shotOf(t: BrowserTab?): Bitmap? = if (t == null) null else if (t.isBlank) t.pageShot else t.pageShot ?: t.thumbnail
         swipe.prevShot = shotOf(model.neighbor(-1, withinGroup))
         swipe.nextShot = shotOf(model.neighbor(1, withinGroup))
-        swipe.active = true
+        // Below each picture (where the bar sits, which the copy leaves out) its own bottom colour, not a dark band.
+        swipe.prevEdge = model.neighbor(-1, withinGroup)?.takeIf { it.pageShot != null }?.shotEdge ?: 0
+        swipe.nextEdge = model.neighbor(1, withinGroup)?.takeIf { it.pageShot != null }?.shotEdge ?: 0
+        swipe.begin()
+        // Neighbours that don't exist get no placeholder cell at the edges.
+        swipe.hasPrev = model.neighbor(-1, withinGroup) != null
+        swipe.hasNext = model.neighbor(1, withinGroup) != null
+        // A neighbour already running beside the page slides in itself; only the others need their picture.
+        swipe.prevTab = model.neighbor(-1, withinGroup)
+        swipe.nextTab = model.neighbor(1, withinGroup)
+        // A Start Page neighbour is always live too (drawn beside the page, see startPageSlots), so no picture of it.
+        fun liveBeside(t: BrowserTab?) = t != null && (t.isBlank ||
+            TabStrip.isLive(t) && t.refreshLayout.parent != null && t.refreshLayout.parent === model.current?.refreshLayout?.parent)
+        swipe.prevLive = liveBeside(swipe.prevTab)
+        swipe.nextLive = liveBeside(swipe.nextTab)
     }
 
+    // The still glass copy used during a swipe from the Start Page goes once the swipe is over (if still on it).
+    LaunchedEffect(swipe.active) {
+        if (!swipe.active && model.current?.isBlank == true) { backdrop.snapshot = null; backdrop.snapshotHeight = 0f }
+    }
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = navInset + BarMargin + ExpandedBarHeight + 14.dp
 
@@ -386,8 +460,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // The bar folds into a single line a second after it opens (longer when you opened it yourself).
     var openedByTap by remember { mutableStateOf(false) }
-    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds) {
+    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, swipe.active) {
         if (minimized) { openedByTap = false; return@LaunchedEffect }
+        // Not during a tab swipe: the bar is morphing towards the next tab then, and folding it underneath would
+        // jump. The wait starts again once the swipe is over.
+        if (swipe.active) return@LaunchedEffect
         if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.autoMinimize) return@LaunchedEffect
         val wait = store.settings.autoMinimizeSeconds * 1000L
         kotlinx.coroutines.delay(if (openedByTap) maxOf(3500L, wait) else wait)
@@ -398,26 +475,46 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // bar. Like Safari: the page ends just above a slimmer folded pill, the margin behind it takes the page's own
     // bottom colour so it reads as part of the site, and opening the bar floats over the page without resizing it.
     // What the bar is doing. Each tab remembers its own answer, so switching to one that needs the slim
-    // bar is slim at once; a tab not looked at yet carries on as the bar was until it is.
+    // bar is slim at once; a tab not looked at yet starts without it (as its page was laid out beside this one).
     var pinnedBottom by remember { mutableStateOf(false) }
-    androidx.compose.runtime.remember(tab?.id) { tab?.pinnedBottom?.let { pinnedBottom = it } }
+    // A tab not yet checked counts as having no pinned bar: the same answer its page was laid out with beside
+    // this one, so it keeps its size when it comes to the front.
+    androidx.compose.runtime.remember(tab?.id) { if (tab != null) pinnedBottom = tab.pinnedBottom ?: false }
     LaunchedEffect(tab?.id, tab?.url) {
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
         // Checked again and again, both ways. Going back to the full bar takes several clear "no"s in a
         // row (a few seconds), so a page that is loading or changing screens doesn't make it flip.
-        var misses = 0
         while (true) {
             t.webView.evaluateJavascript(PINNED_BOTTOM_JS) { r ->
-                when {
-                    r == null -> {}
-                    r.contains("yes") -> { misses = 0; pinnedBottom = true; t.pinnedBottom = true }
-                    r.contains("no") && !t.loading -> if (++misses >= (if (pinnedBottom) 5 else 2)) { pinnedBottom = false; t.pinnedBottom = false }
-                }
+                val (now, misses) = nextPinned(t.pinnedBottom, r, t.loading, t.pinnedMisses)
+                t.pinnedMisses = misses
+                if (now != null) t.pinnedBottom = now
+                // The bar a tab arrived with stays for a moment (and through any swipe): only then does a change
+                // in the page show in the bar. Your own scrolling isn't held back.
+                val settled = SystemClock.uptimeMillis() - lastSwitch[0] > 1000 && !swipe.active
+                if (settled && now != null && now != pinnedBottom) pinnedBottom = now
             }
+
             // The margin behind the slim bar takes the site's own background: steady, unlike the screen's pixels.
             if (pinnedBottom) t.webView.evaluateJavascript(PAGE_COLOR_JS) { r ->
                 com.example.liquidsurf.web.parseCssColor(r)?.let { t.pageColor = it }
+            }
+            kotlinx.coroutines.delay(800L)
+        }
+    }
+    // The loaded tabs beside the one in front (the Start Page included) are checked too, so a swipe to one morphs
+    // into its real bar, the slim one included, instead of finding out after landing.
+    LaunchedEffect(tab?.id) {
+        val t = tab ?: return@LaunchedEffect
+        while (true) {
+            for (n in listOfNotNull(model.neighbor(-1, t.groupId != null), model.neighbor(1, t.groupId != null))) {
+                if (n === t || n.isBlank || n.pendingUrl != null) continue
+                n.webView.evaluateJavascript(PINNED_BOTTOM_JS) { r ->
+                    val (now, misses) = nextPinned(n.pinnedBottom, r, n.loading, n.pinnedMisses)
+                    n.pinnedMisses = misses
+                    if (now != null && !swipe.active) n.pinnedBottom = now
+                }
             }
             kotlinx.coroutines.delay(800L)
         }
@@ -426,6 +523,65 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Read by the scroll callback, which can outlive this pass.
     val slimNow = androidx.compose.runtime.rememberUpdatedState(slim)
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
+    val slimBottomPx = with(density) { (navInset + BarMargin + 48.dp).roundToPx() }
+    val pageBottomPx = if (pageBottom > 0.dp) slimBottomPx else 0
+    /** Whether a tab not in front would have the slim bar (and its room below the page) once it is. */
+    fun slimBarFor(t: BrowserTab) = t.pinnedBottom == true && store.settings.barSlimOnPinned && !chromeHidden && !t.isBlank
+    // The neighbours a tab swipe reaches (the same ones the gesture uses): kept running beside the page in front.
+    val stripGroup = tab?.groupId != null
+    val stripPrev = tab?.let { model.neighbor(-1, stripGroup) }
+    val stripNext = tab?.let { model.neighbor(1, stripGroup) }
+
+    // The bar's form (folded, low, floating Back) for a tab: the form it has, or would have, in front. The mini bar
+    // stays as it is across a swipe (only the Start Page always shows its toolbar row).
+    fun formOf(t: BrowserTab?, front: Boolean): BarForm? {
+        if (t == null) return null
+        // In front: the bar as it is. Beside it: the bar that tab had last time (or this one's, if never shown).
+        // A tab never shown in front: a page with pinned controls arrives slim (as a switch to it would), others as the bar is.
+        val folded = if (front) minimized else (t.barFolded ?: (minimized || (t.pinnedBottom == true && store.settings.barSlimOnPinned)))
+        val pinned = if (front) pinnedBottom else t.pinnedBottom == true
+        return tabBarForm(t.isBlank && !findOpen, folded, pinned, store.settings.barSlimOnPinned, store.settings.barCompact,
+            t.canGoBack, store.settings.barFloatingBack)
+    }
+    val formTarget = formOf(tab, front = true) ?: BarForm(0f, 0f, 0f, 0f)
+    val formRest = remember { mutableStateOf(formTarget) }
+    LaunchedEffect(formTarget) {
+        val from = formRest.value
+        if (from != formTarget) {
+            androidx.compose.animation.core.animate(0f, 1f, animationSpec = spring(dampingRatio = 1f, stiffness = 380f)) { t, _ ->
+                formRest.value = lerpForm(from, formTarget, t)
+            }
+        }
+    }
+    // During a tab swipe the whole bar follows it, from this tab's form to the incoming tab's; otherwise it rests.
+    // Read through a derived state: the bar recomposes when the form changes, not on every move of a swipe
+    // between two tabs with the same form.
+    val formNowState = androidx.compose.runtime.rememberUpdatedState(formTarget)
+    val prevForm = formOf(swipe.prevTab, front = false)
+    val nextForm = formOf(swipe.nextTab, front = false)
+    val prevFormState = androidx.compose.runtime.rememberUpdatedState(prevForm)
+    val nextFormState = androidx.compose.runtime.rememberUpdatedState(nextForm)
+    val barForm = remember {
+        androidx.compose.runtime.derivedStateOf {
+            // Every input is read every time, not only inside the swipe branch: a reader (the bar) records the inputs
+            // it saw, and if the value didn't change when a swipe began (it starts at the same form) it would never
+            // hear about the finger moving. That made the bar follow some swipes and not others.
+            val active = swipe.active; val settling = swipe.settling; val x = swipe.x
+            val rest = formRest.value; val prev = prevFormState.value; val next = nextFormState.value
+            if (active && !settling) swipeForm(x, swipe.widthPx, rest, prev, next) else rest
+        }
+    }
+    /** A swipe switched tabs: the bar rests where the swipe took it (the new tab's form). */
+    fun landChrome(dir: Int) {
+        val t = model.neighbor(dir, model.current?.groupId != null) ?: return
+        detachRest.floatValue = if (t.isBlank && !findOpen) 1f else 0f
+        formOf(t, front = false)?.let { formRest.value = it.copy(home = detachRest.floatValue) }
+        // The tab arrives with exactly the bar the swipe morphed into: its own fold and pinned state, set now (the
+        // same frame), not recomputed after landing.
+        if (!t.isBlank) landedBar(t.barFolded ?: (if (t.pinnedBottom == true && store.settings.barSlimOnPinned) true else null), t.pinnedBottom, minimized)
+            .let { (f, p) -> minimized = f; pinnedBottom = p }
+        lastSwitch[0] = SystemClock.uptimeMillis()
+    }
     // Until the new page says its colour, the last one stays up rather than flashing to another.
     var lastColor by remember { mutableStateOf<Color?>(null) }
     val said = (tab?.pageColor ?: tab?.themeColor)?.let { Color(it) }
@@ -441,29 +597,56 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Tab switches normally reset the bar to expanded — except a swipe-switch, which keeps the
     // bar exactly as it was (so swiping through tabs with the bar minimized stays minimized).
     var keepBarOnSwitch by remember { mutableStateOf(false) }
-    LaunchedEffect(model.currentIndex) {
-        // A tab that needs the slim bar arrives slim; the others open the bar as before.
-        if (!keepBarOnSwitch) minimized = store.settings.barSlimOnPinned && model.current?.pinnedBottom == true
+    LaunchedEffect(tab?.id) {
+        // Each tab comes back with the bar it had (a swipe already set it as it landed); one never shown yet: a tab
+        // that needs the slim bar arrives slim, the others open the bar as before.
+        if (!keepBarOnSwitch) {
+            minimized = model.current?.barFolded ?: (store.settings.barSlimOnPinned && model.current?.pinnedBottom == true)
+            lastSwitch[0] = SystemClock.uptimeMillis()
+        }
         keepBarOnSwitch = false
     }
+    // Remember the bar with the tab in front, whenever it changes.
+    LaunchedEffect(tab, minimized) { tab?.takeIf { !it.isBlank }?.barFolded = minimized }
 
     // Copy the page area of the screen (above the floating bar) — exact pixels, async, no hitch.
     val blockSnaps = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || model.switcherOpen)
-    snapper[0] = snap@{
+    fun takeShot(full: Boolean) {
         val t = model.current
         val window = view.context.findActivityWindow()
         val w = view.width
         val top = with(density) { statusInset.roundToPx() }
-        // On the Start Page the search bar sits higher, so stop the copy above it.
+        // The copy of the screen stops above the floating bar (the bar would be in it otherwise); on the Start Page
+        // the search bar sits higher.
         val bottom = rootH - with(density) { (navInset + BarMargin * 2 + (if (t?.isBlank == true) 160.dp else 112.dp)).roundToPx() }
-        if (t == null || blockSnaps.value || window == null || w <= 0 || bottom - top < 80) return@snap
-        val bmp = Bitmap.createBitmap(w, bottom - top, Bitmap.Config.ARGB_8888)
+        if (t == null || blockSnaps.value || window == null || w <= 0 || bottom - top < 80) return
+        if (t.isBlank) {
+            val bmp = Bitmap.createBitmap(w, bottom - top, Bitmap.Config.ARGB_8888)
+            runCatching {
+                android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, bottom), bmp, { r ->
+                    if (r == android.view.PixelCopy.SUCCESS) t.adoptScreenShot(bmp)
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+            return
+        }
+        // A web page: the picture spans the whole page area, the same size and place as the live page, so a swipe
+        // lines up with it exactly and nothing jumps when the live page takes over.
+        val fullH = rootH - top
+        val key = t.shotKeyNow(w, fullH)
+        if (t.pageShot != null && t.shotKey == key) return        // nothing changed since the last full picture
+        val upper = Bitmap.createBitmap(w, bottom - top, Bitmap.Config.ARGB_8888)
         runCatching {
-            android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, bottom), bmp, { r ->
-                if (r == android.view.PixelCopy.SUCCESS) t.adoptScreenShot(bmp)
+            android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, bottom), upper, { r ->
+                if (r != android.view.PixelCopy.SUCCESS || model.current !== t) return@request
+                val drawBand = full && !swipe.active && !model.switcherOpen && t.webView.isAttachedToWindow
+                val loc = IntArray(2).also { t.webView.getLocationInWindow(it) }
+                t.adoptScreenShot(composeShot(upper, w, fullH, if (drawBand) { c -> t.webView.draw(c) } else null, loc[1] - top),
+                    if (drawBand) key else null)
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         }
     }
+    snapper[0] = { takeShot(full = false) }
+    fullSnapper[0] = { takeShot(full = true) }
 
     Box(Modifier.fillMaxSize().background(c.background).onGloballyPositioned { rootH = it.size.height }) {
         Box(
@@ -482,13 +665,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         .fillMaxSize()
                         // Slide the live page only while swiping (page is static → no flicker).
                         .then(
-                            if (swipe.active) Modifier.graphicsLayer {
-                                translationX = swipe.offsetX.value
-                                // A touch of depth: the page eases back and dims a little as it leaves.
-                                val p = (kotlin.math.abs(swipe.offsetX.value) / swipe.widthPx).coerceIn(0f, 1f)
-                                scaleX = 1f - 0.04f * p; scaleY = 1f - 0.04f * p
-                                alpha = 1f - 0.30f * p
-                            } else Modifier,
+                            // Only moved, side by side with its neighbours (live pages beside it in the strip,
+                            // pictures for the rest): no scale and no fade, which would need an offscreen buffer.
+                            if (swipe.active) Modifier.graphicsLayer { translationX = swipe.x } else Modifier,
                         ),
                 ) {
                     if (tab != null) {
@@ -499,6 +678,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             onScroll = { dy, atTop ->
                                 scrollPulse.tryEmit(Unit)
                                 lastActive[0] = SystemClock.uptimeMillis()
+                                if (SystemClock.uptimeMillis() - lastSwitch[0] < 900) return@WebViewHost
                                 // Reset the accumulator when direction flips.
                                 if (dy != 0 && (dy > 0) != (scrollAcc[0] > 0f)) scrollAcc[0] = 0f
                                 scrollAcc[0] += dy
@@ -510,13 +690,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                     scrollAcc[0] < -32f -> minimized = false
                                 }
                             },
-                            // Start below the status bar so the top of a page is never hidden under it.
-                            modifier = Modifier.fillMaxSize().padding(top = statusInset, bottom = pageBottom),
+                            // Start below the status bar so the top of a page is never hidden under it. The room for
+                            // a pinned bar is each page's own, so the page coming in keeps its size.
+                            modifier = Modifier.fillMaxSize().padding(top = statusInset),
+                            prev = stripPrev,
+                            next = stripNext,
+                            bottomOf = { t -> if (t === tab) pageBottomPx else if (slimBarFor(t)) slimBottomPx else 0 },
                         )
-                        tab.restoredShot?.let { shot ->
-                            androidx.compose.foundation.Image(
-                                shot.asImageBitmap(), null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, alignment = Alignment.TopCenter,
+                        // The remembered picture over a page that is still loading; it fades once the page has drawn.
+                        val restored = latestNonNull(tab.restoredShot)
+                        AnimatedVisibility(tab.restoredShot != null, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut(tween(220))) {
+                            if (restored != null) androidx.compose.foundation.Image(
+                                remember(restored) { restored.asImageBitmap() }, null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize().padding(top = statusInset),
                             )
                         }
@@ -537,18 +723,40 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         }
                         tab.authPrompt?.let { AuthDialog(it) { tab.authPrompt = null } }
                         // The start page sits over a blank tab.
-                        if (tab.isBlank) {
-                            StartPage(
-                                bottomInset = bottomInset + 40.dp,
-                                bookmarks = store.library.bookmarks,
-                                onOpen = { tab.load(it) },
-                                onSearch = { omniOpen = true },
-                                onOpenLibrary = { libraryOpen = true },
-                                onOpenNewTab = { model.newTab(url = it, select = true, opener = tab) },
-                                feed = feed,
-                                backdrop = backdrop,
-                                modifier = Modifier.fillMaxSize(),
+                        // The margin under a page whose controls are pinned to the bottom (the slim bar sits on it):
+                        // part of that page, so it slides with it in a swipe instead of popping in or out on landing.
+                        listOf(stripPrev to -1, tab to 0, stripNext to 1).forEach { (t, side) ->
+                            if (t == null || (side != 0 && t === tab)) return@forEach
+                            val h = if (side == 0) pageBottom else if (slimBarFor(t)) navInset + BarMargin + 48.dp else 0.dp
+                            if (h > 0.dp) Box(
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(h)
+                                    .graphicsLayer { translationX = side * size.width }
+                                    .background(if (side == 0) pinnedColor else (t.pageColor ?: t.themeColor)?.let { Color(it) } ?: c.background),
                             )
+                        }
+                        // Start Pages are drawn live, like loaded web pages in the strip: the one in front, and the
+                        // Start Page of each neighbouring tab beside it (a screen to the left or right, moving with the
+                        // page during a swipe). Keyed by tab, so when a swipe lands the neighbour simply becomes the
+                        // front page: the same composition, nothing rebuilt or redrawn from scratch.
+                        startPageSlots(tab, stripPrev, stripNext).forEach { (t, side) ->
+                            androidx.compose.runtime.key(t.id) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { translationX = side * size.width }) {
+                                    StartPage(
+                                        // Room for the one-line bar (its pill and the round buttons) and a little air above it.
+                                bottomInset = navInset + BarMargin * 2 + OneLineBarHeight + 16.dp,
+                                        bookmarks = store.library.bookmarks,
+                                        onOpen = { t.load(it) },
+                                        onSearch = { omniOpen = true },
+                                        onOpenLibrary = { libraryOpen = true },
+                                        onOpenNewTab = { model.newTab(url = it, select = true, opener = t) },
+                                        feed = feed,
+                                        backdrop = backdrop,
+                                        // Clipped: its background wash must not spill over the page beside it.
+                                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                                        preview = side != 0,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -567,9 +775,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     .background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0.7f), Color.Transparent))),
             )
             // Soft wash behind the bottom chrome.
-            if (pageBottom > 0.dp) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(pageBottom).background(pinnedColor))
-            } else
+            // (The margin under a page with pinned controls belongs to that page: drawn with it in the moving box.)
+            if (pageBottom == 0.dp)
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -583,23 +790,32 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 BottomChrome(
                     tab = tab,
                     model = model,
-                    backdrop = if (slim) solid else backdrop,
+                    // Always the live glass; over a page with pinned controls its page colour is laid over it by the
+                    // bar's form (see flatColor), so changing between the two blends instead of switching.
+                    backdrop = backdrop,
+                    flatColor = {
+                        if (slim) pinnedColor
+                        else (if (swipe.x < 0f) swipe.nextTab else swipe.prevTab)?.let { n -> (n.pageColor ?: n.themeColor)?.let { Color(it) } } ?: pinnedColor
+                    },
                     slim = slim,
                     swipe = swipe,
-                    minimized = minimized && !homeMode,
+                    minimized = minimized || homeMode,
                     detach = detach,
+                    form = barForm,
                     chromeTint = tab.themeColor?.let { Color(it) },
                     // Tapping the single-line bar opens it up; tapping the open bar's address starts typing.
                     onOpenOmni = { if (minimized && !homeMode) { openedByTap = true; minimized = false } else omniOpen = true },
                     onOpenTabs = {
-                        snapper[0]?.invoke()
-                        tab.capture()
+                        // The screen copy (asynchronous, on the GPU) gives the card its picture. Drawing the page in
+                        // software here took a whole frame or two right as the switcher opened: only without a copier.
+                        val copy = snapper[0]
+                        if (copy != null) copy() else tab.capture()
                         model.switcherOpen = true
                     },
                     onNewTab = { model.newTab(select = true) },
                     onHold = { held = it },
                     onSwipeBegin = { withinGroup -> beginSwipe(withinGroup) },
-                    onSwipeTab = { dir -> keepBarOnSwitch = true; model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
+                    onSwipeTab = { dir -> keepBarOnSwitch = true; landChrome(dir); model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
                     onHide = { if (store.settings.barSwipeHide) chromeHidden = true },
                     modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
@@ -608,7 +824,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         alpha = (1f - h * 1.2f).coerceIn(0f, 1f)
                     },
                 )
-                if (hideP.value > 0.02f || chromeHidden) {
+                // Read through a derived state: the screen recomposes when the handle comes or goes, not on
+                // every frame of the hide spring (the bar's own movement is read in its graphics layer).
+                if (handleShown.value || chromeHidden) {
                     ChromeHandle(
                         visible = chromeHidden,
                         backdrop = backdrop,
@@ -616,19 +834,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
-                HomeSearchBar(
-                    tab = tab,
-                    feed = feed,
-                    model = model,
-                    swipe = swipe,
-                    backdrop = backdrop,
-                    detach = detach,
-                    onBegin = { withinGroup -> beginSwipe(withinGroup) },
-                    onSwipeTab = { dir -> keepBarOnSwitch = true; model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
-                    onOpenOmni = { omniOpen = true },
-                    // The menu is glass: left in place, this bar would show through it.
-                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = underMenu },
-                )
+                // (The Start Page has no separate search bar any more: its bar is the same one-line bar, above.)
             }
 
             // Find-on-page bar, at the top.
@@ -680,8 +886,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
 
         // Site permission prompt (camera / mic / location).
-        AnimatedVisibility(sitePrompt != null, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
-            if (sitePrompt != null) SitePromptDialog(sitePrompt, backdrop) { tab?.sitePrompt = null }
+        // While it fades out it keeps showing the question it asked, and takes no second answer.
+        val shownPrompt = latestNonNull(sitePrompt)
+        AnimatedVisibility(sitePrompt != null, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110)),
+            modifier = Modifier.blockTouches(sitePrompt == null)) {
+            if (shownPrompt != null) SitePromptDialog(shownPrompt, backdrop) { tab?.sitePrompt = null }
         }
         AnimatedVisibility(recentOpen, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
             RecentlyClosedDialog(model.recentlyClosed.toList(), backdrop, onOpen = { model.reopenClosed(it) }) { recentOpen = false }
@@ -748,13 +957,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         }
 
-        // Long-press link menu.
+        // Long-press link menu. It keeps showing its link while it shrinks away (and takes no taps then).
+        val shownLink = latestNonNull(linkUrl)
         AnimatedVisibility(
             linkUrl != null,
             enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 440f), initialScale = 0.9f),
             exit = fadeOut(tween(120)) + scaleOut(tween(130), targetScale = 0.92f),
+            modifier = Modifier.blockTouches(linkUrl == null),
         ) {
-            if (linkUrl != null) {
+            if (shownLink != null) {
+                val linkUrl = shownLink
                 LinkContextMenu(
                     url = linkUrl,
                     backdrop = backdrop,
@@ -932,7 +1144,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     StartupDialogs(model)
     // The browser's own password manager: "Save password?" after a sign-in, "Fill" when a saved one fits the form.
     val pwTab = model.current
-    var pickLogin by remember { mutableStateOf<List<com.example.liquidsurf.data.SavedLogin>?>(null) }
     pwTab?.passwordSave?.let { offer ->
         val context = androidx.compose.ui.platform.LocalContext.current
         androidx.compose.material3.AlertDialog(
@@ -955,35 +1166,26 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             },
         )
     }
-    if (pwTab?.passwordSave == null) pwTab?.passwordFill?.let { found ->
-        UndoBar(
-            backdrop = backdrop, closedKey = found.first().id,
-            onUndo = { pickLogin = found },
-            onDismiss = { pwTab.passwordFill = null },
-            message = "Saved logins",
-            detail = if (found.size == 1) listOf(found.first().username, found.first().host).filter { it.isNotBlank() }.joinToString(" · ") else "${found.size} accounts for this site",
-            action = "Choose", millis = 8_000, atTop = true, closable = true,
-        )
-    }
-    pickLogin?.let { options ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { pickLogin = null },
-            title = { androidx.compose.material3.Text("Fill with") },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    options.forEach { login ->
-                        androidx.compose.material3.Text(
-                            login.username.ifBlank { login.host }, color = c.label,
-                            modifier = Modifier.fillMaxWidth().clickable { pickLogin = null; pwTab?.fillPassword(login) }.padding(vertical = 12.dp),
-                        )
-                    }
-                    androidx.compose.material3.Text(
-                        "Suggest a Strong Password", color = c.accent,
-                        modifier = Modifier.fillMaxWidth().clickable { pickLogin = null; pwTab?.suggestPassword(com.example.liquidsurf.data.PasswordStore.generate()) }.padding(vertical = 12.dp),
-                    )
-                }
+    // Saved logins for the focused sign-in field: a list right under it (above it near the keyboard).
+    if (pwTab != null) {
+        androidx.activity.compose.BackHandler(enabled = pwTab.passwordFill != null && pwTab.passwordField != null) {
+            pwTab.closePasswordList()
+        }
+        PasswordDropdown(
+            logins = pwTab.passwordFill.takeIf { pwTab.passwordSave == null && !overlayActive && !model.switcherOpen && !settingsOpen },
+            field = pwTab.passwordField,
+            webOrigin = {
+                val at = IntArray(2).also { pwTab.webView.getLocationInWindow(it) }
+                androidx.compose.ui.geometry.Offset(at[0].toFloat(), at[1].toFloat())
             },
-            confirmButton = { androidx.compose.material3.TextButton({ pickLogin = null }) { androidx.compose.material3.Text("Cancel", color = c.secondaryLabel) } },
+            backdrop = backdrop,
+            onPick = { login -> pwTab.fillPassword(login) },
+            onSuggest = { pwTab.suggestPassword(com.example.liquidsurf.data.PasswordStore.generate()) },
+            onManage = { pwTab.passwordFill = null; settingsPage = "passwords"; settingsOpen = true },
+            typed = pwTab.passwordTyped,
+            onPasswordField = pwTab.passwordFocusIsPassword,
+            signUp = pwTab.passwordFormIsSignUp,
+            onDismiss = { pwTab.closePasswordList() },
         )
     }
     // A pop-up we held back: say so, with a way to open it anyway.
@@ -1073,17 +1275,27 @@ internal fun WebViewHost(
     bgArgb: Int,
     onScroll: (dy: Int, atTop: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    prev: BrowserTab? = null,
+    next: BrowserTab? = null,
+    bottomOf: (BrowserTab) -> Int = { 0 },
 ) {
     val applied = remember(tab) { intArrayOf(0, 0, 0) }   // [bg, accent, set?]
     AndroidView(
-        modifier = modifier,
-        factory = { ctx -> FrameLayout(ctx) },
-        update = { container ->
-            // Paint the host and WebView in the theme background so pages don't flash white
-            // before their first frame. Only touch the views when the colour actually changes —
-            // setBackgroundColor invalidates the WebView, and this block runs on every recompose.
+        // Three pages wide, the front one in the middle (on screen); the loaded neighbours wait at the sides.
+        modifier = modifier.layout { m, cs ->
+            val w = cs.maxWidth
+            if (w == androidx.compose.ui.unit.Constraints.Infinity) {
+                val p = m.measure(cs); return@layout layout(p.width, p.height) { p.place(0, 0) }
+            }
+            val p = m.measure(cs.copy(minWidth = w * 3, maxWidth = w * 3))
+            layout(w, p.height) { p.place(-w, 0) }
+        },
+        factory = { ctx -> TabStrip(ctx) },
+        update = { strip ->
+            // Paint the host in the theme background so pages don't flash white before their first frame. Only
+            // touch the views when the colour actually changes: this block runs on every recompose.
             if (applied[2] == 0 || applied[0] != bgArgb) {
-                container.setBackgroundColor(bgArgb)
+                strip.setBackgroundColor(bgArgb)
                 applied[0] = bgArgb
             }
             if (tab.themeBackground != bgArgb) tab.themeBackground = bgArgb
@@ -1092,17 +1304,12 @@ internal fun WebViewHost(
                 applied[1] = accentArgb
             }
             applied[2] = 1
-            // Each tab carries its own SwipeRefreshLayout (holding its WebView); we swap the
-            // whole layout so the WebView is never re-parented and always stays measured.
-            if (container.getChildAt(0) !== tab.refreshLayout) {
-                (tab.refreshLayout.parent as? ViewGroup)?.removeView(tab.refreshLayout)
-                // Add the new page on top first, then drop the old one — never an empty frame in between.
-                container.addView(
-                    tab.refreshLayout,
-                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-                )
-                for (k in container.childCount - 2 downTo 0) container.removeViewAt(k)
-            }
+            // Each tab carries its own SwipeRefreshLayout (holding its WebView). The front one and its loaded
+            // neighbours stay in the strip and are only moved: never re-parented, never resized.
+            strip.hold(TabStrip.placements(tab, prev, next, bottomOf))
+            // Only the page in front reports its scrolling (it moves the bar).
+            prev?.takeIf { it !== tab }?.webView?.setOnScrollChangeListener(null)
+            next?.takeIf { it !== tab }?.webView?.setOnScrollChangeListener(null)
             if (!tab.loading && tab.refreshLayout.isRefreshing) tab.refreshLayout.isRefreshing = false
         },
     )
@@ -1320,7 +1527,8 @@ private const val PINNED_BOTTOM_JS = """
   var e=document.elementFromPoint(w*xs[i],ys[j]);
   while(e&&e!==b&&e!==d){
    if(e.tagName==='VIDEO'){var v=e.getBoundingClientRect();if(v.width>w*0.8&&v.height>h*0.5)return 'yes';}
-   if(getComputedStyle(e).position==='fixed'){
+   var pos=getComputedStyle(e).position;
+   if(pos==='fixed'||pos==='sticky'){
     var f=e.getBoundingClientRect(),atBottom=f.bottom>h-8,wide=f.width>w*0.8;
     if(atBottom&&wide&&f.height>28&&f.height<h*0.4)return 'yes';
     if(atBottom&&wide&&f.height>h*0.9&&!scrolls)return 'yes';
@@ -1328,7 +1536,60 @@ private const val PINNED_BOTTOM_JS = """
    e=e.parentElement;
   }
  }
+ // Bottom navigation bars that aren't found by the points above (e.g. YouTube's Home / Shorts / You bar, which
+ // can sit in a sticky or fixed container): wide, short, fixed or sticky, touching the bottom.
+ var navs=document.querySelectorAll('ytm-pivot-bar-renderer,nav,footer,[role=navigation],[role=tablist]');
+ for(var n=0;n<navs.length;n++){var q=navs[n],r2=q.getBoundingClientRect();if(r2.bottom<h-8||r2.width<w*0.8||r2.height<28||r2.height>h*0.4)continue;
+  var x=q;while(x&&x!==b&&x!==d){var p=getComputedStyle(x).position;if(p==='fixed'||p==='sticky')return 'yes';x=x.parentElement;}}
  return 'no';
 }catch(e){return 'no'}})()
 """
+
+/**
+ * The Start Pages to draw live: the front tab's (side 0) when it is on the Start Page, and each neighbour's
+ * (side -1 / +1) that is. Web pages are not here: they live in the tab strip.
+ */
+internal fun startPageSlots(front: BrowserTab, prev: BrowserTab?, next: BrowserTab?): List<Pair<BrowserTab, Int>> = buildList {
+    if (prev != null && prev !== front && prev.isBlank) add(prev to -1)
+    if (front.isBlank) add(front to 0)
+    if (next != null && next !== front && next !== prev && next.isBlank) add(next to 1)
+}
+
+/**
+ * A tab's bar form: [home] the Start Page; otherwise [folded] (mini), lower and slimmer when its controls are
+ * [pinned] to the bottom with [slimOnPinned] on, or with [compact] on (ultra-mini); the floating Back circle when
+ * folded, [canGoBack] and [floatingBack].
+ */
+internal fun tabBarForm(home: Boolean, folded: Boolean, pinned: Boolean, slimOnPinned: Boolean, compact: Boolean, canGoBack: Boolean, floatingBack: Boolean): BarForm {
+    // The Start Page's bar is one line, like the folded web bar: its search field in the pill and the round
+    // menu button (•••) on the left where a page's Back button is.
+    val f = folded || home
+    val low = !home && ((pinned && slimOnPinned) || compact) && f
+    val back = home || (canGoBack && f && floatingBack)
+    // The slim bar's flat page-colour glass, over a page with pinned controls (folded or not, as before).
+    val solid = pinned && !home && slimOnPinned
+    return BarForm(if (home) 1f else 0f, if (f) 1f else 0f, if (low) 1f else 0f, if (back) 1f else 0f, if (solid) 1f else 0f)
+}
+
+/**
+ * The bar a tab arrives with when a swipe lands on it: its own remembered fold ([storedFold], or the bar as it is,
+ * [current], for a tab never shown) and its pinned state (unknown counts as not pinned, as its form was computed).
+ */
+internal fun landedBar(storedFold: Boolean?, storedPinned: Boolean?, current: Boolean): Pair<Boolean, Boolean> =
+    (storedFold ?: current) to (storedPinned == true)
+
+/**
+ * One answer of the pinned-controls check for a tab: "yes" pins at once; going back to unpinned takes several
+ * clear "no"s in a row (2 for a tab never pinned, 5 for a pinned one), and none count while the page loads, so a
+ * page changing screens doesn't make the bar flip. Returns the new state (null = unchanged/unknown) and the misses.
+ */
+internal fun nextPinned(current: Boolean?, answer: String?, loading: Boolean, misses: Int): Pair<Boolean?, Int> = when {
+    answer == null -> current to misses
+    answer.contains("yes") -> true to 0
+    answer.contains("no") && !loading -> {
+        val m = misses + 1
+        if (m >= (if (current == true) 5 else 2)) false to 0 else current to m
+    }
+    else -> current to misses
+}
 

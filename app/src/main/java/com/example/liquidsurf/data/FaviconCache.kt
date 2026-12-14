@@ -13,8 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A tiny on-disk cache of site favicons, keyed by host, so bookmarks, history and the
- * start page can show the real icon — offline, with no network favicon service.
- * Icons are captured from live tabs as pages load.
+ * start page can show the real icon offline. Icons are captured from live tabs as pages load;
+ * for a tile that needs a sharper one, [ensure] asks the site itself (its declared icons and the
+ * usual locations) and, if those are small or missing, Google's favicon service (s2) with the host.
  */
 object FaviconCache {
     private val mem = ConcurrentHashMap<String, Bitmap>()

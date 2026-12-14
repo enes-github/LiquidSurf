@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -152,7 +151,7 @@ fun LibrarySheet(
                     textStyle = AppTheme.type.callout.copy(color = c.label),
                     cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner ->
-                        if (query.isEmpty()) Text(when (tab) { 0 -> "Search bookmarks"; 1 -> "Search reading list"; else -> "Search history" }, style = AppTheme.type.callout, color = c.tertiaryLabel, maxLines = 1)
+                        if (query.isEmpty()) Text(when (tab) { 0 -> "Search bookmarks"; 1 -> "Search reading list"; 3 -> "Search devices"; else -> "Search history" }, style = AppTheme.type.callout, color = c.tertiaryLabel, maxLines = 1)
                         inner()
                     },
                 )
@@ -175,13 +174,17 @@ fun LibrarySheet(
                     onMenu = { b ->
                         sheet = b.title to (pageActions(b.url) + listOf(
                             SheetAction("Edit", Icons.Rounded.Edit) { editing = b },
-                            SheetAction("Remove Bookmark", Icons.Rounded.Close, danger = true) { library.removeBookmark(b) },
+                            SheetAction("Remove Bookmark", Icons.Rounded.Close, danger = true) {
+                                Confirm.ask("Remove Bookmark?", "It is removed from your bookmarks on every device.", "Remove") { library.removeBookmark(b) }
+                            },
                         ))
                     },
                     onFolderMenu = { name, leave ->
                         sheet = name to listOf(
                             SheetAction("Rename", Icons.Rounded.Edit) { naming = Triple("Rename Folder", name) { to -> library.renameFolder(name, to); leave() } },
-                            SheetAction("Delete Folder", Icons.Rounded.Close, danger = true) { library.deleteFolder(name); leave() },
+                            SheetAction("Delete Folder", Icons.Rounded.Close, danger = true) {
+                                Confirm.ask("Delete Folder?", "The folder goes; its bookmarks stay, outside any folder.", "Delete") { library.deleteFolder(name); leave() }
+                            },
                         )
                     },
                     onNewFolder = { naming = Triple("New Folder", "") { name -> library.addFolder(name) } },
@@ -197,7 +200,7 @@ fun LibrarySheet(
                     LazyColumn(Modifier.fillMaxSize()) {
                         groups.forEach { (device, tabs) ->
                             item(key = "h-" + device.id) {
-                                Text(device.name, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
+                                androidx.compose.material3.Text(device.name, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
                                     modifier = Modifier.padding(start = Gutter, top = 14.dp, bottom = 4.dp))
                             }
                             items(tabs.size, key = { device.id + "-" + it }) { index ->
@@ -215,8 +218,10 @@ fun LibrarySheet(
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(shown, key = { it.url }) { b ->
-                            LibraryRow(title = b.title, url = b.url, onOpen = { onOpen(b.url) }, onDelete = { library.removeReading(b) },
-                                onHold = { sheet = b.title to (pageActions(b.url) + SheetAction("Remove", Icons.Rounded.Close, danger = true) { library.removeReading(b) }) })
+                            LibraryRow(title = b.title, url = b.url, onOpen = { onOpen(b.url) }, onDelete = { Confirm.ask("Remove from Reading List?", "The copy saved for reading offline is deleted too.", "Remove") { library.removeReading(b) } },
+                                onHold = { sheet = b.title to (pageActions(b.url) + SheetAction("Remove", Icons.Rounded.Close, danger = true) {
+                                Confirm.ask("Remove from Reading List?", "The copy saved for reading offline is deleted too.", "Remove") { library.removeReading(b) }
+                            }) })
                         }
                         item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
                     }
@@ -230,6 +235,7 @@ fun LibrarySheet(
                     val locale = java.util.Locale.forLanguageTag(LocalLang.current)
                     val clock = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
                     val days = shown.groupBy { historyDay(it.time, locale) }
+                    val lang = LocalLang.current
                     fun key(h: com.example.liquidsurf.data.HistoryEntry) = h.url + h.time
                     fun toggle(h: com.example.liquidsurf.data.HistoryEntry) { chosen = if (key(h) in chosen) chosen - key(h) else chosen + key(h) }
                     if (chosen.isNotEmpty()) {
@@ -238,8 +244,11 @@ fun LibrarySheet(
                             androidx.compose.material3.Text("${chosen.size}", style = AppTheme.type.headline, color = c.label,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
                             Text("Delete", style = AppTheme.type.headline, color = Color(0xFFFF453A), modifier = Modifier.clip(CircleShape).clickable {
-                                library.history.filter { key(it) in chosen }.forEach(library::removeHistory)
-                                chosen = emptySet()
+                                val gone = library.history.filter { key(it) in chosen }
+                                Confirm.ask("Delete from History?", I18n.fmt("{n} visits are deleted from your history on every device.", lang, "n" to gone.size), "Delete") {
+                                    gone.forEach(library::removeHistory)
+                                    chosen = emptySet()
+                                }
                             }.padding(8.dp))
                         }
                     }
@@ -254,7 +263,7 @@ fun LibrarySheet(
                                     title = h.title,
                                     url = h.url,
                                     onOpen = { if (chosen.isEmpty()) onOpen(h.url) else toggle(h) },
-                                    onDelete = if (chosen.isEmpty()) ({ library.removeHistory(h) }) else null,
+                                    onDelete = if (chosen.isEmpty()) ({ Confirm.ask("Delete from History?", "This visit is deleted from your history on every device.", "Delete") { library.removeHistory(h) } }) else null,
                                     time = clock.format(java.util.Date(h.time)),
                                     onHold = { toggle(h) },
                                     picked = if (chosen.isEmpty()) null else key(h) in chosen,
@@ -477,7 +486,7 @@ private fun LibraryRow(
         SiteIcon(url, Modifier.size(38.dp), corner = 9.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(
+            androidx.compose.material3.Text(
                 title.ifBlank { displayHost(url) },
                 style = AppTheme.type.callout,
                 color = c.label,

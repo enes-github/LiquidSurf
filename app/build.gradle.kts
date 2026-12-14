@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
-        versionCode = 23
-        versionName = "1.5.2"
+        versionCode = 24
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,6 +65,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // Unit tests see the app's resources and merged manifest (Robolectric renders the Compose screens with them).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -88,6 +92,11 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")   // the real JSON classes for unit tests
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")   // Dispatchers.setMain for sync tests
+    testImplementation("org.robolectric:robolectric:4.16")   // Android framework (SharedPreferences, SQLite, Uri, Xml) on the JVM for unit tests
+    testImplementation("org.mockito:mockito-core:5.14.2")   // stands in for engine objects Android only builds itself (WebResourceError, HitTestResult)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)   // Compose screens rendered under Robolectric
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -96,4 +105,19 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.7.0")
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// Unit-test coverage: Robolectric loads app classes through its own class loader, which JaCoCo skips unless told
+// (AGP adds its JaCoCo agent with inclnolocationclasses=false and no option to change it).
+tasks.withType<Test>().configureEach {
+    doFirst {
+        fun fix(arg: String) =
+            if (arg.startsWith("-javaagent:") && "jacocoagent" in arg && "inclnolocationclasses=false" in arg)
+                arg.replace("inclnolocationclasses=false", "inclnolocationclasses=true") + ",excludes=jdk.internal.*"
+            else arg
+        jvmArgs = jvmArgs.orEmpty().map(::fix)
+        val providers = jvmArgumentProviders.toList()
+        jvmArgumentProviders.clear()
+        providers.forEach { p -> jvmArgumentProviders.add(CommandLineArgumentProvider { p.asArguments().map(::fix) }) }
+    }
 }

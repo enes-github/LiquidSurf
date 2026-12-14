@@ -8,12 +8,9 @@ object SiteNames {
     fun site(host: String): String {
         val h = host.lowercase().removePrefix("www.")
         if (isIp(h)) return h
-        val p = h.split('.')
-        if (p.size <= 2) return h
         // Different products that happen to share a domain stay apart.
-        if (p.takeLast(2).joinToString(".") == "google.com") return h
-        val n = if (p[p.size - 2] in setOf("co", "com", "net", "org", "gov", "edu") && p.last().length == 2) 3 else 2
-        return p.takeLast(n).joinToString(".")
+        if (h.endsWith(".google.com")) return h
+        return Domains.registrable(h)
     }
 
     /** "en.wikipedia.org" → "Wikipedia", "news.google.com" → "News", an IP address stays as it is. */

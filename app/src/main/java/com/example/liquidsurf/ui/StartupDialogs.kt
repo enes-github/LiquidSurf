@@ -1,5 +1,9 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +93,7 @@ fun StartupDialogs(model: BrowserModel) {
 }
 
 /** Raise this, and rewrite the dialog below, with each update that has something to show. */
-private const val NEWS_VERSION = "1.5.0"
+private const val NEWS_VERSION = "1.6.0"
 
 @Composable
 private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
@@ -102,30 +106,77 @@ private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
 
 @Composable
 internal fun WhatsNewDialog(onClose: () -> Unit) {
+    // A full-screen page (as in LiquidTube): the title stays at the top and Continue at the bottom; the sections
+    // between them scroll, their lower edge fading out while there is more below.
     val c = AppTheme.colors
-    PromptCard(onDismiss = onClose) {
-        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-            Text("What's New", style = AppTheme.type.title2, color = c.label)
-            Spacer(Modifier.height(14.dp))
-            NewsPicture(com.example.liquidsurf.R.drawable.news_passwords)
-            Spacer(Modifier.height(14.dp))
-            Text("Passwords, kept by LiquidSurf", style = AppTheme.type.headline, color = c.label)
-            Spacer(Modifier.height(4.dp))
-            Text("It offers to save your sign-ins, fills the one you used last, and imports the .csv from Google Password Manager or Chrome. Locked with a key that never leaves your devices, and you can sync them between your devices, end to end encrypted. Settings → Autofill & Passwords.",
-                style = AppTheme.type.subhead, color = c.secondaryLabel)
-            Spacer(Modifier.height(22.dp))
-            NewsPicture(com.example.liquidsurf.R.drawable.news_slim_bar)
-            Spacer(Modifier.height(14.dp))
-            Text("Out of the way of page controls", style = AppTheme.type.headline, color = c.label)
-            Spacer(Modifier.height(4.dp))
-            Text("On players and web apps the toolbar takes the website's own colour, and no longer jumps back to full size when you switch tabs.",
-                style = AppTheme.type.subhead, color = c.secondaryLabel)
+    Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(if (c.isDark) c.background else c.elevated).systemBarsPadding().padding(horizontal = 22.dp)) {
+            Text("What's New", style = AppTheme.type.largeTitle, color = c.label, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        if (scroll.canScrollForward) {
+                            val f = 48.dp.toPx()
+                            drawRect(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = size.height - f, endY = size.height),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - f),
+                                size = androidx.compose.ui.geometry.Size(size.width, f), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut,
+                            )
+                        }
+                    }
+                    .verticalScroll(scroll),
+            ) {
+                NewsSection(com.example.liquidsurf.R.drawable.news_start_bar, "One line on the Start Page",
+                    "The Start Page bar is a single line now: ••• for the menu on the left, the search field in the middle and Tabs on the right.")
+                NewsText("A smoother bar between pages",
+                    "When you swipe the address bar between the Start Page and websites, the bar changes shape with your finger, whether it is full, folded, or the slim bar of video sites.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_search_card, "One search card",
+                    "Your recent sites and the suggestions share one frosted card. It no longer jumps while you type, and your typing always goes into the field.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_desktop_site, "Desktop sites that stay desktop",
+                    "Request Desktop Site now really opens the desktop version, zoomed out so you see the whole page.")
+                NewsText("Passwords where you need them",
+                    "Saved sign-ins appear right under the field you tap, the one you used last first. Passwords shows each site's icon and has a search.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_confirm, "Asks before it deletes",
+                    "Deleting, closing many tabs, signing out and resets ask you first.")
+                NewsText("Smoother colours and many fixes",
+                    "Changing the background, accent or theme fades gently. Plus clearer menus in Turkish, German and Spanish, and many small fixes.")
+                Spacer(Modifier.height(12.dp))
+            }
+            Box(
+                Modifier.padding(top = 10.dp, bottom = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(c.accent).bounceClick(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) { Text("Continue", style = AppTheme.type.headline, color = Color.White) }
         }
-        Spacer(Modifier.height(18.dp))
-        Box(
-            Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(12.dp)).background(c.accent).bounceClick(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) { Text("Continue", style = AppTheme.type.headline, color = Color.White) }
+    }
+}
+
+/** A section of What's New without a picture. */
+@Composable
+private fun NewsText(title: String, body: String) {
+    val c = AppTheme.colors
+    Column(Modifier.padding(bottom = 26.dp)) {
+        Text(title, style = AppTheme.type.title3.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.label)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = AppTheme.type.subhead, color = c.secondaryLabel)
+    }
+}
+
+/** One section of What's New: a screenshot, a title and a plain explanation. */
+@Composable
+private fun NewsSection(@androidx.annotation.DrawableRes image: Int, title: String, body: String) {
+    val c = AppTheme.colors
+    Column(Modifier.padding(bottom = 26.dp)) {
+        NewsPicture(image)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = AppTheme.type.title3.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.label)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = AppTheme.type.subhead, color = c.secondaryLabel)
     }
 }
 

@@ -13,16 +13,22 @@ object PrivateLock {
 object CookieUtil {
     /** Expire every cookie we can see for [host] (and its www. variant). */
     fun clearFor(host: String) {
+        val hosts = listOf(host, "www.$host", host.removePrefix("www.")).distinct()
+        // With a current engine each cookie is described (domain, path, Secure), so __Host-/__Secure- cookies and
+        // the ones on a path are deleted exactly. The jar is the one of the profile in use.
+        if (PrivateProfile.siteCookies && runCatching { PrivateProfile.clearSites(hosts) }.isSuccess) return
         runCatching {
-            val cm = CookieManager.getInstance()
-            for (h in listOf(host, "www.$host", host.removePrefix("www."))) {
+            val cm = PrivateProfile.jar(false)
+            for (h in hosts) {
                 for (scheme in listOf("https", "http")) {
                     val url = "$scheme://$h"
                     cm.getCookie(url)?.split(';')?.forEach { c ->
                         val name = c.substringBefore('=').trim()
                         if (name.isNotEmpty()) {
-                            cm.setCookie(url, "$name=; Max-Age=0; Path=/")
-                            cm.setCookie(url, "$name=; Max-Age=0; Path=/; Domain=.${h.removePrefix("www.")}")
+                            // Prefixed cookies can only be overwritten by a Secure line (and __Host- never with a Domain).
+                            val secure = if (scheme == "https" && (name.startsWith("__Secure-") || name.startsWith("__Host-"))) "; Secure" else ""
+                            cm.setCookie(url, "$name=; Max-Age=0; Path=/$secure")
+                            if (!name.startsWith("__Host-")) cm.setCookie(url, "$name=; Max-Age=0; Path=/; Domain=.${h.removePrefix("www.")}$secure")
                         }
                     }
                 }

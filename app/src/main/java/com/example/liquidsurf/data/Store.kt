@@ -23,7 +23,10 @@ class BrowserStore(context: Context) {
     private val data = Profiles.data(context, profile)
     val library = Library(context.applicationContext, data, Profiles.database(profile))
     val session = Session(data)
-    val favorites = FavoritesStore(prefs)
+    val favorites = FavoritesStore(prefs).also { f ->
+        val app = context.applicationContext
+        f.onChange = { runCatching { com.example.liquidsurf.SearchWidget.refresh(app) } }
+    }
     // Only the main profile syncs, whichever one is on screen.
     val sync = SyncManager(context.applicationContext, if (profile.isEmpty()) library else Library(context.applicationContext, prefs), favorites, settings, prefs)
     init {
@@ -114,8 +117,33 @@ private val SYNCED = setOf(
     "site_defaults",
 )
 
+/**
+ * What each synced setting must look like: its type ('b', 'i', 's') and, for numbers, the values the app uses.
+ * A record from another device that doesn't fit is skipped (a wrong type stored here would crash every start).
+ */
+private val SYNCED_INTS = mapOf(
+    "themeMode" to 0..2, "accentIndex" to 0..63, "searchEngine" to 0..16, "textZoom" to 50..200, "glassClarity" to 0..2,
+    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "newTabMode" to 0..1, "startFavRows" to 0..16,
+    "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
+    "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
+)
+private val SYNCED_STRINGS = setOf("customSearch", "homepage", "translateLang", "newsProvider", "newsTopics", "site_perms", "site_defaults")
+
+internal fun syncedType(name: String): Char = when (name) { in SYNCED_INTS -> 'i'; in SYNCED_STRINGS -> 's'; else -> 'b' }
+
 /** themeMode: 0 = follow system, 1 = light, 2 = dark. */
 class AppSettings(private val prefs: SharedPreferences) {
+    // A setting stored with the wrong type (an older version took one from a bad sync record) would make every
+    // read below throw at start; such a value is unusable anyway, so it goes back to its default.
+    init {
+        val all = prefs.all
+        val wrong = SYNCED.filter { name ->
+            val v = all[name] ?: return@filter false
+            when (syncedType(name)) { 'i' -> v !is Int; 's' -> v !is String; else -> v !is Boolean }
+        }
+        if (wrong.isNotEmpty()) prefs.edit().apply { wrong.forEach { remove(it) } }.commit()
+    }
+
     var themeMode by mutableStateOf(prefs.getInt("themeMode", 0)); private set
     var accentIndex by mutableStateOf(prefs.getInt("accentIndex", 0)); private set
     var glassRefraction by mutableStateOf(prefs.getBoolean("glassRefraction", true)); private set
@@ -232,15 +260,21 @@ class AppSettings(private val prefs: SharedPreferences) {
         if (records.isEmpty()) return
         val edit = prefs.edit()
         for (r in records) {
-            val name = r.getString("key")
+            val name = r.optString("key")
             if (name !in SYNCED || r.optBoolean("deleted")) continue
-            val value = r.getJSONObject("value")
-            when (value.getString("t")) {
-                "b" -> edit.putBoolean(name, value.getBoolean("v"))
-                "i" -> edit.putInt(name, value.getInt("v"))
-                "l" -> edit.putLong(name, value.getLong("v"))
-                "s" -> edit.putString(name, value.getString("v"))
+            val value = r.optJSONObject("value")
+            val v = value?.opt("v")
+            // Only the type this setting has, and only a value the app can show; anything else is left out.
+            val ok = when (value?.optString("t")?.singleOrNull()?.takeIf { it == syncedType(name) }) {
+                'b' -> (v as? Boolean)?.let { edit.putBoolean(name, it) } != null
+                'i' -> (v as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() && it.toInt() in SYNCED_INTS.getValue(name) }
+                    ?.let { edit.putInt(name, it.toInt()) } != null
+                // Searches go to the custom address: it must be a web address, never a script.
+                's' -> (v as? String)?.takeIf { name != "customSearch" || it.isBlank() || com.example.liquidsurf.web.isWebUrl(it) }
+                    ?.let { edit.putString(name, it) } != null
+                else -> false
             }
+            if (!ok) android.util.Log.w("LiquidSurf", "Synced setting $name skipped: not a value this app uses")
         }
         edit.apply()
         val language = appLanguage
@@ -538,10 +572,36 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
         if (history.firstOrNull()?.url == url) return
         // A redirect hop can report "about:blank" as the page title — don't keep that as a name.
         val t = if (title.startsWith("about:")) "" else title
-        val visit = HistoryEntry(url, t, System.currentTimeMillis())
+        // The engine's own error pages aren't places you've been.
+        if (t.trim() in ERROR_TITLES) return
+        val now = System.currentTimeMillis()
+        // Visiting the same page again soon after replaces the earlier visit instead of listing it twice.
+        repeatOf(history, url, t, now)?.let { i -> visits.remove(history.removeAt(i)) }
+        val visit = HistoryEntry(url, t, now)
         history.add(0, visit)
         while (history.size > HISTORY_CAP) history.removeAt(history.lastIndex)
         visits.add(visit)
+    }
+
+    companion object {
+        /** Titles of the web engine's error pages (never kept in history). */
+        val ERROR_TITLES = setOf("Can't connect", "Can’t connect", "Webpage not available", "This site can't be reached", "This site can’t be reached", "No internet")
+
+        /**
+         * The index of a recent visit that [url] repeats: the same address within 30 minutes, or the same page title on
+         * the same site within 2 minutes (one page reached by slightly different addresses). Only the newest 50 are looked at.
+         */
+        fun repeatOf(history: List<HistoryEntry>, url: String, title: String, now: Long): Int? {
+            val host = runCatching { android.net.Uri.parse(url).host }.getOrNull()
+            history.take(50).forEachIndexed { i, h ->
+                val age = now - h.time
+                if (age < 0 || age > 30 * 60_000L) return@forEachIndexed
+                if (h.url == url) return i
+                if (title.isNotBlank() && h.title == title && age <= 2 * 60_000L && host != null &&
+                    runCatching { android.net.Uri.parse(h.url).host }.getOrNull() == host) return i
+            }
+            return null
+        }
     }
 
     /** Drop the newest visit of an address that turned out to be only a redirect. */
@@ -589,8 +649,10 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
     fun renameFolder(from: String, to: String) {
         val clean = to.trim()
         if (clean.isEmpty() || clean == from) return
-        for (i in bookmarks.indices) if (bookmarks[i].folder == from) bookmarks[i] = bookmarks[i].copy(folder = clean)
-        if (emptyFolders.remove(from)) emptyFolders.add(clean)
+        // Onto another folder's name (in any case): the two become one, under the existing spelling.
+        val target = folders().firstOrNull { it != from && it.equals(clean, ignoreCase = true) } ?: clean
+        for (i in bookmarks.indices) if (bookmarks[i].folder == from) bookmarks[i] = bookmarks[i].copy(folder = target)
+        if (emptyFolders.remove(from) && target !in emptyFolders) emptyFolders.add(target)
         saveBookmarks(); saveFolders()
     }
 
@@ -703,14 +765,15 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
             val fresh = ArrayList<String>()
             val gone = HashSet<String>()
             for (r in records) {
-                if (r.optBoolean("deleted")) gone += r.getString("key")
-                else r.getJSONObject("value").let {
-                    val url = it.getString("u")
-                    val old = byUrl[url]
-                    if (old == null) fresh += url
-                    // A device without folders sends none: keep the one it has here.
-                    byUrl[url] = Bookmark(url, it.optString("t"), it.optLong("d"), if (it.has("f")) it.optString("f") else old?.folder)
-                }
+                if (r.optBoolean("deleted")) { gone += r.optString("key"); continue }
+                val it = r.optJSONObject("value")
+                val url = it?.optString("u").orEmpty()
+                // A record without a web address can't be opened: left out, the rest still arrive.
+                if (it == null || !com.example.liquidsurf.web.isWebUrl(url)) { android.util.Log.w("LiquidSurf", "Synced page skipped: no web address"); continue }
+                val old = byUrl[url]
+                if (old == null) fresh += url
+                // A device without folders sends none: keep the one it has here.
+                byUrl[url] = Bookmark(url, it.optString("t"), it.optLong("d"), if (it.has("f")) it.optString("f") else old?.folder)
             }
             val added = fresh.mapNotNull { byUrl[it] }.sortedByDescending { it.time }
             val next = (added + byUrl.values.filter { it.url !in fresh }).filter { SyncRules.hash(it.url) !in gone }
@@ -728,8 +791,13 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
             val all = LinkedHashMap<String, HistoryEntry>()
             history.forEach { all[SyncRules.hash("${it.url}|${it.time}")] = it }
             for (r in visits) {
-                if (r.optBoolean("deleted")) all.remove(r.getString("key"))
-                else r.getJSONObject("value").let { all[r.getString("key")] = HistoryEntry(it.getString("u"), it.optString("t"), it.optLong("d")) }
+                if (r.optBoolean("deleted")) { all.remove(r.optString("key")); continue }
+                val v = r.optJSONObject("value")
+                val url = v?.optString("u").orEmpty()
+                if (v == null || !com.example.liquidsurf.web.isWebUrl(url)) { android.util.Log.w("LiquidSurf", "Synced visit skipped: no web address"); continue }
+                // Filed under the key its content gives, as this device would send it: no duplicate under a foreign key.
+                val visit = HistoryEntry(url, v.optString("t"), v.optLong("d"))
+                all[SyncRules.hash("${visit.url}|${visit.time}")] = visit
             }
             val next = all.values.sortedByDescending { it.time }.take(HISTORY_CAP)
             history.clear(); history.addAll(next)
@@ -826,7 +894,8 @@ class FavoritesStore(private val prefs: SharedPreferences) {
         val raw = prefs.getString("favorites", null)
         if (raw != null) runCatching {
             val a = JSONArray(raw)
-            for (i in 0 until a.length()) a.getJSONObject(i).let { items.add(Favorite(it.optString("n"), it.getString("u"), it.optInt("s", -1))) }
+            // One damaged entry is left out; the others stay.
+            for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("u").isNotEmpty() }?.let { items.add(Favorite(it.optString("n"), it.getString("u"), it.optInt("s", -1))) }
         }
         // Earlier versions pre-filled these eight as if the user had picked them. If they're untouched,
         // drop them so the Start Page can suggest what the user actually visits instead.
@@ -897,9 +966,13 @@ class FavoritesStore(private val prefs: SharedPreferences) {
      * The tiles that moved in a drag, each with its new cell. A suggestion that moved becomes a favorite.
      */
     fun arrange(tiles: List<Favorite>) {
-        for (t in tiles) {
-            val i = items.indexOfFirst { it.url == clean(t.url) && it.name == t.name }
-            if (i >= 0) items[i] = items[i].copy(slot = t.slot) else items.add(t.copy(url = clean(t.url)))
+        val moved = tiles.map { it.copy(url = clean(it.url)) }
+        // Lift the moved tiles out first, then put each down: a tile already in the cell is pushed along, as on drop.
+        for (t in moved) items.indexOfFirst { it.url == t.url && it.name == t.name }.takeIf { it >= 0 }?.let { items[it] = items[it].copy(slot = -2) }
+        for (t in moved) {
+            val i = items.indexOfFirst { it.url == t.url && it.name == t.name }
+            makeRoom(t.slot)
+            if (i >= 0) items[i] = items[i].copy(slot = t.slot) else items.add(t)
         }
         save()
     }
@@ -910,13 +983,16 @@ class FavoritesStore(private val prefs: SharedPreferences) {
     fun applySync(records: List<JSONObject>) {
         if (records.isEmpty()) return
         for (r in records) {
-            val key = r.getString("key")
+            val key = r.optString("key")
             val value = r.optJSONObject("value")
             if (r.optBoolean("deleted") || value == null) {
                 items.removeAll { SyncRules.hash(it.url + "|" + it.name) == key }
                 dismissed.removeAll { "x" + SyncRules.hash(it) == key }
             } else if (value.has("x")) {
-                if (value.getString("x") !in dismissed) dismissed.add(value.getString("x"))
+                if (value.optString("x") !in dismissed) dismissed.add(value.optString("x"))
+            } else if (!com.example.liquidsurf.web.isWebUrl(value.optString("u"))) {
+                // A tile must open a web page: anything else from another device is left out.
+                android.util.Log.w("LiquidSurf", "Synced favourite skipped: no web address")
             } else {
                 val next = Favorite(value.optString("n"), value.getString("u"), value.optInt("s", -1))
                 items.removeAll { it.url == next.url && it.name == next.name }
@@ -928,9 +1004,13 @@ class FavoritesStore(private val prefs: SharedPreferences) {
         save()
     }
 
+    /** Told after every change: the home-screen widget redraws its favourites. */
+    var onChange: (() -> Unit)? = null
+
     private fun save() {
         val a = JSONArray()
         items.forEach { a.put(JSONObject().put("n", it.name).put("u", it.url).put("s", it.slot)) }
         prefs.edit().putString("favorites", a.toString()).apply()
+        onChange?.invoke()
     }
 }

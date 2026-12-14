@@ -16,7 +16,10 @@ object PrivateProfile {
     private const val PREFIX = "private-"
     private var name: String? = null
 
-    val supported: Boolean get() = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
+    /** Asks the engine whether it has a feature; tests put their own answer here (there is no engine in them). */
+    internal var hasFeature: (String) -> Boolean = { WebViewFeature.isFeatureSupported(it) }
+
+    val supported: Boolean get() = runCatching { hasFeature(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
 
     /** Must be the first thing done to a new private WebView. */
     fun attach(webView: WebView) {
@@ -48,7 +51,7 @@ object PrivateProfile {
     }
 
     /** Cookies can be removed site by site (needs a current Android System WebView). */
-    val siteCookies: Boolean get() = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO) }.getOrDefault(false)
+    val siteCookies: Boolean get() = runCatching { hasFeature(WebViewFeature.GET_COOKIE_INFO) }.getOrDefault(false)
 
     /** Removes the cookies of these sites from the current normal profile, and nothing else. */
     fun clearSites(hosts: Collection<String>) {

@@ -3,6 +3,7 @@ package com.example.liquidsurf.ui
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
@@ -96,7 +97,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -146,7 +146,36 @@ private val GroupColors = listOf(
     Color(0xFF30D158), Color(0xFF40C8E0), Color(0xFFFFD60A),
 )
 
-private fun groupColor(i: Int): Color = GroupColors[((i % GroupColors.size) + GroupColors.size) % GroupColors.size]
+internal fun groupColor(i: Int): Color = GroupColors[((i % GroupColors.size) + GroupColors.size) % GroupColors.size]
+
+// ---- Swiping a card away, as plain functions (tested on their own).
+
+/** How far a card follows a sideways drag: all of it, or a sixth when pinned (pinned tabs don't close by swiping). */
+internal fun cardOffset(dx: Float, pinned: Boolean): Float = if (pinned) dx * 0.16f else dx
+
+/** A released card closes when it is past [dismissPx], counting where the throw is heading; pinned cards never. */
+internal fun closesCard(dx: Float, vx: Float, dismissPx: Float, pinned: Boolean): Boolean = !pinned && abs(dx + vx * 0.14f) > dismissPx
+
+/** How long a thrown card takes to leave: a harder throw is quicker. */
+internal fun throwMillis(vx: Float): Int = (220 - (abs(vx) / 40f)).toInt().coerceIn(110, 220)
+
+/** How far a thrown card travels: just far enough to have faded out completely (see [cardAlpha]). */
+internal const val THROW_DISTANCE = 1.1f
+
+/** A card's opacity at sideways offset [x] for a card [width] wide: fading as it goes, gone where a throw ends. */
+internal fun cardAlpha(x: Float, width: Float): Float = (1f - abs(x) / (width.coerceAtLeast(1f) * THROW_DISTANCE)).coerceIn(0f, 1f)
+
+/** The point a dropped card travels along, [t] = 0 at the finger to 1 at its place. */
+internal fun landPoint(from: Offset, to: Offset, t: Float): Offset = from + (to - from) * t
+
+/** The place of a card setting down: dim as while dragging (0.35) at the start, fully there when it lands. */
+internal fun landSlotAlpha(t: Float): Float = 0.35f + 0.65f * t.coerceIn(0f, 1f)
+
+/** The setting-down card itself: solid most of the way, then melting into its place over the last 30%. */
+internal fun landCardAlpha(t: Float): Float = 0.96f * (1f - ((t - 0.7f) / 0.3f).coerceIn(0f, 1f))
+
+/** The dropped card's scale on its way down: from its lifted [lifted] scale to [end] (1 = its slot, smaller into a group). */
+internal fun landScale(lifted: Float, end: Float, t: Float): Float = lifted + (end - lifted) * t
 
 private sealed interface Entry {
     data class Single(val tab: BrowserTab) : Entry
@@ -181,6 +210,14 @@ fun TabSwitcher(
     var confirmTab by remember { mutableStateOf<Long?>(null) }
     var confirmGroup by remember { mutableStateOf<Long?>(null) }
     fun clearDrag() { dragId = null; dropTab = null; dropGroup = null; confirmTab = null; confirmGroup = null }
+    // A dropped card on its way down to its place (or into a group).
+    var landingId by remember { mutableStateOf<Long?>(null) }
+    var landFrom by remember { mutableStateOf(Offset.Zero) }
+    var landTo by remember { mutableStateOf(Offset.Zero) }
+    var landInto by remember { mutableStateOf(false) }
+    var landLifted by remember { mutableFloatStateOf(1.06f) }
+    val land = remember { Animatable(0f) }
+    val landScope = rememberCoroutineScope()
     // Which tab / group does the floating card currently hover over?
     fun updateDrops() {
         val id = dragId ?: return
@@ -290,7 +327,10 @@ fun TabSwitcher(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 6.dp, top = 12.dp + 60.dp, bottom = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Tabs", style = AppTheme.type.title1, color = c.label, modifier = Modifier.weight(1f))
+                            // The title names the view: Tabs, Private Tabs or Tab Groups (it fades between them).
+                            androidx.compose.animation.Crossfade(filter, label = "switcherTitle", modifier = Modifier.weight(1f)) { f ->
+                                Text(when (f) { 1 -> "Private Tabs"; 2 -> "Tab Groups"; else -> "Tabs" }, style = AppTheme.type.title1, color = c.label)
+                            }
                             Box(
                                 Modifier.size(40.dp).clip(CircleShape)
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
@@ -327,7 +367,7 @@ fun TabSwitcher(
                 }
                 if (devices.isNotEmpty() && filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp).edgeFadeScroll(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val names = listOf("This device", "All devices") + devices.map { it.name }
@@ -363,11 +403,17 @@ fun TabSwitcher(
                     when (entry) {
                         is Entry.Single -> {
                             val tab = entry.tab
-                            Box(Modifier.animateItem().zIndex(if (dragId == tab.id) 2f else 0f)) {
+                            // A closed card has already faded out on its way: it leaves at once (no fade-out
+                            // of its own), and the others slide into its place.
+                            Box(
+                                Modifier.animateItem(fadeOutSpec = null).zIndex(if (dragId == tab.id || landingId == tab.id) 2f else 0f)
+                                    // While the dropped card sets down, its place brightens back up under it.
+                                    .then(if (landingId == tab.id && !landInto) Modifier.graphicsLayer { alpha = landSlotAlpha(land.value) } else Modifier),
+                            ) {
                             TabCard(
                                 tab = tab,
                                 selected = tab === model.current,
-                                dimmed = dragId == tab.id,
+                                dimmed = dragId == tab.id || (landingId == tab.id && landInto),
                                 dropHighlight = dropTab == tab.id,
                                 dropProgress = if (dropTab == tab.id && confirmTab != tab.id) dwell.value else 0f,
                                 confirmHighlight = confirmTab == tab.id,
@@ -391,7 +437,28 @@ fun TabSwitcher(
                                     val src = model.tabs.firstOrNull { it.id == dragId }
                                     val ct = confirmTab
                                     val cg = confirmGroup
-                                    if (src != null) {
+                                    // The card sets down gradually: from under the finger to its own place (or into
+                                    // the group it joins), easing its lift away; the grouping happens as it lands.
+                                    val into = ct?.let { tabBounds[it] } ?: cg?.let { groupBounds[it] }
+                                    val home = src?.let { tabBounds[it.id] }
+                                    val to = (into ?: home)?.center
+                                    if (src != null && to != null) {
+                                        landingId = src.id
+                                        landFrom = dragPoint
+                                        landTo = to
+                                        landInto = into != null
+                                        landLifted = if (confirmTab != null || confirmGroup != null) 1.14f else 1.06f
+                                        val id = src.id
+                                        landScope.launch {
+                                            land.snapTo(0f)
+                                            land.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f, visibilityThreshold = 0.002f))
+                                            if (landingId == id) {
+                                                if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
+                                                else if (cg != null) model.addToGroup(src, cg)
+                                                landingId = null
+                                            }
+                                        }
+                                    } else if (src != null) {
                                         if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
                                         else if (cg != null) model.addToGroup(src, cg)
                                     }
@@ -490,7 +557,9 @@ fun TabSwitcher(
                         chosen.filter { it.pinned != pin }.forEach { model.togglePin(it) }
                         endSelect()
                     },
-                    onClose = { model.closeTabs(chosen); endSelect() },
+                    onClose = {
+                        Confirm.ask(I18n.closeAll(chosen.size, lang) + "?", "They can be reopened from Recently Closed Tabs.", "Close") { model.closeTabs(chosen); endSelect() }
+                    },
                 )
             }
             // Bottom glass toolbar.
@@ -522,17 +591,36 @@ fun TabSwitcher(
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
                                 if (model.older.isNotEmpty()) SwitcherMenuRow("Older Tabs", Icons.Rounded.History) { dismiss(); olderOpen = true }
                                 val closable = model.closableByCloseAll().size
-                                if (closable > 0) SwitcherMenuRow(I18n.closeAll(closable, lang), Icons.Rounded.Close, danger = true) { dismiss(); model.closeAll() }
+                                if (closable > 0) SwitcherMenuRow(I18n.closeAll(closable, lang), Icons.Rounded.Close, danger = true) {
+                                    dismiss()
+                                    Confirm.ask(I18n.closeAll(closable, lang) + "?", "They can be reopened from Recently Closed Tabs.", "Close") { model.closeAll() }
+                                }
                             }
                         }
                         .padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        I18n.tabs(model.tabs.size, LocalLang.current),
-                        style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.label,
-                    )
+                    // Counts what the view shows; the number rolls up or down when it changes.
+                    val counted = when (filter) {
+                        1 -> model.tabs.count { it.incognito }
+                        2 -> model.groups.size
+                        else -> model.tabs.size
+                    }
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = filter to counted,
+                        transitionSpec = {
+                            val up = targetState.second >= initialState.second
+                            (androidx.compose.animation.slideInVertically(Motion.standard()) { if (up) it else -it } + androidx.compose.animation.fadeIn(Motion.quick())) togetherWith
+                                (androidx.compose.animation.slideOutVertically(Motion.standard()) { if (up) -it else it } + androidx.compose.animation.fadeOut(Motion.quick()))
+                        },
+                        label = "tabCounter",
+                    ) { (f, n) ->
+                        Text(
+                            if (f == 2) I18n.groups(n, LocalLang.current) else I18n.tabs(n, LocalLang.current),
+                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.label,
+                        )
+                    }
                     Icon(Icons.Rounded.MoreVert, "More", tint = c.label, modifier = Modifier.size(18.dp))
                 }
             }
@@ -564,13 +652,15 @@ fun TabSwitcher(
 
         // Tab menus: the same glass card as the navbar's ••• menu.
         val openMenu = menuState
+        // The card stays (showing what it showed, not answering taps) while it fades out.
+        val shownMenu = latestNonNull(openMenu)
         androidx.compose.animation.AnimatedVisibility(
             visible = openMenu != null,
             enter = fadeIn(tween(140)),
             exit = fadeOut(tween(120)),
-            modifier = Modifier.zIndex(20f),
+            modifier = Modifier.zIndex(20f).blockTouches(openMenu == null),
         ) {
-            if (openMenu != null) SwitcherMenuCard(openMenu, backdrop) { menuState = null }
+            if (shownMenu != null) SwitcherMenuCard(shownMenu, backdrop) { menuState = null }
         }
 
         renameTarget?.let { g -> RenameGroupDialog(g, backdrop) { renameTarget = null } }
@@ -579,7 +669,9 @@ fun TabSwitcher(
             Box(Modifier.fillMaxSize().zIndex(30f)) {
                 ActionSheet(null, model.older.map { old ->
                     SheetAction(old.title.ifBlank { old.url }, Icons.Rounded.History, translate = false) { model.openOlder(old); olderOpen = false; onDone() }
-                } + SheetAction("Close All Older Tabs", Icons.Rounded.Close, danger = true) { model.clearOlder() }) { olderOpen = false }
+                } + SheetAction("Close All Older Tabs", Icons.Rounded.Close, danger = true) {
+                    Confirm.ask("Close All Older Tabs?", "The tabs kept from earlier are closed.", "Close") { model.clearOlder() }
+                }) { olderOpen = false }
             }
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -589,6 +681,7 @@ fun TabSwitcher(
         }
 
         val dragged = model.tabs.firstOrNull { it.id == dragId }
+        val landing = if (dragged == null) model.tabs.firstOrNull { it.id == landingId } else null
 
         // Folder-forming preview over the confirmed target: appears once the finger has
         // dwelled there for 0.5s, telling you a release will group them.
@@ -601,9 +694,10 @@ fun TabSwitcher(
             Box(
                 Modifier
                     .zIndex(9f)
-                    .graphicsLayer { scaleX = confirmPop.value; scaleY = confirmPop.value; alpha = ((confirmPop.value - 0.88f) / 0.12f).coerceIn(0f, 1f) }
+                    // Placed first, then scaled: it pops around its own centre, over the card.
                     .offset { IntOffset(confirmRect.left.toInt(), confirmRect.top.toInt()) }
                     .size(with(density) { confirmRect.width.toDp() }, with(density) { confirmRect.height.toDp() })
+                    .graphicsLayer { scaleX = confirmPop.value; scaleY = confirmPop.value; alpha = ((confirmPop.value - 0.88f) / 0.12f).coerceIn(0f, 1f) }
                     .clip(shape)
                     .background(c.accent.copy(alpha = 0.16f))
                     .border(2.5.dp, c.accent, shape),
@@ -618,6 +712,42 @@ fun TabSwitcher(
                         color = c.accent,
                     )
                 }
+            }
+        }
+
+        // The dropped card setting down: it travels from the finger to its place with the spring, its lift, shadow
+        // and outline easing away, so it lands exactly where the card in the grid is (or shrinks into the group).
+        if (landing != null) {
+            val rect = tabBounds[landing.id]
+            val density = LocalDensity.current
+            val wPx = rect?.width ?: with(density) { 160.dp.toPx() }
+            val hPx = rect?.height ?: with(density) { 220.dp.toPx() }
+            Box(
+                Modifier
+                    .zIndex(10f)
+                    .offset {
+                        val p = landPoint(landFrom, landTo, land.value)
+                        IntOffset((p.x - wPx / 2).toInt(), (p.y - hPx / 2).toInt())
+                    }
+                    .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
+                    .graphicsLayer {
+                        val t = land.value
+                        val sc = landScale(landLifted, if (landInto) 0.55f else 1f, t)
+                        scaleX = sc; scaleY = sc
+                        // Into a group it fades as it shrinks; home, it melts into the card it lands on over the last stretch.
+                        alpha = if (landInto) 0.96f * (1f - t * t) else landCardAlpha(t)
+                        shadowElevation = (14f * (1f - t)).dp.toPx()
+                        shape = RoundedCornerShape(18.dp)
+                        clip = false
+                    }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.background)
+                    .border(2.dp, c.accent.copy(alpha = 1f - land.value.coerceIn(0f, 1f)), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val thumb = landing.thumbnail
+                if (thumb != null) Image(remember(thumb) { thumb.asImageBitmap() }, null, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                else Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(36.dp))
             }
         }
 
@@ -654,7 +784,7 @@ fun TabSwitcher(
                 contentAlignment = Alignment.Center,
             ) {
                 val thumb = dragged.thumbnail
-                if (thumb != null) Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                if (thumb != null) Image(remember(thumb) { thumb.asImageBitmap() }, null, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 else Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(36.dp))
             }
         }
@@ -777,13 +907,14 @@ private fun ActionPill(
     onGroup: () -> Unit,
 ) {
     val c = AppTheme.colors
-    val turn by animateFloatAsState(0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "pillTurn")
+    // The "+" turns into a "×" (a quarter of a half turn) as the actions open, and back.
+    val turn by animateFloatAsState(if (expanded) 45f else 0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "pillTurn")
     Row(
         Modifier.height(52.dp).clip(CircleShape).liquidGlass(backdrop, chromeGlass(c.isDark)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(52.dp).bounceClick(pressedScale = 0.88f, onClick = onToggle), contentAlignment = Alignment.Center) {
-            Icon(if (expanded) Icons.Rounded.Close else Icons.Rounded.Add, if (expanded) "Close" else "New", tint = c.accent, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = turn })
+            Icon(Icons.Rounded.Add, if (expanded) "Close" else "New", tint = c.accent, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = turn })
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = expanded,
@@ -864,7 +995,7 @@ private fun GroupCard(
         ) {
             Box(Modifier.size(11.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(6.dp))
-            Text(
+            androidx.compose.material3.Text(
                 group.name, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold),
                 color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
@@ -901,7 +1032,7 @@ private fun GroupCard(
                             ) {
                                 val thumb = if (t?.isBlank == true) com.example.liquidsurf.web.TabPreviews.startShot else t?.thumbnail
                                 when {
-                                    thumb != null -> Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                                    thumb != null -> Image(remember(thumb) { thumb.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                                     t != null && t.url.isNotBlank() && !t.isBlank -> SiteIcon(t.url, Modifier.size(22.dp), corner = 6.dp, iconPadding = 2.dp)
                                     t != null -> Icon(Icons.Rounded.Language, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))
                                     else -> {}
@@ -924,7 +1055,7 @@ private fun RemoteTabCard(device: String, page: com.example.liquidsurf.data.Save
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SiteIcon(page.url, Modifier.size(16.dp), corner = 4.dp, iconPadding = 1.dp)
             Spacer(Modifier.width(6.dp))
-            Text(
+            androidx.compose.material3.Text(
                 page.title.ifBlank { displayHost(page.url) },
                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                 color = c.secondaryLabel,
@@ -982,7 +1113,8 @@ private fun TabCard(
     Column(
         modifier.graphicsLayer {
             translationX = offsetX.value
-            alpha = (if (dimmed) 0.35f else 1f) * (1f - abs(offsetX.value) / (dismissPx * 2.4f)).coerceIn(0.25f, 1f)
+            // Fades as it moves aside and is gone by the end of a throw: the list closes the gap at once, no pause.
+            alpha = (if (dimmed) 0.35f else 1f) * cardAlpha(offsetX.value, size.width)
             // Pressing in while holding; a drop target swells as the dwell timer fills.
             val sc = 1f - 0.06f * hold.value + 0.05f * dropProgress
             scaleX = sc; scaleY = sc
@@ -1007,8 +1139,8 @@ private fun TabCard(
                 Icon(Icons.Rounded.Language, null, tint = c.tertiaryLabel, modifier = Modifier.size(15.dp))
             }
             Spacer(Modifier.width(6.dp))
-            Text(
-                tab.title.ifBlank { if (tab.isBlank) "Start Page" else displayHost(tab.url) },
+            androidx.compose.material3.Text(
+                tab.title.ifBlank { if (tab.isBlank) I18n.tr("Start Page", LocalLang.current) else displayHost(tab.url) },
                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                 color = c.secondaryLabel,
                 maxLines = 1,
@@ -1142,29 +1274,31 @@ private fun TabCard(
                                 // A quick flick may be over after one more event: keep what we already saw.
                                 tracker.addPosition(down.uptimeMillis, down.position)
                                 tracker.addPosition(decidedAt, decidedPos)
-                                scope.launch { offsetX.snapTo(if (pinned) dx * 0.16f else dx) }
+                                scope.launch { offsetX.snapTo(cardOffset(dx, pinned)) }
                                 while (true) {
                                     val e = awaitPointerEvent()
                                     val ch = e.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) { dx += ch.positionChangeIgnoreConsumed().x; tracker.addPosition(ch.uptimeMillis, ch.position); ch.consume(); break }
+                                    // The card moves under the finger, so its local position hardly changes: the speed
+                                    // is measured from the finger's travel instead.
+                                    if (!ch.pressed) { dx += ch.positionChangeIgnoreConsumed().x; tracker.addPosition(ch.uptimeMillis, Offset(down.position.x + dx, down.position.y)); ch.consume(); break }
                                     val move = ch.positionChangeIgnoreConsumed().x
                                     ch.consume()
                                     dx += move
-                                    tracker.addPosition(ch.uptimeMillis, ch.position)
-                                    scope.launch { offsetX.snapTo(if (pinned) dx * 0.16f else dx) }
+                                    tracker.addPosition(ch.uptimeMillis, Offset(down.position.x + dx, down.position.y))
+                                    scope.launch { offsetX.snapTo(cardOffset(dx, pinned)) }
                                     val past = !pinned && abs(dx) > dismissPx
                                     if (past != crossed) { crossed = past; haptic(HapticFeedbackType.TextHandleMove) }
                                 }
                                 val vx = tracker.calculateVelocity().x
-                                val reach = dx + vx * 0.14f                          // where the swipe is heading
-                                if (!pinned && abs(reach) > dismissPx) {
-                                    val target = if (reach > 0) size.width * 1.4f else -size.width * 1.4f
+                                if (closesCard(dx, vx, dismissPx, pinned)) {
+                                    val target = if (dx + vx * 0.14f > 0) size.width * THROW_DISTANCE else -size.width * THROW_DISTANCE
                                     // a harder throw leaves faster
-                                    val ms = (220 - (abs(vx) / 40f)).toInt().coerceIn(110, 220)
+                                    val ms = throwMillis(vx)
                                     // "finally": once thrown it closes, even if another touch interrupts the animation.
                                     scope.launch { try { offsetX.animateTo(target, tween(ms)) } finally { onClose() } }
                                 } else {
-                                    scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f), initialVelocity = vx) }
+                                    // A pinned card only moved a sixth of the drag: it springs back with that share of the speed.
+                                    scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f), initialVelocity = cardOffset(vx, pinned)) }
                                 }
                             }
                             else -> { /* vertical: do nothing, the grid scrolls */ }
@@ -1181,7 +1315,7 @@ private fun TabCard(
             val locked = tab.incognito && com.example.liquidsurf.data.LocalStore.current.settings.lockPrivate && !com.example.liquidsurf.web.PrivateLock.unlocked
             when {
                 locked -> Icon(Icons.Rounded.Lock, "Locked", tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
-                thumb != null -> Image(thumb.asImageBitmap(), null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                thumb != null -> Image(remember(thumb) { thumb.asImageBitmap() }, null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 tab.isBlank -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))
@@ -1276,7 +1410,10 @@ private fun ColumnScope.GroupMenuContent(model: BrowserModel, group: TabGroup, d
     }
     SwitcherMenuDivider()
     SwitcherMenuRow("Ungroup", Icons.Rounded.FolderOff) { dismiss(); model.ungroup(group.id) }
-    SwitcherMenuRow("Close Group", Icons.Rounded.Close, danger = true) { dismiss(); model.closeGroup(group.id) }
+    SwitcherMenuRow("Close Group", Icons.Rounded.Close, danger = true) {
+        dismiss()
+        Confirm.ask("Close Group?", "The group and all its tabs close, on your other devices too.", "Close") { model.closeGroup(group.id) }
+    }
 }
 
 @Composable
@@ -1453,7 +1590,10 @@ private fun ColumnScope.TabMenuContent(model: BrowserModel, tab: BrowserTab, dis
         SwitcherMenuRow("New Group", Icons.Rounded.CreateNewFolder, indent = true) { dismiss(); model.newGroupWith(tab) }
     }
     SwitcherMenuDivider()
-    SwitcherMenuRow("Close Other Tabs", Icons.Rounded.Close, model.tabs.size > 1, danger = true) { dismiss(); model.closeOthers(tab) }
+    SwitcherMenuRow("Close Other Tabs", Icons.Rounded.Close, model.tabs.size > 1, danger = true) {
+        dismiss()
+        Confirm.ask("Close Other Tabs?", "Every tab but this one closes. They can be reopened from Recently Closed Tabs.", "Close") { model.closeOthers(tab) }
+    }
     SwitcherMenuRow("Close Tab", Icons.Rounded.Close, danger = true) { dismiss(); model.closeTab(tab) }
 }
 

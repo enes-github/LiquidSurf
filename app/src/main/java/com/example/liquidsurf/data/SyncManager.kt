@@ -64,6 +64,8 @@ class SyncManager(
     /** Set while this device, which has the key, shows a code for another device to join with. */
     var invite by mutableStateOf<Invite?>(null); private set
     var inviteDone by mutableStateOf(false); private set
+    /** The answer to this phone's pairing carried a key that doesn't match the account's vault. */
+    @Volatile var pairingRefused = false; private set
     private val pairRequests = HashMap<String, VaultCrypto.Request>()
     private val pairReplies = HashMap<String, VaultCrypto.Reply>()
     private var rereadVault = false
@@ -281,6 +283,8 @@ class SyncManager(
 
     // ----------------------------------------------------------- saved passwords
 
+    // Outboxes are read, changed and written back from the main and the sync thread: one at a time.
+    @Synchronized
     private fun queueRecord(kind: String, key: String, value: JSONObject?, deleted: Boolean = false) {
         val box = JSONArray(prefs.getString("vault_outbox", "[]"))
         box.put(JSONObject().put("kind", kind).put("key", key).put("value", value ?: JSONObject.NULL).put("deleted", deleted))
@@ -319,7 +323,7 @@ class SyncManager(
         if (!signedIn) return "Sign in to your YılanSoft account first"
         val code = VaultCrypto.newCode()
         val (request, private) = VaultCrypto.makeRequest(code, deviceName)
-        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private) }
+        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private); pairingRefused = false }
         queueRecord("ls.pair", "req-" + VaultCrypto.pairId(code), VaultLogins.json(request))
         run()
         return null
@@ -330,7 +334,7 @@ class SyncManager(
         if (!signedIn) return "Sign in to your YılanSoft account first"
         val code = VaultCrypto.cleanCode(typed.removePrefix("liquidsurf-pair:")) ?: return "That code isn't right: it has 16 letters and numbers"
         val (request, private) = VaultCrypto.makeRequest(code, deviceName)
-        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private, scanned = true) }
+        withContext(Dispatchers.Main) { pairing = Pairing(code, request, private, scanned = true); pairingRefused = false }
         queueRecord("ls.pair", "req-" + VaultCrypto.pairId(code), VaultLogins.json(request))
         run()
         return null
@@ -377,7 +381,12 @@ class SyncManager(
             val key = r.getString("key")
             val value = r.optJSONObject("value")?.takeIf { !r.optBoolean("deleted") }
             when {
-                key == "vault" -> { val exists = value != null; withContext(Dispatchers.Main) { vaultExists = exists }; prefs.edit().putBoolean("vault_exists", exists).apply() }
+                key == "vault" -> {
+                    val exists = value != null
+                    withContext(Dispatchers.Main) { vaultExists = exists }
+                    // The account vault's check value: a key offered in a pairing must match it.
+                    prefs.edit().putBoolean("vault_exists", exists).putString("vault_check", value?.optString("check").orEmpty()).apply()
+                }
                 key.startsWith("req-") -> if (value == null) pairRequests.remove(key.removePrefix("req-")) else runCatching { pairRequests[key.removePrefix("req-")] = VaultLogins.request(value) }
                 key.startsWith("rep-") -> if (value == null) pairReplies.remove(key.removePrefix("rep-")) else runCatching { pairReplies[key.removePrefix("rep-")] = VaultLogins.reply(value) }
             }
@@ -398,6 +407,12 @@ class SyncManager(
         val pid = VaultCrypto.pairId(mine.code)
         val reply = pairReplies[pid] ?: return
         val key = VaultCrypto.openReply(mine.code, mine.request, mine.private, reply) ?: return
+        // A device with an old or different vault key must not be let in: its key couldn't open the account's passwords.
+        val check = prefs.getString("vault_check", "").orEmpty()
+        if (check.isNotEmpty() && VaultCrypto.check(key) != check) {
+            pairingRefused = true
+            return
+        }
         secrets.put("vault", key)
         queueRecord("ls.pair", "req-$pid", null, deleted = true)
         queueRecord("ls.pair", "rep-$pid", null, deleted = true)
@@ -412,7 +427,7 @@ class SyncManager(
         val gone = HashSet<String>()
         for (r in records) {
             if (r.optBoolean("deleted")) gone += r.getString("key")
-            else VaultLogins.open(vault, r.getJSONObject("value"))?.let(incoming::add)
+            else r.optJSONObject("value")?.let { VaultLogins.open(vault, it) }?.let(incoming::add)
         }
         if (gone.isNotEmpty()) PasswordStore.removeSync(appContext) { VaultCrypto.recordKey(vault, it.host, it.username) in gone }
         if (incoming.isNotEmpty()) PasswordStore.applySync(appContext, incoming)
@@ -421,6 +436,7 @@ class SyncManager(
     // ----------------------------------------------------------- sync
 
     /** Queue a page for one of the user's other devices; it is uploaded on the next sync. */
+    @Synchronized
     fun queueSend(url: String, title: String, to: String) {
         val box = JSONArray(prefs.getString("sync_outbox", "[]"))
         box.put(JSONObject().put("id", UUID.randomUUID().toString()).put("from", deviceId).put("name", deviceName)
@@ -448,7 +464,7 @@ class SyncManager(
                 withContext(Dispatchers.Main) {
                     lastSync = System.currentTimeMillis()
                     prefs.edit().putLong("sync_last", lastSync).apply()
-                    status = "Up to date"
+                    status = if (pairingRefused) "The other device has an old password key. Turn password sync off and on there, then try again" else "Up to date"
                 }
             } catch (e: YilanApi.Failure) {
                 withContext(Dispatchers.Main) {
@@ -471,7 +487,12 @@ class SyncManager(
         do {
             val reply = YilanApi.call("/sync?app=liquidsurf", token, JSONObject().put("cursor", at).put("changes", JSONArray()))
             val changes = reply.getJSONArray("changes")
-            for (i in 0 until changes.length()) out += changes.getJSONObject(i)
+            for (i in 0 until changes.length()) {
+                // A record this app can't read is left out (logged); it must not stop the records after it.
+                val r = changes.optJSONObject(i)
+                if (r != null && r.opt("kind") is String && r.opt("key") is String) out += r
+                else android.util.Log.w("LiquidSurf", "Sync record skipped: no kind or key")
+            }
             at = reply.getLong("cursor")
         } while (reply.optBoolean("hasMore"))
         return out to at
@@ -557,7 +578,7 @@ class SyncManager(
                 val kind = r.getString("kind")
                 val name = r.getString("key")
                 val deleted = r.optBoolean("deleted")
-                if (kind == "ls.tab") { if (deleted) state.tabs.remove(name) else state.tabs[name] = r.getJSONObject("value"); continue }
+                if (kind == "ls.tab") { val tabs = r.optJSONObject("value"); if (deleted || tabs == null) state.tabs.remove(name) else state.tabs[name] = tabs; continue }
                 if (kind == "ls.send" || kind == "ls.pair" || kind == "ls.cookie" || (kind == "ls.password" && vault == null)) continue
                 val id = SyncRules.id(kind, name)
                 if (SyncRules.accepts(before[id]?.local, state.shadow[id])) applied += r
@@ -619,24 +640,27 @@ class SyncManager(
         for (i in 0 until box.length()) {
             val sent = box.getJSONObject(i)
             // Only this one leaves the box: another may have been added while we were sending.
-            outgoing += record("ls.send", sent.getString("id"), sent) to {
+            outgoing += record("ls.send", sent.getString("id"), sent) to { synchronized(this) {
                 val now2 = JSONArray(prefs.getString("sync_outbox", "[]"))
                 val left = JSONArray()
                 for (j in 0 until now2.length()) now2.getJSONObject(j).let { if (it.getString("id") != sent.getString("id")) left.put(it) }
                 prefs.edit().putString("sync_outbox", left.toString()).apply()
-            }
+            } }
         }
 
         // Vault marker and pairing answers wait here until they are sent.
         val vaultBox = JSONArray(prefs.getString("vault_outbox", "[]"))
         for (i in 0 until vaultBox.length()) {
             val item = vaultBox.getJSONObject(i)
-            outgoing += record(item.getString("kind"), item.getString("key"), item.opt("value") ?: JSONObject.NULL, item.optBoolean("deleted")) to {
+            val sentText = item.toString()
+            outgoing += record(item.getString("kind"), item.getString("key"), item.opt("value") ?: JSONObject.NULL, item.optBoolean("deleted")) to { synchronized(this) {
+                // Only this exact entry leaves: a newer one for the same key, queued meanwhile, waits for the next sync.
                 val left = JSONArray(prefs.getString("vault_outbox", "[]"))
                 val rest = JSONArray()
-                for (j in 0 until left.length()) left.getJSONObject(j).let { if (it.getString("key") != item.getString("key") || it.optBoolean("deleted") != item.optBoolean("deleted")) rest.put(it) }
+                var removed = false
+                for (j in 0 until left.length()) left.getJSONObject(j).let { if (!removed && it.toString() == sentText) removed = true else rest.put(it) }
                 prefs.edit().putString("vault_outbox", rest.toString()).apply()
-            }
+            } }
         }
 
         // In pieces the server accepts. The far-off cursor asks it to send nothing back.
@@ -675,8 +699,10 @@ class SyncManager(
     private suspend fun deliver(incoming: List<JSONObject>) {
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
         val handled = handledIds()
-        val pages = incoming.filter { it.getString("kind") == "ls.send" && !it.optBoolean("deleted") }.map { it.getJSONObject("value") }
+        val pages = incoming.filter { it.getString("kind") == "ls.send" && !it.optBoolean("deleted") }.mapNotNull { it.optJSONObject("value") }
             .filter { it.optString("from") != deviceId && it.optString("id") !in handled && it.optLong("time") >= weekAgo }
+            // Only web pages can be offered and opened (the notification hands the address to Android).
+            .filter { it.optString("id").isNotEmpty() && com.example.liquidsurf.web.isWebUrl(it.optString("url")) }
             // Pages are addressed to one device; older versions sent them without an address.
             .filter { it.optString("to").let { to -> to.isEmpty() || to == deviceId } }
             .map { SentPage(it.getString("id"), it.optString("name", "another device"), it.getString("url"), it.optString("title"), it.optLong("time")) }
@@ -700,8 +726,8 @@ class SyncManager(
         val others = state.tabs.filter { it.key != deviceId && it.value.optLong("time") > monthAgo }.map { (id, o) ->
             val a = o.optJSONArray("tabs") ?: JSONArray()
             DeviceTabs(id, o.optString("name", "Device"), o.optLong("time"), (0 until a.length()).mapNotNull { i ->
-                a.optJSONObject(i)?.takeIf { it.optInt("s") != 1 }?.let { SavedTab(it.optString("u"), it.optString("t")) }?.takeIf { it.url.isNotBlank() }
-            }, o.optJSONObject("now")?.let { n -> LastPage(n.optString("u"), n.optString("t"), n.optLong("d")) }?.takeIf { it.url.startsWith("http") })
+                a.optJSONObject(i)?.takeIf { it.optInt("s") != 1 }?.let { SavedTab(it.optString("u"), it.optString("t")) }?.takeIf { com.example.liquidsurf.web.isWebUrl(it.url) }
+            }, o.optJSONObject("now")?.let { n -> LastPage(n.optString("u"), n.optString("t"), n.optLong("d")) }?.takeIf { com.example.liquidsurf.web.isWebUrl(it.url) })
         }.sortedByDescending { it.time }
         withContext(Dispatchers.Main) { devices.clear(); devices.addAll(others) }
     }
