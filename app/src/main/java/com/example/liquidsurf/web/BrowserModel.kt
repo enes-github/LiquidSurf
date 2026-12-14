@@ -1417,6 +1417,38 @@ class BrowserModel(
     }
 
     /** Close several tabs at once (they go to Recently Closed). */
+    /**
+     * "Close Tabs Older Than a Week": the tabs not used for [days] days (by their last-used time, kept across
+     * restarts). Never the tab in front, a pinned tab or a private one.
+     */
+    fun staleTabs(now: Long = System.currentTimeMillis(), days: Int = 7): List<BrowserTab> =
+        staleOf(tabs, now, days) { t -> StaleInfo(t.used, t === current, t.pinned, t.incognito) }
+
+    /** One closed tab, with what Undo needs to put it back where it was. */
+    class ClosedForUndo(val index: Int, val url: String, val title: String, val used: Long, val groupId: Long?)
+
+    /** Closes [doomed] (to Recently Closed too) and returns what [undoClose] needs. */
+    fun closeForUndo(doomed: List<BrowserTab>): List<ClosedForUndo> {
+        val batch = doomed.filter { it in tabs }.map { ClosedForUndo(tabs.indexOf(it), it.url, it.title, it.used, it.groupId) }.sortedBy { it.index }
+        closeTabs(doomed)
+        return batch
+    }
+
+    /** Undo of [closeForUndo]: each tab back at its place (loaded when you open it), out of Recently Closed again. */
+    fun undoClose(batch: List<ClosedForUndo>) {
+        val front = current
+        for (c in batch.sortedBy { it.index }) {
+            val t = newTab(url = c.url, select = false)
+            tabs.remove(t)
+            tabs.add(c.index.coerceIn(0, tabs.size), t)
+            t.used = c.used
+            if (c.groupId != null && groups.any { it.id == c.groupId }) t.groupId = c.groupId
+            recentlyClosed.removeAll { it.url == c.url }
+        }
+        front?.let { f -> tabs.indexOf(f).takeIf { it >= 0 }?.let { currentIndex = it } }
+        persist()
+    }
+
     fun closeTabs(doomed: List<BrowserTab>) {
         finalizeClose()
         val wasCurrent = current
@@ -1875,3 +1907,13 @@ private const val PASSWORD_JS = """
  if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',follow)}
 }catch(e){}})();
 """
+
+/** What decides whether a tab is old enough for "Close Tabs Older Than a Week". */
+data class StaleInfo(val used: Long, val front: Boolean, val pinned: Boolean, val private: Boolean)
+
+/** The items of [items] last used more than [days] days before [now] (a used time of 0 = unknown, kept). */
+fun <T> staleOf(items: List<T>, now: Long, days: Int, info: (T) -> StaleInfo): List<T> {
+    val cutoff = now - days * 24L * 60 * 60 * 1000
+    return items.filter { val i = info(it); !i.front && !i.pinned && !i.private && i.used in 1 until cutoff }
+}
+

@@ -227,6 +227,8 @@ fun TabSwitcher(
     // Dwell timer: once the hovered target holds steady for 0.5s, confirm it (show the preview).
     val haptic = rememberHaptics()
     var query by remember { mutableStateOf("") }
+    // The tabs just closed by "Close Tabs Older Than a Week", while their Undo shows.
+    var undoBatch by remember { mutableStateOf<List<com.example.liquidsurf.web.BrowserModel.ClosedForUndo>?>(null) }
     var searching by remember { mutableStateOf(false) }
     val lang = LocalLang.current
     var menuState by remember { mutableStateOf<SwitcherMenu?>(null) }
@@ -250,7 +252,7 @@ fun TabSwitcher(
     // Back peels off one layer at a time: a menu or dialog, then search, then an open group — and only then
     // the switcher itself (handled by the screen). Later registrations win, so the topmost layer is last.
     androidx.activity.compose.BackHandler(enabled = openGroupId != null) { openGroupId = null }
-    androidx.activity.compose.BackHandler(enabled = searching) { searching = false; query = "" }
+    androidx.activity.compose.BackHandler(enabled = searching || query.isNotEmpty()) { searching = false; query = "" }
     androidx.activity.compose.BackHandler(enabled = renameTarget != null) { renameTarget = null }
     androidx.activity.compose.BackHandler(enabled = menuState != null) { menuState = null }
     var closeAllAnchor by remember { mutableStateOf(Rect.Zero) }
@@ -289,7 +291,7 @@ fun TabSwitcher(
             val q = query.trim()
             val allEntries = if (q.isNotEmpty()) {
                 // Searching: show matching tabs flat (grouped or not), Chrome-style.
-                model.tabs.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { Entry.Single(it) as Entry }
+                matchTabs(model.tabs.map { it.title to it.url }, q).map { Entry.Single(model.tabs[it]) as Entry }
             } else buildList {
                 val seen = HashSet<Long>()
                 for (t in model.tabs) {
@@ -331,17 +333,11 @@ fun TabSwitcher(
                             androidx.compose.animation.Crossfade(filter, label = "switcherTitle", modifier = Modifier.weight(1f)) { f ->
                                 Text(when (f) { 1 -> "Private Tabs"; 2 -> "Tab Groups"; else -> "Tabs" }, style = AppTheme.type.title1, color = c.label)
                             }
-                            Box(
-                                Modifier.size(40.dp).clip(CircleShape)
-                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                        searching = !searching; if (!searching) query = ""
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search tabs", tint = c.accent, modifier = Modifier.size(24.dp)) }
                         }
-                        androidx.compose.animation.AnimatedVisibility(searching) {
+                        // The search field is always there at the top: titles and addresses, as you type.
+                        Column {
                             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                            LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
                             Row(
                                 Modifier.padding(top = 8.dp, end = 6.dp).fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
                                     .background(if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
@@ -361,6 +357,14 @@ fun TabSwitcher(
                                         inner()
                                     },
                                 )
+                                if (query.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = c.tertiaryLabel,
+                                    modifier = Modifier.size(18.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { query = "" })
+                            }
+                            // "3 of 24 tabs" while searching.
+                            androidx.compose.animation.AnimatedVisibility(query.isNotBlank()) {
+                                Text(I18n.fmt("{n} of {m} tabs", LocalLang.current, "n" to matchTabs(model.tabs.map { it.title to it.url }, query).size, "m" to model.tabs.size),
+                                    style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel,
+                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp))
                             }
                         }
                     }
@@ -411,6 +415,7 @@ fun TabSwitcher(
                                     .then(if (landingId == tab.id && !landInto) Modifier.graphicsLayer { alpha = landSlotAlpha(land.value) } else Modifier),
                             ) {
                             TabCard(
+                                highlight = query.trim(),
                                 tab = tab,
                                 selected = tab === model.current,
                                 dimmed = dragId == tab.id || (landingId == tab.id && landInto),
@@ -589,6 +594,15 @@ fun TabSwitcher(
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
                                 SwitcherMenuRow("Select Tabs", Icons.Rounded.CheckCircle) { dismiss(); selecting = true }
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
+                                // Asks first; afterwards an Undo puts them back.
+                                SwitcherMenuRow("Close Tabs Older Than a Week…", Icons.Rounded.Close, model.staleTabs().isNotEmpty(), danger = true) {
+                                    dismiss()
+                                    val stale = model.staleTabs()
+                                    Confirm.ask(I18n.fmt("Close {n} Tabs Older Than a Week?", lang, "n" to stale.size),
+                                        "Tabs you haven't opened for seven days close. Pinned tabs and the one in front stay.", "Close") {
+                                        undoBatch = model.closeForUndo(stale)
+                                    }
+                                }
                                 if (model.older.isNotEmpty()) SwitcherMenuRow("Older Tabs", Icons.Rounded.History) { dismiss(); olderOpen = true }
                                 val closable = model.closableByCloseAll().size
                                 if (closable > 0) SwitcherMenuRow(I18n.closeAll(closable, lang), Icons.Rounded.Close, danger = true) {
@@ -660,6 +674,17 @@ fun TabSwitcher(
             exit = fadeOut(tween(120)),
             modifier = Modifier.zIndex(20f).blockTouches(openMenu == null),
         ) {
+            // Undo for "Close Tabs Older Than a Week".
+            undoBatch?.let { batch ->
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)) {
+                    UndoBar(
+                        backdrop = backdrop, closedKey = batch,
+                        onUndo = { model.undoClose(batch); undoBatch = null },
+                        onDismiss = { undoBatch = null },
+                        message = I18n.fmt("{n} tabs closed", lang, "n" to batch.size),
+                    )
+                }
+            }
             if (shownMenu != null) SwitcherMenuCard(shownMenu, backdrop) { menuState = null }
         }
 
@@ -1086,6 +1111,8 @@ private fun TabCard(
     tab: BrowserTab,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    /** What is being searched for: shown highlighted in the title. */
+    highlight: String = "",
     dimmed: Boolean = false,
     dropHighlight: Boolean = false,
     dropProgress: Float = 0f,
@@ -1140,7 +1167,7 @@ private fun TabCard(
             }
             Spacer(Modifier.width(6.dp))
             androidx.compose.material3.Text(
-                tab.title.ifBlank { if (tab.isBlank) I18n.tr("Start Page", LocalLang.current) else displayHost(tab.url) },
+                highlighted(tab.title.ifBlank { if (tab.isBlank) I18n.tr("Start Page", LocalLang.current) else displayHost(tab.url) }, highlight, c.accent),
                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
                 color = c.secondaryLabel,
                 maxLines = 1,
@@ -1732,3 +1759,34 @@ private fun SelectionAction(
         Text(label, style = AppTheme.type.caption, color = color, maxLines = 1)
     }
 }
+
+/** The indexes of the tabs ([title] to [address]) whose title or address contains [query] (case ignored); all for a blank query. */
+internal fun matchTabs(tabs: List<Pair<String, String>>, query: String): List<Int> {
+    val q = query.trim()
+    if (q.isEmpty()) return tabs.indices.toList()
+    return tabs.indices.filter { tabs[it].first.contains(q, true) || tabs[it].second.contains(q, true) }
+}
+
+/** Where [query] occurs in [text] (case ignored), for highlighting. */
+internal fun matchRanges(text: String, query: String): List<IntRange> {
+    val q = query.trim()
+    if (q.isEmpty()) return emptyList()
+    val out = ArrayList<IntRange>()
+    var from = 0
+    while (true) {
+        val i = text.indexOf(q, from, ignoreCase = true)
+        if (i < 0) break
+        out.add(i until i + q.length); from = i + q.length
+    }
+    return out
+}
+
+/** [text] with every match of [query] on an accent background. */
+internal fun highlighted(text: String, query: String, accent: Color): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        matchRanges(text, query).forEach { r ->
+            addStyle(androidx.compose.ui.text.SpanStyle(background = accent.copy(alpha = 0.30f), color = Color.Unspecified), r.first, r.last + 1)
+        }
+    }
+
