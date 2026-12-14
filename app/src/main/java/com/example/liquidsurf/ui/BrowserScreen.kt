@@ -217,6 +217,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var recentOpen by remember { mutableStateOf(false) }
     var undoSwiped by remember { mutableStateOf(false) }
     var findOpen by remember { mutableStateOf(false) }
+    // The site panel ("aA"): everything about the site in front, from its icon in the address bar.
+    var sitePanelOpen by remember { mutableStateOf(false) }
     var minimized by remember { mutableStateOf(false) }
     // When the tab in front last changed: the new page's first scroll reports (a restored position, a layout
     // settling) must not fold or open the bar it arrived with; only your own scrolling does.
@@ -814,6 +816,20 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     },
                     onNewTab = { model.newTab(select = true) },
                     onHold = { held = it },
+                    onAction = { a ->
+                        when (a) {
+                            com.example.liquidsurf.data.BarAction.READER -> tab.toggleReader()
+                            com.example.liquidsurf.data.BarAction.FIND -> { findOpen = true; com.example.liquidsurf.data.Usage.feature("find") }
+                            com.example.liquidsurf.data.BarAction.TRANSLATE -> translatePage(tab, store.settings.translateLang)
+                            com.example.liquidsurf.data.BarAction.DESKTOP -> tab.toggleDesktopSite()
+                            com.example.liquidsurf.data.BarAction.DOWNLOADS -> downloadsOpen = true
+                            com.example.liquidsurf.data.BarAction.HISTORY -> libraryOpen = true
+                            com.example.liquidsurf.data.BarAction.PRIVATE -> model.newTab(incognito = true, select = true)
+                            com.example.liquidsurf.data.BarAction.READ_ALOUD -> com.example.liquidsurf.web.PageSpeaker.toggle(tab, tab.webView.context, Languages.effective(store.settings.appLanguage))
+                            com.example.liquidsurf.data.BarAction.SITE_PANEL -> if (!tab.isBlank) sitePanelOpen = true
+                            else -> {}
+                        }
+                    },
                     onSwipeBegin = { withinGroup -> beginSwipe(withinGroup) },
                     onSwipeTab = { dir -> keepBarOnSwitch = true; landChrome(dir); model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
@@ -997,7 +1013,18 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
         held?.let { what ->
             val page = tab
-            if (page == null) held = null else HoldMenu(what, page, openUrl = ::openUrl) { held = null }
+            if (page == null) held = null
+            else if (what == "address-copy") {
+                // Holding the address bar set to "Copy Link" (Customize Toolbar): copied straight away.
+                LaunchedEffect(what) {
+                    if (!page.isBlank) {
+                        page.webView.context.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("url", com.example.liquidsurf.web.LinkCleaner.cleanIfEnabled(page.url)))
+                        localToast(page.webView.context, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    held = null
+                }
+            } else HoldMenu(what, page, openUrl = ::openUrl) { held = null }
         }
         preview?.let { (address, private) ->
             LinkPreview(address, private, onOpen = { preview = null; model.newTab(url = address, select = true, incognito = private) }) { preview = null }
@@ -1591,5 +1618,11 @@ internal fun nextPinned(current: Boolean?, answer: String?, loading: Boolean, mi
         if (m >= (if (current == true) 5 else 2)) false to 0 else current to m
     }
     else -> current to misses
+}
+
+/** Google's translation of the page in [tab], into [lang] (the device's language when empty). */
+internal fun translatePage(tab: BrowserTab, lang: String) {
+    val to = lang.ifBlank { java.util.Locale.getDefault().language.ifBlank { "en" } }
+    tab.load("https://translate.google.com/translate?sl=auto&tl=$to&u=" + android.net.Uri.encode(tab.url))
 }
 

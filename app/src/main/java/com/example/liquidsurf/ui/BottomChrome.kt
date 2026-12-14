@@ -189,6 +189,8 @@ internal fun BottomChrome(
     slim: Boolean = false,
     /** Touch and hold on "address", "back" or "forward". */
     onHold: (String) -> Unit = {},
+    /** A toolbar button other than Back/Forward/Home/New Tab/Bookmark/Share/Menu was tapped (Find, Reader, …). */
+    onAction: (com.example.liquidsurf.data.BarAction) -> Unit = {},
     /**
      * The bar's form (folded, low, floating Back, Start Page), moving continuously: springing between forms at
      * rest, and following a tab swipe between the two tabs' forms. Null: from [minimized] and [slim] directly.
@@ -316,7 +318,11 @@ internal fun BottomChrome(
                         onClick = onOpenOmni,
                         onHide = onHide,
                         height = pillHeight,
-                        onLongClick = { onHold("address") },
+                        onLongClick = when (prefs.holdAddress) {
+                            0 -> ({ onHold("address") })
+                            1 -> ({ onHold("address-copy") })
+                            else -> null
+                        },
                     )
                 }
 
@@ -341,21 +347,29 @@ internal fun BottomChrome(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        ToolbarButton(Icons.Rounded.ArrowBackIosNew, "Back", enabled = tab.canGoBack, onLongClick = { onHold("back") }) { tab.goBackSmart() }
-                        ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward, onLongClick = { onHold("forward") }) { tab.webView.goForward() }
-                        when (prefs.barMiddleButton) {
-                            1 -> ToolbarButton(Icons.Rounded.Add, "New Tab") { onNewTab() }
-                            2 -> {
-                                val library = LocalStore.current.library
-                                val saved = !tab.isBlank && library.isBookmarked(tab.url)
-                                ToolbarButton(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Bookmark", enabled = !tab.isBlank) {
-                                    library.toggleBookmark(tab.url, tab.title)
+                        // The four customisable slots (Customize Toolbar), then Menu, which always stays.
+                        val library = LocalStore.current.library
+                        val holdHistory = prefs.holdHistory == 0
+                        prefs.barSlots.forEach { a ->
+                            val saved = a == com.example.liquidsurf.data.BarAction.BOOKMARK && !tab.isBlank && library.isBookmarked(tab.url)
+                            val on = barEnabled(a, !tab.isBlank, tab.canGoBack, tab.canGoForward)
+                            val hold: (() -> Unit)? = when (a) {
+                                com.example.liquidsurf.data.BarAction.BACK -> if (holdHistory) ({ onHold("back") }) else null
+                                com.example.liquidsurf.data.BarAction.FORWARD -> if (holdHistory) ({ onHold("forward") }) else null
+                                else -> null
+                            }
+                            ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
+                                when (a) {
+                                    com.example.liquidsurf.data.BarAction.BACK -> tab.goBackSmart()
+                                    com.example.liquidsurf.data.BarAction.FORWARD -> tab.webView.goForward()
+                                    com.example.liquidsurf.data.BarAction.HOME -> tab.goHome()
+                                    com.example.liquidsurf.data.BarAction.NEW_TAB -> onNewTab()
+                                    com.example.liquidsurf.data.BarAction.BOOKMARK -> library.toggleBookmark(tab.url, tab.title)
+                                    com.example.liquidsurf.data.BarAction.SHARE -> shareUrl(tab)
+                                    else -> onAction(a)
                                 }
                             }
-                            3 -> ToolbarButton(Icons.Rounded.Refresh, "Reload", enabled = !tab.isBlank) { tab.webView.reload() }
-                            else -> ToolbarButton(Icons.Rounded.Home, "Home", enabled = !tab.isBlank) { tab.goHome() }
                         }
-                        ToolbarButton(Icons.Rounded.IosShare, "Share") { shareUrl(tab) }
                         ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { onMenu() }
                     }
                 }
@@ -372,7 +386,12 @@ internal fun BottomChrome(
                 style = style,
                 size = circle,
                 onClick = onOpenTabs,
-                onLongClick = onNewTab,
+                // Holding Tabs: a new tab (default), a new private tab, or nothing (Customize Toolbar).
+                onLongClick = when (prefs.holdTabs) {
+                    0 -> onNewTab
+                    1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
+                    else -> ({})
+                },
             )
         }
     }

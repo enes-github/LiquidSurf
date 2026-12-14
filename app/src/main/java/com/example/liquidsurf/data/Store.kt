@@ -74,6 +74,12 @@ private val SYNCED = setOf(
     "barReload",
     "autoMinimizeSeconds",
     "barMiddleButton",
+    "toolbarSlots",
+    "menuQuickRow",
+    "holdHistory",
+    "holdTabs",
+    "holdAddress",
+    "swipeUpTabs",
     "httpsOnly",
     "externalApps",
     "globalPrivacyControl",
@@ -123,11 +129,11 @@ private val SYNCED = setOf(
  */
 private val SYNCED_INTS = mapOf(
     "themeMode" to 0..2, "accentIndex" to 0..63, "searchEngine" to 0..16, "textZoom" to 50..200, "glassClarity" to 0..2,
-    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "newTabMode" to 0..1, "startFavRows" to 0..16,
+    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "newTabMode" to 0..1, "startFavRows" to 0..16,
     "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
     "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
 )
-private val SYNCED_STRINGS = setOf("customSearch", "homepage", "translateLang", "newsProvider", "newsTopics", "site_perms", "site_defaults")
+private val SYNCED_STRINGS = setOf("toolbarSlots", "menuQuickRow", "customSearch", "homepage", "translateLang", "newsProvider", "newsTopics", "site_perms", "site_defaults")
 
 internal fun syncedType(name: String): Char = when (name) { in SYNCED_INTS -> 'i'; in SYNCED_STRINGS -> 's'; else -> 'b' }
 
@@ -187,6 +193,17 @@ class AppSettings(private val prefs: SharedPreferences) {
     var barReload by mutableStateOf(prefs.getBoolean("barReload", true)); private set
     var autoMinimizeSeconds by mutableStateOf(prefs.getInt("autoMinimizeSeconds", 1)); private set
     var barMiddleButton by mutableStateOf(prefs.getInt("barMiddleButton", 0)); private set
+    /** The toolbar's bottom-row buttons (see [ToolbarConfig]); empty until customised (then from [barMiddleButton]). */
+    var toolbarSlots by mutableStateOf(prefs.getString("toolbarSlots", "") ?: ""); private set
+    var menuQuickRow by mutableStateOf(prefs.getString("menuQuickRow", "") ?: ""); private set
+    var holdHistory by mutableStateOf(prefs.getInt("holdHistory", 0)); private set
+    var holdTabs by mutableStateOf(prefs.getInt("holdTabs", 0)); private set
+    var holdAddress by mutableStateOf(prefs.getInt("holdAddress", 0)); private set
+    /** Swipe up on the address bar opens the tabs. */
+    var swipeUpTabs by mutableStateOf(prefs.getBoolean("swipeUpTabs", true)); private set
+    /** The bottom row as buttons: what was customised, or today's row with the old middle-button choice. */
+    val barSlots: List<BarAction> get() = ToolbarConfig.slots(toolbarSlots, barMiddleButton)
+    val quickRow: List<QuickAction> get() = ToolbarConfig.quick(menuQuickRow)
     var httpsOnly by mutableStateOf(prefs.getBoolean("httpsOnly", false)); private set
     var externalApps by mutableStateOf(prefs.getBoolean("externalApps", true)); private set
     var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
@@ -323,6 +340,12 @@ class AppSettings(private val prefs: SharedPreferences) {
         barReload = prefs.getBoolean("barReload", true)
         autoMinimizeSeconds = prefs.getInt("autoMinimizeSeconds", 1)
         barMiddleButton = prefs.getInt("barMiddleButton", 0)
+        toolbarSlots = prefs.getString("toolbarSlots", "") ?: ""
+        menuQuickRow = prefs.getString("menuQuickRow", "") ?: ""
+        holdHistory = prefs.getInt("holdHistory", 0)
+        holdTabs = prefs.getInt("holdTabs", 0)
+        holdAddress = prefs.getInt("holdAddress", 0)
+        swipeUpTabs = prefs.getBoolean("swipeUpTabs", true)
         httpsOnly = prefs.getBoolean("httpsOnly", false)
         externalApps = prefs.getBoolean("externalApps", true)
         globalPrivacyControl = prefs.getBoolean("globalPrivacyControl", false)
@@ -444,6 +467,18 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateBarReload(v: Boolean) { barReload = v; putBool("barReload", v) }
     fun updateAutoMinimizeSeconds(v: Int) { autoMinimizeSeconds = v; putInt("autoMinimizeSeconds", v) }
     fun updateBarMiddleButton(v: Int) { barMiddleButton = v; putInt("barMiddleButton", v) }
+    fun updateToolbarSlots(v: List<BarAction>) { toolbarSlots = ToolbarConfig.encodeSlots(v); prefs.edit().putString("toolbarSlots", toolbarSlots).apply() }
+    fun updateMenuQuickRow(v: List<QuickAction>) { menuQuickRow = ToolbarConfig.encodeQuick(v); prefs.edit().putString("menuQuickRow", menuQuickRow).apply() }
+    fun updateHoldHistory(v: Int) { holdHistory = v; putInt("holdHistory", v) }
+    fun updateHoldTabs(v: Int) { holdTabs = v; putInt("holdTabs", v) }
+    fun updateHoldAddress(v: Int) { holdAddress = v; putInt("holdAddress", v) }
+    fun updateSwipeUpTabs(v: Boolean) { swipeUpTabs = v; putBool("swipeUpTabs", v) }
+    /** Customize Toolbar → Reset: today's row, holds and quick row again. */
+    fun resetToolbar() {
+        toolbarSlots = ""; menuQuickRow = ""; holdHistory = 0; holdTabs = 0; holdAddress = 0; barMiddleButton = 0
+        prefs.edit().putString("toolbarSlots", "").putString("menuQuickRow", "").putInt("holdHistory", 0).putInt("holdTabs", 0)
+            .putInt("holdAddress", 0).putInt("barMiddleButton", 0).apply()
+    }
     fun updateHttpsOnly(v: Boolean) { httpsOnly = v; putBool("httpsOnly", v) }
     fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }
     fun updateGlobalPrivacyControl(v: Boolean) { globalPrivacyControl = v; putBool("globalPrivacyControl", v) }
@@ -462,6 +497,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun resetAll() {
         updateAutoMinimize(true); updateAutoMinimizeSeconds(1); updateBarCompact(false); updateBarSlimOnPinned(true)
         updateBarFloatingBack(true); updateBarSwipeHide(true); updateBarReload(true); updateBarMiddleButton(0); updateGlassClarity(1)
+        resetToolbar(); updateSwipeUpTabs(true)
         updateThemeMode(0); updateAccentIndex(0); updateGlassRefraction(true)
         updateSearchEngine(0); updateJavaScript(true); updateBlockPopups(true); updateAcceptCookies(true)
         updateBlockThirdPartyCookies(true); updateTextZoom(100); updateRestoreTabs(true); updateSearchSuggestions(true)

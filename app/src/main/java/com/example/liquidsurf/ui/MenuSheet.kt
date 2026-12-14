@@ -219,27 +219,43 @@ internal fun MenuSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 6.dp),
         ) {
-            // The four most used actions, side by side.
+            // The four most used actions, side by side: on a page, the four chosen in Customize Toolbar; on the
+            // Start Page (no page to save or share), its places.
+            fun toggleFavorite() {
+                onDismiss()
+                tab?.let {
+                    if (pinned >= 0) favorites.remove(pinned) else {
+                        // A front page is named after the site; a deeper page after its own title.
+                        val uri = android.net.Uri.parse(it.url)
+                        val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
+                        favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
+                    }
+                    com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Favorites" else "Added to Favorites", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
-                QuickAction("New Tab", Icons.Rounded.Add, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true) }
-                QuickAction("Private", Icons.Rounded.VisibilityOff, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true, incognito = true) }
-                // It puts the page among the Start Page favorites, so it is a star called Favorite (filled once it is one).
-                if (hasPage) QuickAction("Favorite", if (pinned >= 0) Icons.Rounded.Star else Icons.Rounded.StarBorder, Modifier.weight(1f), active = pinned >= 0) {
-                    onDismiss()
-                    tab?.let {
-                        if (pinned >= 0) favorites.remove(pinned) else {
-                            // A front page is named after the site; a deeper page after its own title.
-                            val uri = android.net.Uri.parse(it.url)
-                            val site = uri.host.orEmpty().removePrefix("www.").substringBeforeLast('.').replaceFirstChar { c -> c.uppercase() }
-                            favorites.add(if (uri.path.orEmpty().length <= 1 || it.title.isBlank()) site else it.title.take(40), it.url)
+                if (!hasPage) {
+                    QuickAction("New Tab", Icons.Rounded.Add, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true) }
+                    QuickAction("Private", Icons.Rounded.VisibilityOff, Modifier.weight(1f)) { onDismiss(); model.newTab(select = true, incognito = true) }
+                    QuickAction("Downloads", Icons.Rounded.Download, Modifier.weight(1f)) { onDownloads() }
+                    QuickAction("Bookmarks", Icons.Rounded.Bookmarks, Modifier.weight(1f)) { onLibrary() }
+                } else LocalStore.current.settings.quickRow.forEach { q ->
+                    QuickAction(q.label, quickIcon(q, pinned >= 0), Modifier.weight(1f), active = q == com.example.liquidsurf.data.QuickAction.FAVORITE && pinned >= 0) {
+                        when (q) {
+                            com.example.liquidsurf.data.QuickAction.NEW_TAB -> { onDismiss(); model.newTab(select = true) }
+                            com.example.liquidsurf.data.QuickAction.PRIVATE -> { onDismiss(); model.newTab(select = true, incognito = true) }
+                            com.example.liquidsurf.data.QuickAction.FAVORITE -> toggleFavorite()
+                            com.example.liquidsurf.data.QuickAction.SHARE -> { onDismiss(); tab?.let { shareUrl(it) } }
+                            com.example.liquidsurf.data.QuickAction.BOOKMARKS, com.example.liquidsurf.data.QuickAction.HISTORY -> onLibrary()
+                            com.example.liquidsurf.data.QuickAction.DOWNLOADS -> onDownloads()
+                            com.example.liquidsurf.data.QuickAction.FIND -> { onDismiss(); onFind() }
+                            com.example.liquidsurf.data.QuickAction.READER -> { onDismiss(); tab?.toggleReader() }
+                            com.example.liquidsurf.data.QuickAction.TRANSLATE -> { onDismiss(); tab?.let { translatePage(it, translateLang) } }
+                            com.example.liquidsurf.data.QuickAction.DESKTOP -> { onDismiss(); tab?.toggleDesktopSite() }
+                            com.example.liquidsurf.data.QuickAction.READ_ALOUD -> { onDismiss(); tab?.let { com.example.liquidsurf.web.PageSpeaker.toggle(it, context, speakLang) } }
                         }
-                        com.example.liquidsurf.ui.localToast(context, if (pinned >= 0) "Removed from Favorites" else "Added to Favorites", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
-                else QuickAction("Downloads", Icons.Rounded.Download, Modifier.weight(1f)) { onDownloads() }
-                if (hasPage) QuickAction("Share", Icons.Rounded.IosShare, Modifier.weight(1f)) { onDismiss(); tab?.let { shareUrl(it) } }
-                // On the Start Page there is no page to save or share: its places, not greyed-out page actions.
-                else QuickAction("Bookmarks", Icons.Rounded.Bookmarks, Modifier.weight(1f)) { onLibrary() }
             }
             MenuDivider()
             if (hasPage) {
