@@ -132,17 +132,19 @@ internal val CatNews = Cat("newsfeed", "News Feed", "News language, source, topi
 internal val CatData = Cat("data", "Import, Export & Data", "Chrome import, bookmarks, clear data", Icons.Rounded.ImportExport, Color(0xFF8E8E93))
 internal val CatAdvanced = Cat("advanced", "Advanced", "Developer options, reset", Icons.Rounded.Build, Color(0xFF8E8E93))
 internal val CatHelp = Cat("help", "Help & Feedback", "Gesture guide, report a problem", Icons.Rounded.HelpOutline, Color(0xFF5E5CE6))
+internal val CatCustomize = Cat("customize", "Customize Toolbar", "Buttons, holds, the menu's quick row", Icons.Rounded.TouchApp, Color(0xFF0A84FF))
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
     "newsfeed" -> "startpage"
     "guide" -> "help"
     "passwords" -> "autofill"
+    "customize" -> "toolbar"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -187,7 +189,8 @@ fun SettingsScreen(
                         "sites" -> SitesPage(model)
                         "downloads" -> DownloadsPage(onDownloads)
                         "appearance" -> AppearancePage(model, onOpenPage = { SettingsNav.fromAppearance = true; onPage(it) })
-                        "toolbar" -> ToolbarPage()
+                        "toolbar" -> ToolbarPage(onOpenPage = onPage)
+                        "customize" -> CustomizeToolbarPage()
                         "access" -> AccessibilityPage(model)
                         "search" -> SearchPage(model)
                         "home" -> HomePage(model)

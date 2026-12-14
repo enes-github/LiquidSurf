@@ -449,7 +449,7 @@ internal fun ColumnScope.AppearancePage(model: BrowserModel, onOpenPage: (String
 }
 
 @Composable
-internal fun ColumnScope.ToolbarPage() {
+internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
     GroupLabel("Address Bar")
@@ -482,17 +482,17 @@ internal fun ColumnScope.ToolbarPage() {
         ToggleRow("Fit Around Page Controls", "Keep video and app controls above a slim bar", st.barSlimOnPinned) { st.updateBarSlimOnPinned(it) }
         RowDivider()
         ToggleRow("Floating Back Button", "Show Back beside the folded bar", st.barFloatingBack) { st.updateBarFloatingBack(it) }
-        RowDivider()
-        PaddedRow { Text("Middle Button", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f)) }
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-            SegmentedControl(listOf("Home", "New Tab", "Bookmark", "Reload"), st.barMiddleButton.coerceIn(0, 3)) { st.updateBarMiddleButton(it) }
-        }
     }
+    // Replaces the old "Middle Button" choice (carried into the middle slot).
+    GroupLabel("Buttons")
+    Group { NavRow(CatCustomize) { onOpenPage("customize") } }
     GroupLabel("Gestures")
     Group {
         ToggleRow("Slide Down to Hide", "Drag the address bar down to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
         RowDivider()
         ToggleRow("Swipe Address Bar to Switch Tabs", "Slide the address bar left or right", st.swipeAddressBar) { st.updateSwipeAddressBar(it) }
+        RowDivider()
+        ToggleRow("Swipe Up for Tabs", "Slide the address bar up to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
         RowDivider()
         ToggleRow("Pull Down to Refresh", "Reload by pulling from the top of a page", st.pullToRefresh) { st.updatePullToRefresh(it); syncWebPrefs(st) }
     }
