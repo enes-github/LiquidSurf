@@ -115,9 +115,13 @@ fun NavSwipeHandler(
             doIt.value(t); navigated = true
             landing[0] = scope.launch {
                 try {
-                    drawn.value()
+                    // At most a moment: a page that never reports itself drawn doesn't keep the picture up.
+                    kotlinx.coroutines.withTimeoutOrNull(1500) { drawn.value() }
                     state.cover.animateTo(0f, tween(220))
-                } finally { state.cover.snapTo(0f); state.active = false }
+                } finally {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { state.cover.snapTo(0f) }
+                    state.active = false
+                }
             }
         } catch (e: CancellationException) {
             val t = target
