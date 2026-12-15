@@ -1533,7 +1533,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onDone = {
                         // Back to the page in front: its picture grows from its card into the page.
                         val picked = model.current
-                        if (picked != null && cardSpots[picked.id] != null && !reveal.active && (picked.pageShot != null || picked.thumbnail != null)) {
+                        if (picked != null && cardSpots[picked.id]?.isEmpty == false && !reveal.active && (picked.pageShot != null || picked.thumbnail != null)) {
                             reveal.tabId = picked.id
                             flightFull = false; flightShot = null; flightReady = true
                             reveal.close(morphScope) { switcherShown.snapTo(0f); model.switcherOpen = false }
@@ -1567,8 +1567,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 val from = pageRect(wPx, topPx, barTop)
                 val k = switcherScale(p)
                 val centre = androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)
-                val to = cardSpots[flying.id]?.let { scaledAbout(it, centre, k) } ?: fallbackCard(androidx.compose.ui.geometry.Size(wPx, hPx))
+                // Its place in the tab view (a card, a group's cell, a card inside an open group). Not known yet (the view is
+                // still laying out): the picture waits where it is instead of heading for the middle; still unknown late
+                // in the flight, it fades softly.
+                val spot = flightSpot(cardSpots[flying.id])
+                val to = spot?.let { scaledAbout(it, centre, k) } ?: from
+                val fade = flightAlpha(spot != null, p)
                 TabMorphLayer(img, from, to, p, with(density) { 18.dp.toPx() }, c.background,
+                    modifier = Modifier.graphicsLayer { alpha = fade },
                     ring = if (flying === model.current) c.accent else Color.Transparent, ringWidth = with(density) { 2.5.dp.toPx() } * k)
             }
         }

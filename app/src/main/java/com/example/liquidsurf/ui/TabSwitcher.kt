@@ -349,6 +349,12 @@ fun TabSwitcher(
         }
     }
 
+    // Switching between the grid and an open group: the places reported by the other one no longer hold.
+    LaunchedEffect(openGroupId) { onCardSpot?.let { report -> model.tabs.forEach { report(it.id, Rect.Zero) } } }
+    // Reports where a tab's picture is, in this view's coordinates (the page flies to or from there).
+    val spotReporter: ((Long, androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = onCardSpot?.let { report ->
+        { id, lc -> viewCoords?.takeIf { it.isAttached && lc.isAttached }?.let { report(id, it.localBoundingBoxOf(lc, false)) } }
+    }
     Box(Modifier.fillMaxSize().background(c.elevated).onGloballyPositioned { viewCoords = it }) {
         if (openGroupId != null) {
             GroupDetail(
@@ -359,6 +365,8 @@ fun TabSwitcher(
                 onDone = onDone,
                 onTabMenu = { t, r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, t, dismiss, onDone) } },
                 onGroupMenu = { g, r -> menuState = SwitcherMenu(r) { dismiss -> GroupMenuContent(model, g, dismiss, onDone, onRename = { renameTarget = g }) } },
+                hiddenCard = hiddenCard,
+                onSpot = spotReporter,
             )
         } else {
             // Build the ordered list of top-level entries (ungrouped tabs + group folders).
@@ -589,6 +597,8 @@ fun TabSwitcher(
                                 onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> GroupMenuContent(model, g, dismiss, onDone, onRename = { renameTarget = g }) } },
                                 modifier = Modifier
                                     .onGloballyPositioned { groupBounds[g.id] = it.boundsInRoot() },
+                                hidden = hiddenCard,
+                                onSpot = spotReporter,
                                 onClick = { openGroupId = g.id },
                             )
                             if (selecting) {
@@ -926,6 +936,8 @@ private fun GroupDetail(
     onDone: () -> Unit,
     onTabMenu: (BrowserTab, Rect) -> Unit,
     onGroupMenu: (TabGroup, Rect) -> Unit,
+    hiddenCard: Long? = null,
+    onSpot: ((Long, androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
 ) {
     val c = AppTheme.colors
     val group = model.groups.firstOrNull { it.id == groupId }
@@ -1044,6 +1056,9 @@ private fun GroupDetail(
                     pinned = tab.pinned,
                     dimmed = dragId == tab.id || landingId == tab.id,
                     onMenu = { r -> onTabMenu(tab, r) },
+                    // Its real place, for the page flying from it when tapped (and hidden while it flies).
+                    hidePicture = hiddenCard == tab.id,
+                    onPicture = onSpot?.let { report -> { lc -> report(tab.id, lc) } },
                     modifier = Modifier.animateItem(fadeOutSpec = null).onGloballyPositioned { cardBounds[tab.id] = it.boundsInRoot() },
                     onGroupStart = { root -> dragId = tab.id; dragPoint = root; reordered = false },
                     onGroupDrag = { amount -> dragPoint += amount; reorderTo = target() },
@@ -1215,6 +1230,10 @@ private fun GroupCard(
     dropHighlight: Boolean,
     onMenu: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    /** The tab whose page is flying to or from its place here: its picture is hidden meanwhile. */
+    hidden: Long? = null,
+    /** Where each member's picture is (its cell; members past the four shown: the whole collage), for the flight. */
+    onSpot: ((Long, androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val c = AppTheme.colors
@@ -1250,6 +1269,7 @@ private fun GroupCard(
                 .background(color.copy(alpha = 0.14f))
                 .then(if (dropHighlight) Modifier.border(2.5.dp, color, shape) else Modifier.border(1.dp, color.copy(alpha = 0.5f), shape))
                 .bounceClick(pressedScale = 0.96f, onLongClick = { onMenu(menuAnchor) }, onClick = onClick)
+                .onGloballyPositioned { lc -> if (onSpot != null) tabs.drop(4).forEach { onSpot(it.id, lc) } }
                 .padding(8.dp),
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1260,11 +1280,13 @@ private fun GroupCard(
                             val t = tabs.getOrNull(idx)
                             val cellGray = if (c.isDark) Color(0xFF3A3A3C) else Color(0xFFE6E6EB)
                             Box(
-                                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(11.dp)).background(cellGray),
+                                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(11.dp)).background(cellGray)
+                                    .onGloballyPositioned { lc -> if (t != null) onSpot?.invoke(t.id, lc) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val thumb = if (t?.isBlank == true) com.example.liquidsurf.web.TabPreviews.startShot else t?.thumbnail
                                 when {
+                                    t != null && t.id == hidden -> {}
                                     thumb != null -> Image(remember(thumb) { thumb.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                                     t != null && t.url.isNotBlank() && !t.isBlank -> SiteIcon(t.url, Modifier.size(22.dp), corner = 6.dp, iconPadding = 2.dp)
                                     t != null -> Icon(Icons.Rounded.Language, null, tint = c.secondaryLabel, modifier = Modifier.size(18.dp))

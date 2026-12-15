@@ -43,6 +43,13 @@ fun scaledAbout(r: Rect, c: Offset, scale: Float): Rect = Rect(
 )
 
 /** Where the page goes when its card can't be found (in a group, off the list): a card-sized spot in the middle. */
+/** A reported place, if it is a real one (an empty rect means "not laid out / not shown"). */
+fun flightSpot(r: Rect?): Rect? = r?.takeIf { !it.isEmpty && it.width > 1f && it.height > 1f }
+
+/** The flying picture's opacity: full with a known place; without one, fading out over the second half of the flight. */
+fun flightAlpha(known: Boolean, progress: Float): Float =
+    if (known) 1f else (1f - ((progress.coerceIn(0f, 1f) - 0.5f) * 2f).coerceIn(0f, 1f))
+
 fun fallbackCard(screen: Size, aspect: Float = 0.74f): Rect {
     val w = screen.width * 0.44f
     val h = w / aspect
