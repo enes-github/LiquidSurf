@@ -227,6 +227,13 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         return true
     }
 
+    /** The toolbar's Back, as the system Back: the previous real page, else the Start Page this page came from. */
+    fun goBackOrHome(): Boolean {
+        if (goBackSmart()) return true
+        if (cameFromHome && !isBlank) { showStartPage(); return true }
+        return false
+    }
+
     fun goBackSmart(): Boolean {
         if (!webView.canGoBack()) return false
         val (urls, at) = historyNow() ?: return false

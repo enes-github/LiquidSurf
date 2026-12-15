@@ -304,7 +304,7 @@ internal fun BottomChrome(
                 }
                 ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
                     when (a) {
-                        com.example.liquidsurf.data.BarAction.BACK -> tab.goBackSmart()
+                        com.example.liquidsurf.data.BarAction.BACK -> tab.goBackOrHome()
                         com.example.liquidsurf.data.BarAction.FORWARD -> tab.goForwardSmart()
                         com.example.liquidsurf.data.BarAction.HOME -> tab.goHome()
                         com.example.liquidsurf.data.BarAction.NEW_TAB -> onNewTab()
@@ -381,7 +381,7 @@ internal fun BottomChrome(
                                 .liquidGlass(backdrop, style, flat = flat)
                                 .anchorBounds(circleAt)
                                 // On the Start Page (nothing to go back to) the same button is the menu.
-                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) { PopAnchors.menu = anchorOf(circleAt[0]); onMenu() } else tab.goBackSmart() },
+                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) { PopAnchors.menu = anchorOf(circleAt[0]); onMenu() } else tab.goBackOrHome() },
                             contentAlignment = Alignment.Center,
                         ) {
                             // Back and ••• cross-fade in place with the bar's form (a swipe between a page and the Start Page).
