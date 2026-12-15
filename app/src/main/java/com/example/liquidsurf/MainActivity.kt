@@ -375,7 +375,11 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(pendingUrl.value) {
                         pendingUrl.value?.let { u ->
                             model.switcherOpen = false      // a link from outside shows its page, not the tab grid
-                            model.openFromOutside(u)
+                            // A user script or extension package from another app: only the install card, no tab
+                            // (one opened just for it would be left empty behind the card).
+                            if (com.example.liquidsurf.web.UserScripts.isScriptUrl(u) || com.example.liquidsurf.web.ExtLinks.isPackageUrl(u)) {
+                                WebHostBridge.offerInstall?.invoke(u) ?: run { WebHostBridge.pendingInstall = u }
+                            } else model.openFromOutside(u)
                             pendingUrl.value = null
                         }
                     }

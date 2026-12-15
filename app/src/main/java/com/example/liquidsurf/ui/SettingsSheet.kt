@@ -191,7 +191,7 @@ fun SettingsScreen(
                 val cat = AllCats[p]
                 // Back is named after the page it goes back to (Autofill & Passwords, not always Settings).
                 val parentTitle = settingsParent(p)?.let { AllCats[it]?.title } ?: "Settings"
-                SettingsPage(title = cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
+                SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
                     when (p) {
                         "sync" -> AccountSyncPage()
                         "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)

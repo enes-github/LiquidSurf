@@ -57,7 +57,7 @@ object MediaInfos {
         "var meta=function(k){var e=document.querySelector('meta[property=\"'+k+'\"],meta[name=\"'+k+'\"]');return e?e.content||'':'';};" +
         "o.og=meta('og:title');o.ogi=meta('og:image');o.site=meta('og:site_name');o.dt=document.title||'';o.host=location.hostname;" +
         "o.icons=[].slice.call(document.querySelectorAll('link[rel~=\"icon\"],link[rel=\"apple-touch-icon\"],link[rel=\"apple-touch-icon-precomposed\"]')).map(function(l){return {s:l.href,z:l.getAttribute('sizes')||(l.rel.indexOf('apple')>=0?'180x180':'')};});" +
-        "o.h=Object.keys(window.__lsMsH||{});}catch(e){}return JSON.stringify(o);})()"
+        "o.h=Object.keys(window.__lsMsH||{});o.yt=" + YouTubeChannel.JS + ";o.v=" + YouTubeChannel.VIDEO_JS + ";}catch(e){}return JSON.stringify(o);})()"
 
     /** The biggest picture (by its largest declared size; "any" counts as big), or "" when none is usable. */
     fun bestArtwork(list: List<Artwork>): String =
@@ -87,7 +87,9 @@ object MediaInfos {
         val site = s("site").ifBlank { host }
         val mdTitle = s("t")
         val title = mdTitle.ifBlank { s("mt") }.ifBlank { s("og") }.ifBlank { s("dt") }.ifBlank { host }
-        val artist = if (mdTitle.isNotBlank()) s("a").ifBlank { site } else site
+        // YouTube's mobile site gives no media info here: its channel, read from the page, when it is about this video.
+        val channel = if (mdTitle.isBlank() && YouTubeChannel.isYouTube(host)) YouTubeChannel.read(o.optString("yt"), o.optString("v")) else null
+        val artist = if (mdTitle.isNotBlank()) s("a").ifBlank { site } else channel ?: site
         fun arts(k: String) = (0 until (o.optJSONArray(k)?.length() ?: 0)).mapNotNull { o.optJSONArray(k)!!.optJSONObject(it) }
             .map { Artwork(it.optString("s"), it.optString("z")) }
         val art = bestArtwork(arts("art")).ifBlank { bestArtwork(listOf(Artwork(s("ogi"), "any"))) }

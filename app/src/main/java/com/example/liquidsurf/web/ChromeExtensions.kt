@@ -169,3 +169,12 @@ object WebStore {
     fun packageUrl(id: String): String =
         "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0&acceptformat=crx2,crx3&x=id%3D$id%26uc"
 }
+
+/** Addresses that are extension packages to offer for installing. */
+object ExtLinks {
+    /** A .crx address (https or http). Zips are left alone: most are not extensions. */
+    fun isPackageUrl(url: String): Boolean {
+        val u = url.trim().substringBefore('#').substringBefore('?').lowercase()
+        return (u.startsWith("https://") || u.startsWith("http://")) && u.endsWith(".crx")
+    }
+}
