@@ -738,7 +738,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             val bmp = Bitmap.createBitmap(w, rootH - top, Bitmap.Config.ARGB_8888)
             runCatching {
                 android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, rootH), bmp, { r ->
-                    if (r == android.view.PixelCopy.SUCCESS) { bmp.prepareToDraw(); flightShot = bmp }
+                    if (r == android.view.PixelCopy.SUCCESS) {
+                        bmp.prepareToDraw(); flightShot = bmp
+                        // The card it lands in shows this same picture, so nothing changes at the hand-off.
+                        val flyer = model.tabs.firstOrNull { it.id == reveal.tabId }
+                        if (flyer != null) {
+                            val k = (900f / bmp.width).coerceAtMost(1f)
+                            val small = if (k < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp
+                            if (flyer.isBlank) com.example.liquidsurf.web.TabPreviews.startShot = small else flyer.thumbnail = small
+                        }
+                    }
                     flightReady = true; gate.complete(Unit)
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
             }.onFailure { flightReady = true; gate.complete(Unit) }
