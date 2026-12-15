@@ -66,7 +66,7 @@ internal fun HighlightPop(
     val c = AppTheme.colors
     Row(
         Modifier.offset { IntOffset(x.toInt(), y.toInt()) }.onSizeChanged { onSize(it.width.toFloat(), it.height.toFloat()) }
-            .clip(CircleShape).liquidGlass(backdrop, menuGlass(c.isDark)).padding(horizontal = 10.dp, vertical = 8.dp),
+            .popCard(backdrop, 30.dp, androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Highlights.COLORS.forEachIndexed { i, col ->
@@ -97,9 +97,8 @@ internal fun NoteDialog(backdrop: GlassBackdrop, quote: String, initial: String,
     var text by remember { mutableStateOf(initial) }
     DialogScrim(onDismiss) {
         Column(
-            Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .liquidGlass(backdrop, menuGlass(c.isDark), corner = 28.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            Modifier.padding(horizontal = 24.dp).fillMaxWidth()
+                .popCard(backdrop, 28.dp, androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f))
                 .padding(20.dp),
         ) {
             Text("Note", style = AppTheme.type.headline, color = c.label)

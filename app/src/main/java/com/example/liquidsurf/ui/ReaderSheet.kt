@@ -51,17 +51,16 @@ internal fun ReaderChip(backdrop: GlassBackdrop, modifier: Modifier = Modifier, 
 
 /** Reader's Aa sheet: font, size, page colour, line width and spacing, and Listen. Everything is kept for next time. */
 @Composable
-internal fun ReaderSheet(tab: BrowserTab, backdrop: GlassBackdrop, bottom: Dp, onDismiss: () -> Unit) {
+internal fun ReaderSheet(visible: Boolean, tab: BrowserTab, backdrop: GlassBackdrop, bottom: Dp, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
     val look = st.readerLook
     val lang = LocalLang.current
-    androidx.activity.compose.BackHandler { onDismiss() }
-    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
+    PopScrim(visible, onDismiss) {
         Column(
             Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = bottom).fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp)).liquidGlass(backdrop, menuGlass(c.isDark), corner = 28.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                // Grows out of the Aa button it was opened from (bottom left).
+                .popCard(backdrop, 28.dp, androidx.compose.ui.graphics.TransformOrigin(0.1f, 1f))
                 .padding(16.dp),
         ) {
             SegmentedControl(listOf("Serif", "Sans", "Mono"), look.font) { st.updateReaderLook(look.copy(font = it)) }

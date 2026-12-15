@@ -69,7 +69,7 @@ internal fun HideItemsBar(tab: BrowserTab, backdrop: GlassBackdrop, modifier: Mo
     DisposableEffect(tab) { onDispose { runCatching { tab.webView.evaluateJavascript(PageCleaner.PICK_STOP, null) } } }
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp)
-            .clip(RoundedCornerShape(26.dp)).liquidGlass(backdrop, menuGlass(c.isDark), corner = 26.dp)
+            .clip(RoundedCornerShape(26.dp)).liquidGlass(backdrop, com.example.liquidsurf.ui.theme.chromeGlass(c.isDark).copy(blur = 16.dp), corner = 26.dp)
             .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

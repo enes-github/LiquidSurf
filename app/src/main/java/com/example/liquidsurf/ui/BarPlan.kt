@@ -75,7 +75,7 @@ data class BarPlan(
      * line scrolls clear of it. [home]: on the Start Page, where the floating bar is one line.
      */
     fun bottomRoom(home: Boolean): Float {
-        val tabs = if (tabBar && (docked || !home)) 40f else 0f
+        val tabs = if (tabBar) 40f else 0f
         return when {
             top -> if (docked) 68f else if (home) 0f else 90f
             docked -> 112f + tabs

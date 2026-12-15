@@ -144,9 +144,7 @@ fun SitePanel(
                         .clickable { onDismiss(); playInLiquidTube(ctx, tab, m) }.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LiquidTubeRed), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
+                    LiquidTubeIcon(Modifier.size(28.dp))
                     Spacer(Modifier.width(10.dp))
                     androidx.compose.material3.Text(
                         I18n.tr("Play in LiquidTube", lang) + (m.title?.let { " · $it" } ?: ""),

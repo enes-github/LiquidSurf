@@ -90,7 +90,10 @@ internal fun ColumnScope.CustomizeToolbarPage() {
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    BarSketch(plan.copy(docked = look == 1), Modifier.fillMaxWidth().border(2.dp, ring, RoundedCornerShape(16.dp)).padding(3.dp))
+                    // A fixed height, the width following it: the two never grow into each other whatever the screen.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        BarSketch(plan.copy(docked = look == 1), Modifier.height(168.dp).border(2.dp, ring, RoundedCornerShape(16.dp)).padding(3.dp))
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(name, style = AppTheme.type.footnote.copy(fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal),
                         color = if (chosen) c.accent else c.secondaryLabel)
@@ -281,7 +284,7 @@ internal fun BarSketch(plan: BarPlan, modifier: Modifier = Modifier) {
     val pill = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.9f)
     val ink = if (c.isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f)
     androidx.compose.foundation.Canvas(
-        modifier.aspectRatio(0.62f).clip(RoundedCornerShape(13.dp)).background(if (c.isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)),
+        modifier.aspectRatio(0.62f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(13.dp)).background(if (c.isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)),
     ) {
         val w = size.width; val h = size.height
         // The page's lines of text.

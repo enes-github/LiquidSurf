@@ -236,7 +236,15 @@ internal fun BottomChrome(
     val tinted = if (chromeTint != null) base.copy(tint = tintGlass(base.tint, chromeTint)) else base
     // One glass everywhere: the Start Page's bars are the same liquid glass (refraction, sheen, rim, fringe) as
     // over web pages, so a swipe between the two only changes the glass's shape and place, never its material.
-    val style = tinted
+    // The Start Page's bar sits over a dark, even wash where the same glass would look flat: there it gets a little
+    // more light (sheen, rim) and a thinner tint, so it has the vibrancy it has over a page. Docked, the glass keeps
+    // its blur and refraction but has no rim or shine at its edges.
+    val homeK = formNow.value.home.coerceIn(0f, 1f)
+    val vivid = tinted.copy(
+        tint = tinted.tint.copy(alpha = tinted.tint.alpha * (1f - 0.2f * homeK)),
+        sheen = tinted.sheen + 0.08f * homeK, rim = tinted.rim + 0.3f * homeK,
+    )
+    val style = if (plan.docked) vivid.copy(rim = 0f, sheen = 0f, edge = Color.Transparent) else vivid
 
     val docked = plan.docked
     val showAddress = part != BarPart.BUTTONS
@@ -247,6 +255,8 @@ internal fun BottomChrome(
     // Rows fold with the bar's form; docked, nothing folds: the whole bar slides off screen instead (but it stays
     // on the Start Page), and the buttons on their own (address bar on top) slide away when the bar folds.
     val expand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded } }
+    // The tab bar stays on the Start Page too (its one-line bar is folded, but the tabs are wanted there).
+    val tabsExpand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded * (1f - formNow.value.home) } }
     val slide = remember(formNow, docked, part) {
         derivedStateOf {
             val f = formNow.value
@@ -398,7 +408,7 @@ internal fun BottomChrome(
                         BarRow.TABS -> {
                             // The tab bar folds away from the side it is on, with the bar's one-line fold.
                             val above = addressAt < 0 || i < addressAt
-                            FoldRow(expand, above) {
+                            FoldRow(tabsExpand, above) {
                                 TabBarRow(
                                     model = model, front = tab, plan = plan, corner = capsuleCorner, pad = capsulePad,
                                     closeAll = prefs.tabBarClose == 1, onNewTab = onNewTab,
@@ -1130,11 +1140,7 @@ internal fun AddressPill(
         ) {
             val shown = latestNonNull(media)
             val ctx = LocalContext.current
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).background(LiquidTubeRed)
-                    .bounceClick(pressedScale = 0.86f) { shown?.let { playInLiquidTube(ctx, tab, it) } },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.PlayArrow, "Play in LiquidTube", tint = Color.White, modifier = Modifier.size(20.dp)) }
+            LiquidTubeIcon(Modifier.size(32.dp).bounceClick(pressedScale = 0.86f) { shown?.let { playInLiquidTube(ctx, tab, it) } })
         }
         // Reload / stop on the trailing edge. During a swipe between a web page and the Start Page (which has none)
         // it fades with the bar's morph instead of popping in or out when the swipe lands.
@@ -1428,6 +1434,17 @@ internal fun revealOpens(up: Float, velocityUp: Float, distance: Float, fling: F
 
 /** LiquidTube's red, for its button. */
 internal val LiquidTubeRed = Color(0xFFFF2D55)
+
+/** LiquidTube's own app icon in a circle (the adaptive icon's safe area, cropped round). */
+@Composable
+internal fun LiquidTubeIcon(modifier: Modifier = Modifier) {
+    Box(modifier.clip(CircleShape).background(LiquidTubeRed).semantics { contentDescription = "Play in LiquidTube" }) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.example.liquidsurf.R.drawable.ic_liquidtube), null,
+            Modifier.matchParentSize().graphicsLayer { scaleX = 1.45f; scaleY = 1.45f },
+        )
+    }
+}
 
 /** Room at the end of the address for reload and, when shown, the LiquidTube button. */
 @Composable

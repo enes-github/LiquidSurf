@@ -118,7 +118,8 @@ internal fun TabBarRow(
     // The group of the tab in front is open, so its chip is always there to see.
     val frontGroup = front.groupId
     val openNow = if (frontGroup != null && model.groups.any { it.id == frontGroup }) open + frontGroup else open
-    val modeTabs = model.tabs.filter { it.incognito == mode }
+    // Start Page tabs aren't chips: ＋ stands for them (and lights up while one is in front).
+    val modeTabs = model.tabs.filter { it.incognito == mode && !it.isBlank }
     val slots = tabSlots(modeTabs, { it.groupId }, { id -> model.groups.firstOrNull { it.id == id } }, { it.pinned }, { it.pinned })
     val items = barItems(slots, { it.id }, { g -> modeTabs.filter { it.groupId == g.id } }, openNow)
     val itemsNow by rememberUpdatedState(items)
@@ -278,10 +279,10 @@ internal fun TabBarRow(
                     }
                     BarItem.New -> Box(
                         Modifier.size(CHIP_H.dp + 6.dp, CHIP_H.dp).clip(shape)
-                            .background(if (c.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f))
+                            .background(if (front.isBlank) c.accent else c.accent.copy(alpha = if (c.isDark) 0.22f else 0.14f))
                             .clickable(onClick = onNewTab),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Add, "New Tab", tint = c.accent, modifier = Modifier.size(20.dp)) }
+                    ) { Icon(Icons.Rounded.Add, "New Tab", tint = if (front.isBlank) Color.White else c.accent, modifier = Modifier.size(20.dp)) }
                 }
             }
         }

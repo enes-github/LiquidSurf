@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LiquidTube's own app icon (from the LiquidTube app: its background and foreground layers), for "Play in LiquidTube". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="54" android:startY="0" android:endX="54" android:endY="108">
+                <item android:offset="0" android:color="#FFFF6A80" />
+                <item android:offset="0.55" android:color="#FFFB3352" />
+                <item android:offset="1" android:color="#FFD9123A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial"
+                android:centerX="30" android:centerY="22" android:gradientRadius="70">
+                <item android:offset="0" android:color="#40FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group android:translateX="1.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M45,36 L72,29 L72,37.5 L45,44.5 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M45,38 L50,38 L50,70 L45,70 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M67,31 L72,31 L72,63 L67,63 Z" />
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+            android:pathData="M33,61 L33,79 L49,70 Z" />
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"
+            android:pathData="M55,54 L55,72 L71,63 Z" />
+    </group>
+</vector>

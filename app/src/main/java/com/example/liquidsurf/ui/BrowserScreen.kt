@@ -951,9 +951,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             )
 
             // Bottom Safari-style chrome (hidden while the find bar is up).
-            if (tab != null && model.locked) {
-                LockedBar(tab, backdrop, Modifier.align(Alignment.BottomCenter)) {
-                    com.example.liquidsurf.web.WebHostBridge.authenticate?.invoke { ok -> if (ok) model.unlockTab() } ?: model.unlockTab()
+            AnimatedVisibility(
+                tab != null && model.locked,
+                enter = fadeIn(Motion.quick()) + slideInVertically(Motion.soft()) { it / 2 },
+                exit = fadeOut(Motion.quick()) + slideOutVertically(Motion.quick()) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                latestNonNull(tab)?.let { t ->
+                    LockedBar(t, backdrop) {
+                        com.example.liquidsurf.web.WebHostBridge.authenticate?.invoke { ok -> if (ok) model.unlockTab() } ?: model.unlockTab()
+                    }
                 }
             }
             if (tab != null && !findOpen && !hidingOn && !model.locked) {
@@ -1041,61 +1048,76 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
 
             // Video controls: a chip above the bar while the page plays something; the controls open from it.
-            if (tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode) {
-                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
-                MediaChip(tab, backdrop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = above + 8.dp)) { mediaOpen = true }
-            }
+            val aboveBar = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+            AnimatedVisibility(
+                tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode,
+                enter = fadeIn(Motion.quick()) + scaleIn(Motion.soft(), initialScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
+                exit = fadeOut(Motion.quick()) + scaleOut(Motion.quick(), targetScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = aboveBar + 8.dp),
+            ) { latestNonNull(tab)?.let { t -> MediaChip(t, backdrop) { mediaOpen = true } } }
             // Highlights: colours and Note by selected text; a tapped highlight can change colour, take a note or go.
             val selNow = tab?.textSelection
             val tappedNow = tab?.tappedMark?.let { id -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == id } }
-            if (tab != null && !tab.incognito && !tab.isBlank && (selNow != null || tappedNow != null) && !model.locked && !hidingOn && noteFor == null) {
+            val popShown = tab != null && !tab.incognito && !tab.isBlank && (selNow != null || tappedNow != null) && !model.locked && !hidingOn && noteFor == null
+            val popAt = if (!popShown) null else {
                 val gap = with(density) { 10.dp.toPx() }
                 val limit = (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH).toFloat()
-                val (px, py) = if (selNow != null) popPlace(selNow, view.width / selNow.viewport, with(density) { pageTop.toPx() }, view.width.toFloat(), limit, popSize.first, popSize.second, gap)
-                    else ((view.width - popSize.first) / 2f) to (limit - popSize.second - gap * 2)
-                HighlightPop(
-                    backdrop, px, py, chosen = tappedNow?.color, editing = tappedNow != null && selNow == null,
+                if (selNow != null) popPlace(selNow, view.width / selNow.viewport, with(density) { pageTop.toPx() }, view.width.toFloat(), limit, popSize.first, popSize.second, gap)
+                else ((view.width - popSize.first) / 2f) to (limit - popSize.second - gap * 2)
+            }
+            val shownAt = latestNonNull(popAt)
+            val shownTapped = latestNonNull(tappedNow.takeIf { popShown })
+            AnimatedVisibility(popShown, enter = fadeIn(Motion.quick()), exit = fadeOut(tween(130))) {
+                val t = latestNonNull(tab)
+                if (t != null && shownAt != null) HighlightPop(
+                    backdrop, shownAt.first, shownAt.second, chosen = if (selNow == null) shownTapped?.color else null, editing = selNow == null && shownTapped != null,
                     onColor = { i ->
                         if (selNow != null) {
-                            com.example.liquidsurf.data.Highlights.add(newHighlight(tab, selNow, i))
-                            tab.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); tab.textSelection = null
-                        } else if (tappedNow != null) { com.example.liquidsurf.data.Highlights.update(tappedNow.id, color = i); tab.tappedMark = null }
+                            com.example.liquidsurf.data.Highlights.add(newHighlight(t, selNow, i))
+                            t.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); t.textSelection = null
+                        } else if (tappedNow != null) { com.example.liquidsurf.data.Highlights.update(tappedNow.id, color = i); t.tappedMark = null }
                     },
                     onNote = { noteFor = selNow to (if (selNow == null) tappedNow?.id else null) },
                     onDelete = tappedNow?.let { h -> {
                         Confirm.ask("Delete Highlight?", h.text.take(80), "Delete") { com.example.liquidsurf.data.Highlights.remove(h.id) }
-                        tab.tappedMark = null
+                        t.tappedMark = null
                     } },
                     onSize = { w, h -> popSize = w to h },
                 )
             }
-            noteFor?.let { (sel, id) ->
-                val existing = id?.let { i -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == i } }
-                if (tab != null) NoteDialog(backdrop, sel?.text ?: existing?.text.orEmpty(), existing?.note.orEmpty(), onDismiss = { noteFor = null }) { note ->
-                    if (sel != null) {
-                        com.example.liquidsurf.data.Highlights.add(newHighlight(tab, sel, 0, note))
-                        tab.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); tab.textSelection = null
-                    } else if (existing != null) com.example.liquidsurf.data.Highlights.update(existing.id, note = note)
-                    tab.tappedMark = null
-                    noteFor = null
+            val shownNote = latestNonNull(noteFor)
+            AnimatedVisibility(noteFor != null && tab != null, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
+                val t = latestNonNull(tab)
+                if (shownNote != null && t != null) {
+                    val (sel, id) = shownNote
+                    val existing = id?.let { i -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == i } }
+                    NoteDialog(backdrop, sel?.text ?: existing?.text.orEmpty(), existing?.note.orEmpty(), onDismiss = { noteFor = null }) { note ->
+                        if (sel != null) {
+                            com.example.liquidsurf.data.Highlights.add(newHighlight(t, sel, 0, note))
+                            t.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); t.textSelection = null
+                        } else if (existing != null) com.example.liquidsurf.data.Highlights.update(existing.id, note = note)
+                        t.tappedMark = null
+                        noteFor = null
+                    }
                 }
             }
-            if (tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen) {
-                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
-                ReaderChip(backdrop, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = above + 8.dp)) { readerSheetOpen = true }
-            }
-            if (tab != null && readerSheetOpen) {
-                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
-                ReaderSheet(tab, backdrop, bottom = above + 8.dp) { readerSheetOpen = false }
-            }
-            if (tab != null && mediaOpen) {
-                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
-                MediaPanel(tab, backdrop, bottom = above + 8.dp) { mediaOpen = false }
+            AnimatedVisibility(
+                tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen,
+                enter = fadeIn(Motion.quick()) + scaleIn(Motion.soft(), initialScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
+                exit = fadeOut(Motion.quick()) + scaleOut(Motion.quick(), targetScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = aboveBar + 8.dp),
+            ) { ReaderChip(backdrop) { readerSheetOpen = true } }
+            latestNonNull(tab)?.let { t ->
+                ReaderSheet(readerSheetOpen && tab != null, t, backdrop, bottom = aboveBar + 8.dp) { readerSheetOpen = false }
+                MediaPanel(mediaOpen && tab != null, t, backdrop, bottom = aboveBar + 8.dp) { mediaOpen = false }
             }
             // Hide Items: the picker's own bar at the bottom while you tap things on the page.
-            if (tab != null && hidingOn) {
-                HideItemsBar(tab, backdrop, Modifier.align(Alignment.BottomCenter)) { hidingOn = false }
-            }
+            AnimatedVisibility(
+                tab != null && hidingOn,
+                enter = fadeIn(Motion.quick()) + slideInVertically(Motion.soft()) { it / 2 },
+                exit = fadeOut(Motion.quick()) + slideOutVertically(Motion.quick()) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) { latestNonNull(tab)?.let { t -> HideItemsBar(t, backdrop) { hidingOn = false } } }
             // Find-on-page bar, at the top.
             if (tab != null && findOpen) {
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {

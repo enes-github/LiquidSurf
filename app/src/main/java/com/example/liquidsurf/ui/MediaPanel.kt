@@ -67,17 +67,16 @@ internal fun MediaChip(tab: BrowserTab, backdrop: GlassBackdrop, modifier: Modif
  * seconds, play / pause, and keep playing in the background.
  */
 @Composable
-internal fun MediaPanel(tab: BrowserTab, backdrop: GlassBackdrop, bottom: Dp, onDismiss: () -> Unit) {
+internal fun MediaPanel(visible: Boolean, tab: BrowserTab, backdrop: GlassBackdrop, bottom: Dp, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     val m = tab.pageMedia
     val host = DesktopMode.hostFamily(displayHost(tab.url))
     val haptic = rememberHaptics()
-    androidx.activity.compose.BackHandler { onDismiss() }
-    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)) {
+    PopScrim(visible, onDismiss) {
         Column(
             Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom).fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp)).liquidGlass(backdrop, menuGlass(c.isDark), corner = 26.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                // Grows out of the chip it was opened from (bottom right).
+                .popCard(backdrop, 26.dp, androidx.compose.ui.graphics.TransformOrigin(0.9f, 1f))
                 .padding(14.dp),
         ) {
             Text("Speed", style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel)
