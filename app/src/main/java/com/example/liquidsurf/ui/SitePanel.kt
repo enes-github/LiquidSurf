@@ -83,6 +83,8 @@ fun SitePanel(
     onDismiss: () -> Unit,
     /** "Hide Items": tap things on the page to hide them (remembered for the site). */
     onHideItems: () -> Unit = {},
+    /** The video controls, when the page plays video or audio. */
+    onMediaControls: () -> Unit = {},
 ) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
@@ -202,6 +204,10 @@ fun SitePanel(
             // Hide items on this site, and its cookie banners.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill)) {
                 var hidden by remember(host) { mutableIntStateOf(com.example.liquidsurf.web.HiddenItems.count(host)) }
+                tab.pageMedia?.let { m ->
+                    PanelRow("Video Controls", MediaControls_label(m.rate)) { onDismiss(); onMediaControls() }
+                    RowDivider()
+                }
                 PanelRow("Hide Items", if (hidden > 0) I18n.fmt("{n} hidden", lang, "n" to hidden) else "") { onDismiss(); onHideItems() }
                 if (hidden > 0) {
                     RowDivider()
@@ -289,3 +295,5 @@ private fun PanelRow(title: String, value: String, onClick: () -> Unit) {
 
 /** The small and large "A" of the text-size steppers (a symbol, not a word). */
 private const val LETTER_A = "A"
+
+private fun MediaControls_label(r: Float) = com.example.liquidsurf.web.MediaControls.label(r)

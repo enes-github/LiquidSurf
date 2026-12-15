@@ -281,7 +281,25 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // phone; never private tabs), kept on the tab while its address stays.
     val mediaContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { com.example.liquidsurf.web.WebHostBridge.openInNewTab = { u -> model.newTab(url = u, select = true) } }
-    LaunchedEffect(tab?.id, tab?.url) { tab?.media = null }
+    LaunchedEffect(tab?.id, tab?.url) { tab?.media = null; tab?.pageMedia = null; tab?.keepPlaying = false }
+    // Video controls: the page in front is asked what it plays (once a second), and gets the speed kept for its site.
+    var mediaOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(tab?.id, tab?.url) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.isBlank) return@LaunchedEffect
+        val host = com.example.liquidsurf.web.DesktopMode.hostFamily(com.example.liquidsurf.web.displayHost(t.url))
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaControls.STATE) { raw ->
+                val m = com.example.liquidsurf.web.MediaControls.parse(raw)
+                val keep = com.example.liquidsurf.web.MediaControls.rateOf(com.example.liquidsurf.web.SitePrefs.get(host, com.example.liquidsurf.web.SitePrefs.SPEED))
+                if (m != null && m.playing && keep != null && kotlin.math.abs(m.rate - keep) > 0.01f) {
+                    t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaControls.setRate(keep), null)
+                    t.pageMedia = m.copy(rate = keep)
+                } else if (m != t.pageMedia) t.pageMedia = m
+            }
+        }
+    }
     LaunchedEffect(tab?.id, tab?.url, tab?.loading, store.settings.playInLiquidTube) {
         val t = tab ?: return@LaunchedEffect
         if (t.loading || t.isBlank || t.incognito || !store.settings.playInLiquidTube) return@LaunchedEffect
@@ -1002,6 +1020,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 // (The Start Page has no separate search bar any more: its bar is the same one-line bar, above.)
             }
 
+            // Video controls: a chip above the bar while the page plays something; the controls open from it.
+            if (tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode) {
+                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+                MediaChip(tab, backdrop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = above + 8.dp)) { mediaOpen = true }
+            }
+            if (tab != null && mediaOpen) {
+                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+                MediaPanel(tab, backdrop, bottom = above + 8.dp) { mediaOpen = false }
+            }
             // Hide Items: the picker's own bar at the bottom while you tap things on the page.
             if (tab != null && hidingOn) {
                 HideItemsBar(tab, backdrop, Modifier.align(Alignment.BottomCenter)) { hidingOn = false }
@@ -1048,6 +1075,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onSiteSettings = { sitePanelOpen = false; siteSettingsOpen = true },
                     onDismiss = { sitePanelOpen = false },
                     onHideItems = { hidingOn = true },
+                    onMediaControls = { mediaOpen = true },
                 )
             }
         }

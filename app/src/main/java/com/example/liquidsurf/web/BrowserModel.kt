@@ -66,6 +66,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var thumbnail by mutableStateOf<Bitmap?>(null)
     /** What LiquidTube can play on this page (Play in LiquidTube), or null. */
     var media by mutableStateOf<MediaMatch?>(null)
+    /** The page's own video or audio, while it has one that played (video controls). */
+    var pageMedia by mutableStateOf<PageMedia?>(null)
+    /** "Keep playing in background" was turned on for this page. */
+    var keepPlaying by mutableStateOf(false)
     /** Last low-res copy of what the glass chrome saw over this page, so it can be shown instantly on return. */
     var glassShot: Bitmap? = null
         internal set
