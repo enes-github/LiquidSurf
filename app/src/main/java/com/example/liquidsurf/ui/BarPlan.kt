@@ -137,3 +137,23 @@ fun keepInView(index: Int, chip: Float, gap: Float, view: Float, current: Float,
         else -> current
     }.coerceIn(0f, max)
 }
+
+/**
+ * Docked bars follow the page as you scroll: [current] (0 shown, 1 hidden) moves by the scroll [dy] (px, down
+ * positive) over the bar's own height [range], so a slow scroll moves them slowly and a fast one fast. At the top of
+ * the page they are always shown.
+ */
+fun dockFollow(current: Float, dy: Float, range: Float, atTop: Boolean): Float =
+    if (atTop) 0f else if (range <= 0f) current.coerceIn(0f, 1f) else (current + dy / range).coerceIn(0f, 1f)
+
+/**
+ * Where docked bars settle once the scroll stops: all the way out or back, never half way. They go on the way the
+ * page was going unless they had barely started ([lastDy] the last scroll's direction).
+ */
+fun dockSettle(offset: Float, lastDy: Float): Float = when {
+    offset <= 0f -> 0f
+    offset >= 1f -> 1f
+    lastDy > 0f -> if (offset > 0.2f) 1f else 0f
+    lastDy < 0f -> if (offset < 0.8f) 0f else 1f
+    else -> if (offset >= 0.5f) 1f else 0f
+}

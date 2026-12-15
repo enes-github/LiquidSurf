@@ -209,6 +209,8 @@ internal fun BottomChrome(
     part: BarPart = BarPart.ALL,
     /** For the top part: a colour laid in its glass (the page's top colour), so it blends with the page's header. */
     topFlat: (() -> Color)? = null,
+    /** Docked: how far the bar has slid away with the scroll (0..1), read every frame. */
+    dockSlide: (() -> Float)? = null,
 ) {
     // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
     val prefs = LocalStore.current.settings
@@ -265,6 +267,7 @@ internal fun BottomChrome(
         derivedStateOf {
             val f = formNow.value
             when {
+                docked && dockSlide != null -> if (f.home >= 0.999f) 0f else dockSlide().coerceIn(0f, 1f) * (1f - f.home)
                 docked -> (f.folded * (1f - f.home)).coerceIn(0f, 1f)
                 part == BarPart.BUTTONS -> f.folded.coerceIn(0f, 1f)
                 else -> 0f

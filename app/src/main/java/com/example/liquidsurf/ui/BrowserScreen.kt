@@ -427,6 +427,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val slimOnPinned = store.settings.barSlimOnPinned && !plan.docked && !plan.top
     var chromeTopPx by remember { mutableIntStateOf(0) }
     var chromeBottomTopPx by remember { mutableIntStateOf(0) }
+    // Docked bars follow the scroll (0 shown .. 1 hidden), then settle; the page's own room changes only once settled.
+    val dock = remember { androidx.compose.animation.core.Animatable(0f) }
+    var dockSettled by remember { mutableStateOf(0f) }
+    val dockLastDy = remember { floatArrayOf(0f) }
+    var dockSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val dockScope = rememberCoroutineScope()
+    var chromeBottomH by remember { mutableIntStateOf(0) }
+    val dockMoving by remember(plan) { androidx.compose.runtime.derivedStateOf { plan.docked && plan.top && kotlin.math.abs(dock.value - dockSettled) > 0.001f } }
     val lastActive = remember { longArrayOf(0L) }
     // While a menu / sheet is up, freeze the glass on the last clean copy: the window now contains
     // the menu itself, and sampling it would feed the glass back into itself.
@@ -691,10 +699,17 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (active && !settling) swipeForm(x, swipe.widthPx, rest, prev, next) else rest
         }
     }
+    // Docked: the bar follows a fold made any other way (a tab's own fold, the Start Page) when no scroll is moving it.
+    LaunchedEffect(minimized, homeMode, plan.docked) {
+        if (!plan.docked || dockSettleJob?.isActive == true) return@LaunchedEffect
+        val target = if (minimized && !homeMode) 1f else 0f
+        if (dock.value != target) dock.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 420f))
+        dockSettled = target
+    }
     // With the address bar on top the page starts below it (a site's own fixed header sits under the bar, not behind
     // it), following the bar as it folds, slides away or is hidden.
     val topBarShown = plan.top && tab != null && !findOpen
-    val topGone = if (!topBarShown) 1f else maxOf(hideP.value, if (plan.docked) barForm.value.let { (it.folded * (1f - it.home)).coerceIn(0f, 1f) } else 0f)
+    val topGone = if (!topBarShown) 1f else maxOf(hideP.value, if (plan.docked) dockSettled else 0f)
     val pageTop = if (!topBarShown || chromeTopPx == 0) statusInset
         else maxOf(statusInset, with(density) { (chromeTopPx * (1f - topGone)).toDp() })
     /** A swipe switched tabs: the bar rests where the swipe took it (the new tab's form). */
@@ -836,6 +851,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Only moved, side by side with its neighbours (live pages beside it in the strip,
                             // pictures for the rest): no scale and no fade, which would need an offscreen buffer.
                             if (swipe.active) Modifier.graphicsLayer { translationX = swipe.x } else Modifier,
+                        )
+                        // Docked bar on top sliding with the scroll: the page moves up with it (its room is only
+                        // changed once the bar settles, so the page isn't laid out again on every frame).
+                        .then(
+                            if (dockMoving) Modifier.graphicsLayer {
+                                translationY = -(dock.value - dockSettled) * (chromeTopPx - statusInset.toPx()).coerceAtLeast(0f)
+                            } else Modifier,
                         ),
                 ) {
                     if (tab != null) {
@@ -847,6 +869,22 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 scrollPulse.tryEmit(Unit)
                                 lastActive[0] = SystemClock.uptimeMillis()
                                 if (SystemClock.uptimeMillis() - lastSwitch[0] < 900) return@WebViewHost
+                                // Docked: the bars move with the page, in proportion, and settle once it stops.
+                                if (plan.docked && !homeMode && store.settings.hideBarOnScroll && !model.locked) {
+                                    val range = maxOf(chromeBottomH, if (plan.top) chromeTopPx else 0).toFloat()
+                                    dockSettleJob?.cancel()
+                                    if (dy != 0) dockLastDy[0] = dy.toFloat()
+                                    val next = dockFollow(dock.value, dy.toFloat(), range, atTop)
+                                    dockScope.launch { dock.snapTo(next) }
+                                    dockSettleJob = dockScope.launch {
+                                        kotlinx.coroutines.delay(140)
+                                        val target = dockSettle(dock.value, dockLastDy[0])
+                                        dock.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 420f))
+                                        dockSettled = target
+                                        minimized = target >= 1f
+                                    }
+                                    return@WebViewHost
+                                }
                                 // Reset the accumulator when direction flips.
                                 if (dy != 0 && (dy > 0) != (scrollAcc[0] > 0f)) scrollAcc[0] = 0f
                                 scrollAcc[0] += dy
@@ -978,6 +1016,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 fun chromePart(part: BarPart, partModifier: Modifier) = BottomChrome(
                     plan = plan,
                     part = part,
+                    dockSlide = if (plan.docked) ({ dock.value }) else null,
                     tab = tab,
                     model = model,
                     // Always the live glass; over a page with pinned controls its page colour is laid over it by the
@@ -1040,9 +1079,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 }
                 if (plan.top) {
                     chromePart(BarPart.ADDRESS, Modifier.align(Alignment.TopCenter).onGloballyPositioned { chromeTopPx = it.size.height }.then(hideMod(true)))
-                    chromePart(BarPart.BUTTONS, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt() }.then(hideMod(false)))
+                    chromePart(BarPart.BUTTONS, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt(); chromeBottomH = it.size.height }.then(hideMod(false)))
                 } else {
-                    chromePart(BarPart.ALL, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt() }.then(hideMod(false)))
+                    chromePart(BarPart.ALL, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt(); chromeBottomH = it.size.height }.then(hideMod(false)))
                 }
                 // Read through a derived state: the screen recomposes when the handle comes or goes, not on
                 // every frame of the hide spring (the bar's own movement is read in its graphics layer).
