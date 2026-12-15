@@ -1357,7 +1357,7 @@ private fun TabCard(
                 Box(Modifier.size(17.dp).clip(CircleShape).background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.VisibilityOff, "Private tab", tint = Color.White, modifier = Modifier.size(11.dp))
                 }
-            } else if (fav != null) {
+            } else if (fav != null && !tab.isBlank) {   // (a tab gone back to its Start Page keeps no old site icon)
                 Image(fav.asImageBitmap(), null, Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)))
             } else if (!tab.isBlank && tab.url.isNotBlank()) {
                 // Restored and background tabs have no live icon yet: the cached one, or a monogram.
