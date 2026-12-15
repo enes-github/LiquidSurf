@@ -284,6 +284,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(tab?.id, tab?.url) { tab?.media = null; tab?.pageMedia = null; tab?.keepPlaying = false }
     // Video controls: the page in front is asked what it plays (once a second), and gets the speed kept for its site.
     var mediaOpen by remember { mutableStateOf(false) }
+    // Reader: its look (Aa sheet) laid over the article whenever it changes.
+    var readerSheetOpen by remember { mutableStateOf(false) }
+    val readerDark = AppTheme.colors.isDark
+    LaunchedEffect(tab?.id, tab?.readerMode, store.settings.readerLook, readerDark) {
+        val t = tab ?: return@LaunchedEffect
+        if (!t.readerMode) { readerSheetOpen = false; return@LaunchedEffect }
+        // Again a moment later: the article may still be settling into the page.
+        repeat(2) { t.webView.evaluateJavascript(store.settings.readerLook.applyJs(readerDark), null); kotlinx.coroutines.delay(300) }
+    }
     LaunchedEffect(tab?.id, tab?.url) {
         val t = tab ?: return@LaunchedEffect
         if (t.isBlank) return@LaunchedEffect
@@ -1024,6 +1033,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode) {
                 val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
                 MediaChip(tab, backdrop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = above + 8.dp)) { mediaOpen = true }
+            }
+            if (tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen) {
+                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+                ReaderChip(backdrop, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = above + 8.dp)) { readerSheetOpen = true }
+            }
+            if (tab != null && readerSheetOpen) {
+                val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+                ReaderSheet(tab, backdrop, bottom = above + 8.dp) { readerSheetOpen = false }
             }
             if (tab != null && mediaOpen) {
                 val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }

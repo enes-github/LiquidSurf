@@ -92,6 +92,7 @@ private val SYNCED = setOf(
     "blockCookieBanners",
     "autoCloseTabs",
     "playInLiquidTube",
+    "readerFont", "readerSize", "readerTheme", "readerWidth", "readerSpacing",
     "saveHistory",
     "desktopByDefault",
     "openInBackground",
@@ -139,7 +140,7 @@ private val SYNCED = setOf(
  */
 private val SYNCED_INTS = mapOf(
     "themeMode" to 0..2, "accentIndex" to 0..63, "searchEngine" to 0..16, "textZoom" to 50..200, "glassClarity" to 0..2,
-    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "barLook" to 0..1, "barTop" to 0..1, "tabBarClose" to 0..1, "tabBarBelow" to 0..1, "autoCloseTabs" to 0..3, "newTabMode" to 0..1, "startFavRows" to 0..16,
+    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "barLook" to 0..1, "barTop" to 0..1, "tabBarClose" to 0..1, "tabBarBelow" to 0..1, "autoCloseTabs" to 0..3, "readerFont" to 0..2, "readerSize" to 80..160, "readerTheme" to -1..2, "readerWidth" to 0..2, "readerSpacing" to 0..2, "newTabMode" to 0..1, "startFavRows" to 0..16,
     "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
     "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
 )
@@ -235,6 +236,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var tabsBySite by mutableStateOf(prefs.getBoolean("tabsBySite", false)); private set
     /** The Play in LiquidTube button (and the lookups and station list behind it). */
     var playInLiquidTube by mutableStateOf(prefs.getBoolean("playInLiquidTube", true)); private set
+    /** Reader's look (its Aa sheet). */
+    var readerLook by mutableStateOf(readReaderLook()); private set
+    private fun readReaderLook() = com.example.liquidsurf.web.ReaderLook(prefs.getInt("readerFont", 0), prefs.getInt("readerSize", 100), prefs.getInt("readerTheme", -1),
+        prefs.getInt("readerWidth", 1), prefs.getInt("readerSpacing", 1)).clamped()
     var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
     /** Set tabs aside after this many days unused; 0 never. */
     var oldTabsDays by mutableStateOf(prefs.getInt("oldTabsDays", 0)); private set
@@ -388,6 +393,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         autoCloseTabs = prefs.getInt("autoCloseTabs", 0).coerceIn(0, 3)
         tabsBySite = prefs.getBoolean("tabsBySite", false)
         playInLiquidTube = prefs.getBoolean("playInLiquidTube", true)
+        readerLook = readReaderLook()
         saveHistory = prefs.getBoolean("saveHistory", true)
         desktopByDefault = prefs.getBoolean("desktopByDefault", false)
         openInBackground = prefs.getBoolean("openInBackground", false)
@@ -533,6 +539,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateAutoCloseTabs(v: Int) { autoCloseTabs = v.coerceIn(0, 3); putInt("autoCloseTabs", autoCloseTabs) }
     fun updateTabsBySite(v: Boolean) { tabsBySite = v; putBool("tabsBySite", v) }
     fun updatePlayInLiquidTube(v: Boolean) { playInLiquidTube = v; putBool("playInLiquidTube", v) }
+    fun updateReaderLook(v: com.example.liquidsurf.web.ReaderLook) {
+        val l = v.clamped(); readerLook = l
+        prefs.edit().putInt("readerFont", l.font).putInt("readerSize", l.size).putInt("readerTheme", l.theme).putInt("readerWidth", l.width).putInt("readerSpacing", l.spacing).apply()
+    }
     fun updateSaveHistory(v: Boolean) { saveHistory = v; putBool("saveHistory", v) }
     fun updateDesktopByDefault(v: Boolean) { desktopByDefault = v; putBool("desktopByDefault", v) }
     fun updateOpenInBackground(v: Boolean) { openInBackground = v; putBool("openInBackground", v) }
