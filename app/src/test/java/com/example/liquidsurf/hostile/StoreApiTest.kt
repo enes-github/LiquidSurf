@@ -45,7 +45,9 @@ class StoreApiTest {
         assertEquals("https://greasyfork.org/en/scripts/by-site/youtube.com.json", StoreApi.siteUrl("www.YouTube.com"))
         assertEquals("https://greasyfork.org/en/scripts/by-site/evil.com.script.json?sort=created", StoreApi.siteUrl("evil.com/../<script>", StoreSort.NEW))
         assertEquals("https://greasyfork.org/en/scripts.json?sort=daily_installs", StoreApi.sortedUrl(StoreSort.POPULAR))
-        assertTrue(StoreApi.userAgent("Mozilla/5.0 (Linux; Android 14) Chrome/130", "1.6.0").endsWith("LiquidSurf/1.6.0"))
+        assertEquals("Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36",
+            StoreApi.userAgent("Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130 Mobile Safari/537.36"))
+        assertFalse(StoreApi.userAgent("Mozilla/5.0 (Linux; Android 14) Chrome/130").contains("LiquidSurf"))
     }
 
     @Test fun cache_and_numbers() {

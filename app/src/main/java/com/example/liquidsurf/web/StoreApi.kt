@@ -75,8 +75,9 @@ object StoreApi {
 
     fun scriptUrl(id: Long): String = "$BASE/scripts/$id.json"
 
-    /** The store's own name in its requests: the browser's user agent, then LiquidSurf and its version. */
-    fun userAgent(webViewUa: String, version: String): String = "${webViewUa.trim()} LiquidSurf/$version".trim()
+    /** The store sends exactly what a LiquidSurf tab sends to greasyfork.org (owner's decision, 2026-12-15):
+     *  the WebView's agent cleaned like the tabs' (DesktopMode.cleanUa), with no app name added. */
+    fun userAgent(webViewUa: String): String = DesktopMode.cleanUa(webViewUa.trim()).trim()
 
     /** A listing (a JSON array of scripts), with the ones the store never shows removed. */
     fun parseList(json: String?): List<StoreScript>? {

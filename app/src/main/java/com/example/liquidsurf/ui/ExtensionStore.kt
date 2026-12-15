@@ -85,8 +85,7 @@ object StoreModel {
 
     fun client(context: android.content.Context): StoreClient = client ?: run {
         val ua = runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }.getOrDefault("Mozilla/5.0 (Linux; Android)")
-        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1"
-        StoreClient(java.io.File(context.cacheDir, "store"), StoreApi.userAgent(ua, version.orEmpty())).also { client = it }
+        StoreClient(java.io.File(context.cacheDir, "store"), StoreApi.userAgent(ua)).also { client = it }
     }
 
     const val POPULAR = "popular"; const val TOP = "top"; const val NEW = "new"; const val UPDATED = "updated"; const val HERE = "here"
