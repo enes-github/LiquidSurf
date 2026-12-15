@@ -134,6 +134,8 @@ object MediaLookup {
         val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 10000
         c.setRequestProperty("Accept", "application/json")
+        // The LiquidTube API answers only its own clients.
+        c.setRequestProperty("X-LiquidTube", "1")
         try { if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null } finally { c.disconnect() }
     }.getOrNull()
 }
