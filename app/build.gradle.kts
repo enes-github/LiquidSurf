@@ -45,7 +45,9 @@ android {
             // Sits beside the installed app instead of replacing it.
             applicationIdSuffix = ".debug"
             enableUnitTestCoverage = true
-            enableAndroidTestCoverage = true
+            // Opt-in (-PandroidTestCoverage): its offline instrumentation fails on BrowserScreenKt, which broke every debug
+            // build (and with it GalleryShots and the instrumented tests).
+            enableAndroidTestCoverage = providers.gradleProperty("androidTestCoverage").isPresent
         }
         release {
             isMinifyEnabled = true

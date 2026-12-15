@@ -32,11 +32,18 @@ A greeting, one row of favorites, your most visited sites and the news at the en
 - **Favorite any page** (the star in the ••• menu) to put it on the Start Page, and get site suggestions while you type an address for a new favorite.
 - **Start Page backgrounds**: a catalogue of soft, modern washes in categories (Modern, Classic, Deep, Scenes) that grows without app updates and follows your YılanSoft account, so the web player and your other apps wear the same one.
 - **Frequently visited, Reading list and Bookmarks**, each switchable, with your own counts, icon shape and colour style.
+- **Cards tinted by your background**: the Start Page's cards and buttons take a soft tint from the wallpaper, in light and dark.
+- **Continue where another device stopped**, and pages sent to this phone, right on the Start Page.
 
 <p align="center">
   <img src="docs/screenshots/home-light.jpg" width="220">
   <img src="docs/screenshots/edit-favorites.jpg" width="220">
   <img src="docs/screenshots/start-page-settings.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/start-tint-dark.jpg" width="220">
+  <img src="docs/screenshots/start-tint-light.jpg" width="220">
 </p>
 
 ### 📰 A news feed that feels physical
@@ -47,8 +54,7 @@ The feed is the last part of the page, not a separate panel.
 - **Topics** and a **For You** feed built from what you read, computed on the device.
 
 <p align="center">
-  <img src="docs/screenshots/news-light.jpg" width="220">
-  <img src="docs/screenshots/news-settings.jpg" width="220">
+  <img src="docs/screenshots/news-feed.jpg" width="220">
   <img src="docs/screenshots/turkish-news.jpg" width="220">
 </p>
 
@@ -66,10 +72,16 @@ The feed is the last part of the page, not a separate panel.
 - A tidier **••• menu**: New tab, Private, Pin and Share across the top, then grouped actions.
 - **History by day**, with visit times, also in search results.
 
-### 🧊 A toolbar that gets out of the way
-- Folds to a single line by itself, after the delay you choose. Slide it down to hide it completely.
-- On video players and web apps it becomes a slim bar that **doesn't cover the page's controls**.
-- Choose the middle button, a compact bar, the floating Back button and the glass clarity.
+### 🧊 A toolbar that is yours and gets out of the way
+- **Customize Toolbar**: a floating or docked bar, the address bar at the top or bottom, an optional tab bar, and the buttons you want (drag them into place; holds and the menu's quick row too).
+- Folds to a single line by itself, after the delay you choose; small scrolls leave it alone. Slide it down to hide it completely.
+- On video players and web apps it becomes a slim bar that **doesn't cover the page's controls**, and pages always end clear of it.
+
+<p align="center">
+  <img src="docs/screenshots/customize-toolbar.jpg" width="220">
+  <img src="docs/screenshots/bar-top.jpg" width="220">
+  <img src="docs/screenshots/docked.jpg" width="220">
+</p>
 
 <p align="center">
   <img src="docs/screenshots/browsing.jpg" width="220">
@@ -82,11 +94,47 @@ The feed is the last part of the page, not a separate panel.
 - **Select several tabs** to group, bookmark, copy, share, pin or close them.
 - **Groups and pins are remembered**, and every tab keeps its last look across restarts.
 - Hold a tab for its menu, swipe it away to close, and undo from the pill.
+- **A tab bar** by the address bar: drag tabs to reorder, tap a group's name to fold it into one chip ("Name (n)"), drop a tab on it to add it.
+- **Tabs from your other devices** in the switcher, and **Send to My Devices** from the menu.
 
 <p align="center">
   <img src="docs/screenshots/tabs.jpg" width="220">
   <img src="docs/screenshots/select-tabs.jpg" width="220">
   <img src="docs/screenshots/private-tabs.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/tab-bar-group.jpg" width="220">
+  <img src="docs/screenshots/tab-bar-folded.jpg" width="220">
+  <img src="docs/screenshots/tab-group-open.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/devices-tabs.jpg" width="220">
+  <img src="docs/screenshots/send-page.jpg" width="220">
+</p>
+
+### 🧭 Everything about a site, and calmer reading
+- **Site panel** (tap the site's icon): blocked ads, text size, Reader, desktop site, translate, find, permissions and **Clear Data** for just that site.
+- **Hide Items**: tap away boxes you never want to see; cookie banners are blocked by themselves.
+- **Reader** with an Aa panel for font, size, colours, width and spacing, and **Listen** that keeps its place when you pause or change the speed.
+- **Highlights and notes** on any page, and **extensions**: user scripts and simple Chrome extensions, with an Extension Store.
+
+<p align="center">
+  <img src="docs/screenshots/site-panel.jpg" width="220">
+  <img src="docs/screenshots/clear-site-data.jpg" width="220">
+  <img src="docs/screenshots/hide-items.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/reader-aa.jpg" width="220">
+  <img src="docs/screenshots/listen.jpg" width="220">
+  <img src="docs/screenshots/highlight.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/extensions.jpg" width="220">
+  <img src="docs/screenshots/extension-store.jpg" width="220">
 </p>
 
 ### ⬇️ Downloads
@@ -109,12 +157,30 @@ English, **Türkçe**, **Deutsch** and **Español**, also from Android's *per-ap
 </p>
 
 ### 🧭 Gestures you can actually find
-A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show every swipe, hold and drag as a looping animation.
+A **Welcome Tour** and a **Gesture Guide** (Settings → Help & Feedback) show every swipe, hold and drag as a looping animation. Swipe back and the page you are going back to is already there; hold Back or Forward to jump through the history.
+
+<p align="center">
+  <img src="docs/screenshots/back-swipe.jpg" width="220">
+  <img src="docs/screenshots/back-history.jpg" width="220">
+</p>
 
 <p align="center">
   <img src="docs/screenshots/gesture-guide.jpg" width="220">
   <img src="docs/screenshots/gesture-guide-2.jpg" width="220">
   <img src="docs/screenshots/help.jpg" width="220">
+</p>
+
+The tour sets up the toolbar with you and shows what is new; **What's New** appears once after each update.
+
+<p align="center">
+  <img src="docs/screenshots/tour-toolbar.jpg" width="220">
+  <img src="docs/screenshots/tour-new-tabs.jpg" width="220">
+  <img src="docs/screenshots/tour-new-reading.jpg" width="220">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/tour-welcome.jpg" width="220">
+  <img src="docs/screenshots/whats-new.jpg" width="220">
 </p>
 
 ### 📱 Made for Android

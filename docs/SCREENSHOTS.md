@@ -20,6 +20,13 @@ adb pull /sdcard/Android/data/<package>/files/shots
 
 Use a demo account with password sync on (and `PasswordSeed` for the sample logins). Never use the owner's phone. Pictures are 540 px wide JPEGs.
 
+Notes from the 2.0.0 run:
+- It runs against the debug build (`./gradlew :app:installDebug :app:installDebugAndroidTest`, package `io.github.enesgithub.liquidsurf.debug`). Android-test coverage is opt-in (`-PandroidTestCoverage`); with it on, the debug build fails.
+- The demo account is `surfdemo` (its login is kept outside the repo). The released app on the same emulator, signed in to it too, is the "other device" for the Continue card, sent pages and other-device tabs.
+- Set up by hand first: a tab group "New Group" of three Wikipedia tabs (Rainbow, Comet, Glass), and a few ordinary tabs. Sections can set settings before they launch (`prefs = mapOf(...)`: theme, wallpaper, bar look, tab bar, tour, language, What's New); they are put back afterwards.
+- Run a few sections at a time with `-e only` (the whole run takes long and the emulator is heavy on memory). Leave out `signin` unless you pass `-e user` / `-e pass`.
+- Private tabs can't be pictured (they are hidden from screenshots on purpose), only the empty Private view. Picture-in-picture shows over the launcher, so it isn't in the gallery.
+
 ## Check every picture before it is published
 
 Open each picture next to its caption and make sure it really shows that screen: no launcher, no voice-search screen, no half-open menu. `GalleryShots` only saves a picture when the screen's title is visible (`shot(name, title)`), but a title check is not a substitute for looking. Retake anything wrong; never publish a guess.

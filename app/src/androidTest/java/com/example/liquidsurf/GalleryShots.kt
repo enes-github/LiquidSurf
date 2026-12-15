@@ -59,27 +59,53 @@ class GalleryShots {
     }
     /** On a page the toolbar is slim: tapping the address opens it. */
     private fun openMenu(onPage: Boolean) {
-        if (onPage) { Harness.tapAt(540, 2235); settle(900) }
-        Harness.tapAt(764, 2228); settle(2800)
+        // On a page: unfold the bar, then ••• in its button row. On the Start Page: the round ••• button at the left.
+        if (onPage) { Harness.tapAt(540, 2235); settle(450); Harness.tapAt(771, 2229) } else Harness.tapAt(108, 2235)
+        settle(2800)
     }
     /** Settings and its pages are a sheet: Done closes all of it. */
     private fun closeSheet() { tap("Done", 2500); settle(1500) }
     private fun openSettings(onPage: Boolean) {
         openMenu(onPage)
-        device.swipe(700, 1500, 700, 600, 30); settle(1500)
+        device.swipe(540, 1500, 540, 700, 30); settle(1500)
         tap("Settings"); settle(1800)
     }
     /** `-e only account,reader` runs just those. Each section brings the app back to the front first. */
     private val only = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("only")?.split(',')
-    private fun section(name: String, block: () -> Unit) {
+    private fun section(name: String, prefs: Map<String, Any> = emptyMap(), url: String? = null, block: () -> Unit) {
         if (only != null && name !in only) return
-        val app = Harness.launch(); settle(4000)
+        setPrefs(prefs)
+        val app = Harness.launch(url = url); settle(if (url != null) 16000 else 4000)
         runCatching { block() }.onFailure { android.util.Log.w("GalleryShots", "$name failed: $it") }
         runCatching { app.close() }
+        // Back to the usual look for the next section.
+        if (prefs.isNotEmpty()) setPrefs(DEFAULTS)
+    }
+    /** Settings are read when the app starts: written before a section's launch, they show in it. */
+    private fun setPrefs(prefs: Map<String, Any>) {
+        if (prefs.isEmpty()) return
+        Harness.context.getSharedPreferences("liquidsurf", android.content.Context.MODE_PRIVATE).edit().apply {
+            for ((k, v) in prefs) when (v) { is Boolean -> putBoolean(k, v); is Int -> putInt(k, v); is String -> putString(k, v) }
+        }.commit()
+    }
+    private val DEFAULTS = mapOf<String, Any>("barLook" to 0, "barTop" to 0, "tabBar" to false, "startWash" to false, "themeMode" to 0,
+        "tour2" to true, "newsSeen" to "2.0.0", "appLanguage" to 1)
+    /** Wikipedia's "get our app" banner, only if it is there (a blind tap there opens the site's account menu). */
+    private fun noBanner() { if (device.hasObject(By.textContains("has an app"))) { Harness.tapAt(1008, 134); settle(1500) } }
+    /** On a page: unfold the slim bar (it folds again a second later, unless touched). */
+    private fun unfold() { Harness.tapAt(540, 2235); settle(450) }
+    /** Hold a point (a long press of [ms]) with input motionevent, which UiAutomator's swipe can't hold still. */
+    private fun hold(x: Int, y: Int, ms: Long = 800) {
+        device.executeShellCommand("input motionevent DOWN $x $y"); Thread.sleep(ms); device.executeShellCommand("input motionevent UP $x $y"); settle()
+    }
+    /** Open an address in the tab in front (so Back has somewhere to go). */
+    private fun go(address: String) {
+        Harness.tapAt(540, 2235); settle(500); Harness.tapAt(540, 2235); settle(1500)
+        device.executeShellCommand("input text $address"); settle(800); device.pressEnter(); settle(12000)
     }
 
     @Test fun takeThem() {
-        Harness.prepare()
+        Harness.prepare("newsSeen" to "2.0.0")
 
         // `-e only signin -e user <name> -e pass <password>`: signs the app in to a demo account (once, before the other sections).
         section("signin") {
@@ -128,7 +154,7 @@ class GalleryShots {
         }
         section("account") {
             freshStart(); openSettings(onPage = false)
-            tapContaining("Syncing your browser"); settle(2000)
+            tapContaining("surfdemo"); settle(2000)
             shot("15-account", "Manage Account"); up(); shot("15-account-2")
             closeSheet()
         }
@@ -136,7 +162,7 @@ class GalleryShots {
             freshStart()
             Harness.launch(url = "https://en.wikipedia.org/wiki/Aurora")
             settle(18000)
-            Harness.tapAt(1008, 134); settle(1500)      // the site's own "get our app" banner, if it is there
+            noBanner()
             shot("20-browsing"); device.swipe(540, 1700, 540, 1000, 22); settle(1500); shot("20-browsing-2")
             openMenu(onPage = true); shot("21-menu")
             tap("Favorite"); settle(2000)
@@ -146,16 +172,16 @@ class GalleryShots {
             freshStart()
             Harness.launch(url = "https://en.wikipedia.org/wiki/Aurora")
             settle(18000)
-            if (device.hasObject(By.textContains("has an app"))) { Harness.tapAt(1008, 134); settle(1500) }
+            noBanner()
             openMenu(onPage = true)
-            device.swipe(700, 1500, 700, 600, 30); settle(1500)
+            device.swipe(540, 1500, 540, 700, 30); settle(1500)
             tap("Send to My Devices"); settle(3000)
             shot("32-sync-send", "Send to Device")
         }
         section("reader") {
             Harness.launch(url = "https://en.wikipedia.org/wiki/Aurora")
             settle(18000)
-            Harness.tapAt(1008, 134); settle(1000)
+            noBanner()
             openMenu(onPage = true)
             tap("Show Reader"); settle(5000); shot("23-reader")
             openMenu(onPage = true); tap("Hide Reader"); settle(1500)
@@ -166,8 +192,8 @@ class GalleryShots {
         }
         section("library") {
             freshStart(); openMenu(onPage = false)
-            device.swipe(700, 1500, 700, 600, 30); settle(1500)
-            tap("Bookmarks & History"); settle(2500); shot("25-library")
+            device.swipe(540, 1500, 540, 700, 30); settle(1500)
+            tap("Bookmarks & History"); settle(2500); Harness.tapAt(648, 306); settle(2000); shot("25-library")   // its History tab
             back(); settle(1000)
         }
         section("address") {
@@ -184,6 +210,118 @@ class GalleryShots {
             back(); shot("30-settings-light")
             back(); settle(1500); shot("30-start-light")
             openSettings(onPage = false); tap("Appearance"); settle(1500); tap("System"); settle(1500)
+        }
+
+        // ---- 2.0.0 screens ------------------------------------------------------------------------------------
+        section("start-settings") {
+            freshStart(); openSettings(onPage = false); up()
+            tap("Start Page"); settle(1800); shot("09-start-settings", "Favorites"); up(); shot("09-start-settings-2"); back()
+            closeSheet()
+        }
+        section("news") {
+            freshStart()
+            device.swipe(540, 2000, 540, 600, 12); settle(4000); shot("34-news-feed")
+        }
+        section("more-settings") {
+            freshStart(); openSettings(onPage = false)
+            tap("Toolbar & Gestures"); settle(1500); up(); tapContaining("Customize Toolbar"); settle(1500)
+            shot("36-customize-toolbar", "Customize Toolbar"); up(); shot("36-customize-toolbar-2"); back(); back()
+            tap("Extensions"); settle(1500); shot("37-extensions", "Extensions")
+            tap("Extension Store"); settle(6000); shot("38-extension-store", "Extension Store"); back(); back()
+            up(); up()
+            tap("Help & Feedback"); settle(1500); shot("39-help", "Help & Feedback")
+            tap("Gesture Guide"); settle(2500); shot("40-gesture-guide", "Gesture Guide"); up(); up(); shot("40-gesture-guide-2"); back(); back()
+            tap("News Feed"); settle(1500); shot("35-news-settings", "News Feed"); back()
+            closeSheet()
+        }
+        section("docked", prefs = mapOf("barLook" to 1), url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            shot("42-docked")
+        }
+        section("bar-top", prefs = mapOf("barTop" to 1), url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            Harness.tapAt(540, 130); settle(450); shot("43-bar-top")
+        }
+        section("tint-dark", prefs = mapOf("startWash" to true, "startWashStyle" to 2, "themeMode" to 2)) {
+            freshStart(); shot("46-start-tint-dark")
+        }
+        section("tint-light", prefs = mapOf("startWash" to true, "startWashStyle" to 10, "themeMode" to 1)) {
+            freshStart(); shot("46-start-tint-light")
+        }
+        section("tabbar", prefs = mapOf("tabBar" to true)) {
+            // The group made beforehand (docs/SCREENSHOTS.md): open one of its tabs from the tab view.
+            Harness.tapAt(972, 2240); settle(2500)
+            tap("New Group"); settle(2000)
+            tapContaining("Glass"); settle(4000)
+            unfold(); shot("44-tabbar-group")
+            unfold(); tap("New Group", 1500); settle(1200); unfold(); shot("45-tabbar-group-folded")
+            unfold(); tapContaining("New Group (", 1500); settle(1200)      // open it again
+        }
+        section("site", url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            Harness.tapAt(118, 2235); settle(1800); shot("47-site-panel", "Hide Items")
+            tapContaining("Clear Data for"); settle(1500); shot("29-confirm"); tap("Cancel", 2000); settle(800)
+            tap("Hide Items"); settle(2500); shot("49-hide-items")
+            device.pressBack(); settle(1500)
+        }
+        section("highlights", url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            device.swipe(300, 1242, 300, 1242, 200); settle(1800); shot("50-highlight")   // a long press on a plain word
+            tap("Note", 2000); settle(1500); shot("50-note"); device.pressBack(); settle(1000); device.pressBack(); settle(1000)
+        }
+        section("history", url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            tapContaining("upper atmosphere"); settle(12000)       // a link in the article: now Back has somewhere to go
+            unfold(); device.swipe(141, 2229, 141, 2229, 180); settle(1500); shot("51-back-history"); device.pressBack(); settle(1000)
+            device.executeShellCommand("input motionevent DOWN 3 1200")
+            for (x in listOf(100, 220, 340, 460, 500)) { device.executeShellCommand("input motionevent MOVE $x 1200"); Thread.sleep(40) }
+            Thread.sleep(700); Harness.shot("52-back-swipe")
+            device.executeShellCommand("input motionevent MOVE 20 1200"); device.executeShellCommand("input motionevent UP 5 1200"); settle(1500)
+        }
+        section("reader-aa", url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            openMenu(onPage = true); tap("Show Reader"); settle(5000)
+            Harness.tapAt(93, 2060); settle(1500); shot("53-reader-aa", "Line Width")
+            tap("Listen"); settle(4000); shot("54-listen", "Pause"); tap("Pause", 2000); settle(500)
+            device.pressBack(); settle(1000); device.pressBack(); settle(1500)
+        }
+        section("tour", prefs = mapOf("tour2" to false)) {
+            shot("57-tour-welcome", "Welcome to LiquidSurf")
+            tap("Next"); settle(1000); tap("Next"); settle(1500); shot("58-tour-toolbar", "Your toolbar")
+            repeat(4) { tap("Next"); settle(1000) }; settle(500); shot("59-tour-new-tabs", "New: tabs and sites")
+            tap("Next"); settle(1500); shot("60-tour-new-reading", "New: reading and watching")
+            repeat(7) { device.pressBack(); settle(600) }
+            tap("Skip", 2000); settle(1500)
+        }
+        section("whatsnew", prefs = mapOf("newsSeen" to "1.6.0")) {
+            settle(1500); shot("61-whats-new", "What's New"); up(); up(); shot("61-whats-new-2", "What's New")
+            tap("Continue", 2000); settle(1000)
+        }
+        section("turkish", prefs = mapOf("appLanguage" to 2)) {
+            freshStart(); shot("62-turkish-home")
+            device.swipe(540, 2000, 540, 600, 12); settle(4000); shot("63-turkish-news")
+        }
+        section("tabs-group") {
+            Harness.tapAt(972, 2240); settle(2500); shot("24-tabs-all", "This device")
+            tap("Pixel 9"); settle(2500); shot("32-sync-tabs"); tap("This device"); settle(1500)
+            tap("New Group"); settle(2000); shot("56-tabs-group-open", "New Group"); device.pressBack(); settle(1500)
+            Harness.tapAt(540, 90); settle(1500); shot("55-private-tabs"); Harness.tapAt(384, 90); settle(1500)   // the Private filter, then All
+            Harness.tapAt(910, 2232); settle(1200); tap("Select Tabs"); settle(1500); shot("24-select-tabs"); device.pressBack(); settle(1200)
+            back()
+        }
+        section("address-recent") {
+            freshStart()
+            tap("Search or enter website"); settle(2500); shot("26-address-bar-recent")
+            device.executeShellCommand("input text aurora"); settle(3500); shot("26-address-bar-suggestions")
+            back(); back()
+        }
+        section("start-menu") {
+            freshStart(); Harness.tapAt(115, 2230); settle(2000); shot("27-start-menu"); back()
+        }
+        section("desktop", url = "https://en.m.wikipedia.org/wiki/Aurora") {
+            noBanner()
+            openMenu(onPage = true); tap("Request Desktop Site"); settle(12000); shot("28-desktop-site")
+            openMenu(onPage = true); tapContaining("Mobile Site"); settle(6000)
         }
     }
 }
