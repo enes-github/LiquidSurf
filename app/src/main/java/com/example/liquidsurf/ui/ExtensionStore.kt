@@ -64,7 +64,10 @@ object StoreModel {
     var results by mutableStateOf<List<StoreScript>?>(emptyList())
     var query by mutableStateOf("")
     var site by mutableStateOf<String?>(null)
-    var sort by mutableStateOf(StoreSort.POPULAR)
+    /** null: most relevant first (Greasy Fork refuses sorted lists to apps, so the pills are optional). */
+    var sort by mutableStateOf<StoreSort?>(null)
+    /** Sorted listings were refused this session: their rows and pills stay hidden. */
+    var sortedRefused by mutableStateOf(false)
     var detail by mutableStateOf<StoreScript?>(null)
     var detailMeta by mutableStateOf<ScriptMeta?>(null)
     var offline by mutableStateOf(false)
@@ -85,10 +88,11 @@ object StoreModel {
     /** The landing rows, one request at a time (each cached for hours); a row that can't be had is left out. */
     suspend fun loadLanding(context: android.content.Context) {
         val c = client(context)
+        // The site in front, then a row per popular site (Greasy Fork's per-site listings). Its sorted lists
+        // (popular, top rated, new, updated) are refused to apps, so they are not asked for.
         val plan = buildList {
-            openedFor?.let { add(HERE to StoreApi.siteUrl(it)) }
-            add(POPULAR to StoreApi.sortedUrl(StoreSort.POPULAR)); add(TOP to StoreApi.sortedUrl(StoreSort.TOP))
-            add(NEW to StoreApi.sortedUrl(StoreSort.NEW)); add(UPDATED to StoreApi.sortedUrl(StoreSort.UPDATED))
+            openedFor?.let { add(HERE to StoreApi.siteUrl(StoreApi.siteKey(it))) }
+            StoreApi.ROW_SITES.forEach { add("site:$it" to StoreApi.siteUrl(it)) }
         }
         plan.forEach { (k, _) -> if (rows[k] == null) rows[k] = null }
         var anything = false
@@ -107,7 +111,10 @@ object StoreModel {
         val c = client(context)
         results = null
         val url = site?.let { StoreApi.siteUrl(it, sort) } ?: StoreApi.searchUrl(query, sort)
-        results = withContext(Dispatchers.IO) { StoreApi.parseList(c.get(url)) } ?: emptyList()
+        val got = withContext(Dispatchers.IO) { StoreApi.parseList(c.get(url)) }
+        // A sorted list refused: back to most relevant, and no more sort pills this session.
+        if (got == null && sort != null && c.lastStatus[url] == 403) { sortedRefused = true; sort = null; search(context); return }
+        results = got ?: emptyList()
     }
 
     suspend fun loadDetail(context: android.content.Context, s: StoreScript) {
@@ -223,16 +230,13 @@ internal fun ColumnScope.ExtensionStorePage(onOpenPage: (String) -> Unit) {
         }
     }
 
-    StoreModel.openedFor?.let { site -> StoreRow(StoreModel.HERE, "Works on This Site", site, onOpenPage) }
-    StoreRow(StoreModel.POPULAR, "Popular Today", null, onOpenPage)
-    StoreRow(StoreModel.TOP, "Top Rated", null, onOpenPage)
-    StoreRow(StoreModel.NEW, "New This Week", null, onOpenPage)
-    StoreRow(StoreModel.UPDATED, "Recently Updated", null, onOpenPage)
+    StoreModel.openedFor?.let { site -> StoreRow(StoreModel.HERE, "Works on This Site", StoreApi.siteKey(site), onOpenPage) }
+    StoreApi.ROW_SITES.forEach { site -> StoreRow("site:$site", I18n.fmt("For {site}", LocalLang.current, "site" to StoreApi.siteName(site)), null, onOpenPage, translate = false) }
 
     StoreSection("Made For", null) {}
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StoreApi.SITES.forEach { site ->
-            StoreChip(site.substringBefore('.').replaceFirstChar { it.uppercase() }.let { if (it == "X") "X" else it }, false) {
+            StoreChip(StoreApi.siteName(site), false, translate = false) {
                 StoreModel.site = site; StoreModel.query = ""; scope.launch { StoreModel.search(context) }; onOpenPage("storeresults")
             }
         }
@@ -252,10 +256,11 @@ internal fun ColumnScope.ExtensionStorePage(onOpenPage: (String) -> Unit) {
 }
 
 @Composable
-private fun StoreSection(title: String, action: String?, onAction: () -> Unit) {
+private fun StoreSection(title: String, action: String?, translate: Boolean = true, onAction: () -> Unit) {
     val c = AppTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = AppTheme.type.title3.copy(fontWeight = FontWeight.ExtraBold), color = c.label, modifier = Modifier.weight(1f))
+        if (translate) Text(title, style = AppTheme.type.title3.copy(fontWeight = FontWeight.ExtraBold), color = c.label, modifier = Modifier.weight(1f))
+        else androidx.compose.material3.Text(title, style = AppTheme.type.title3.copy(fontWeight = FontWeight.ExtraBold), color = c.label, modifier = Modifier.weight(1f))
         if (action != null) androidx.compose.material3.Text(I18n.tr(action, LocalLang.current), style = AppTheme.type.subhead, color = c.accent,
             modifier = Modifier.clip(CircleShape).clickable(onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp))
     }
@@ -263,14 +268,14 @@ private fun StoreSection(title: String, action: String?, onAction: () -> Unit) {
 
 /** A sideways row; left out when its listing isn't available (a site that refuses sorted lists, say). */
 @Composable
-private fun StoreRow(key: String, title: String, subtitle: String?, onOpenPage: (String) -> Unit) {
+private fun StoreRow(key: String, title: String, subtitle: String?, onOpenPage: (String) -> Unit, translate: Boolean = true) {
     val c = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = StoreModel.rows[key]
     if (list != null && list.isEmpty()) return
     if (key !in StoreModel.rows) return
-    StoreSection(title, subtitle) {}
+    StoreSection(title, subtitle, translate = translate) {}
     LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (list == null) items(3) { Column(Modifier.width(150.dp)) { Skeleton(40.dp, 40.dp); Spacer(Modifier.height(10.dp)); Skeleton(120.dp, 12.dp); Spacer(Modifier.height(6.dp)); Skeleton(70.dp, 10.dp) } }
         else items(list.take(12), key = { it.id }) { s ->
@@ -297,13 +302,16 @@ private fun StoreRow(key: String, title: String, subtitle: String?, onOpenPage: 
 }
 
 @Composable
-private fun StoreChip(label: String, on: Boolean, onClick: () -> Unit) {
+private fun StoreChip(label: String, on: Boolean, translate: Boolean = true, onClick: () -> Unit) {
     val c = AppTheme.colors
     Box(
         Modifier.height(34.dp).clip(CircleShape).background(if (on) c.accent else if (c.isDark) Color.White.copy(0.10f) else Color.White)
             .clickable(onClick = onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (on) Color.White else c.label) }
+    ) {
+        if (translate) Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (on) Color.White else c.label)
+        else androidx.compose.material3.Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (on) Color.White else c.label)
+    }
 }
 
 /** Search results (or a site's scripts), with the sort pills. */
@@ -313,9 +321,11 @@ internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     StoreSearch(StoreModel.site ?: StoreModel.query) { q -> StoreModel.query = q; StoreModel.site = null; scope.launch { StoreModel.search(context) } }
-    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Sort pills only while the site answers sorted lists (it refuses them to apps for now): tapping one again goes back
+    // to most relevant.
+    if (!StoreModel.sortedRefused) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(StoreSort.POPULAR to "Most Popular", StoreSort.NEW to "New", StoreSort.TOP to "Top Rated", StoreSort.UPDATED to "Updated").forEach { (s, label) ->
-            StoreChip(label, StoreModel.sort == s) { StoreModel.sort = s; scope.launch { StoreModel.search(context) } }
+            StoreChip(label, StoreModel.sort == s) { StoreModel.sort = if (StoreModel.sort == s) null else s; scope.launch { StoreModel.search(context) } }
         }
     }
     val list = StoreModel.results

@@ -1326,6 +1326,7 @@ object I18n {
         e("updated", "güncellendi", "aktualisiert", "actualizado"),
         e("created", "oluşturuldu", "erstellt", "creado"),
         e("Install…", "Yükle…", "Installieren…", "Instalar…"),
+        e("For {site}", "{site} için", "Für {site}", "Para {site}"),
         e("Tab Groups", "Sekme Grupları", "Tab-Gruppen", "Grupos de pestañas"),
         e("Search devices", "Cihazlarda ara", "Geräte durchsuchen", "Buscar en dispositivos"),
         e("Scroll sideways for more", "Daha fazlası için yana kaydırın", "Seitlich wischen für mehr", "Desliza de lado para ver más"),

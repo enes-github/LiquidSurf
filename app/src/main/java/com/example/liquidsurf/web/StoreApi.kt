@@ -24,6 +24,25 @@ object StoreApi {
     const val CACHE_HOURS = 4L
     /** Sites with a "Made for" row (Greasy Fork's per-site listings). */
     val SITES = listOf("youtube.com", "reddit.com", "wikipedia.org", "x.com", "github.com", "google.com")
+    /** The landing page's rows, one per site (each a single cached request). */
+    val ROW_SITES = listOf("youtube.com", "github.com", "wikipedia.org", "reddit.com")
+
+    private val TWO_PART = setOf("co.uk", "org.uk", "ac.uk", "com.tr", "org.tr", "gov.tr", "com.au", "co.jp", "co.nz", "com.br", "co.in", "com.mx", "co.za")
+
+    /** The site Greasy Fork lists scripts by: "en.wikipedia.org" → "wikipedia.org", "www.bbc.co.uk" → "bbc.co.uk". */
+    fun siteKey(host: String): String {
+        val parts = host.lowercase().trim('.').removePrefix("www.").split('.').filter { it.isNotEmpty() }
+        if (parts.size <= 2) return parts.joinToString(".")
+        val last2 = parts.takeLast(2).joinToString(".")
+        return if (last2 in TWO_PART) parts.takeLast(3).joinToString(".") else last2
+    }
+
+    /** How a site is named on its chip and row ("YouTube", "GitHub", "X"). */
+    fun siteName(site: String): String = when (site) {
+        "youtube.com" -> "YouTube"; "github.com" -> "GitHub"; "x.com" -> "X"; "reddit.com" -> "Reddit"
+        "wikipedia.org" -> "Wikipedia"; "google.com" -> "Google"
+        else -> site.substringBefore('.').replaceFirstChar { it.uppercase() }
+    }
 
     fun searchUrl(query: String, sort: StoreSort?, page: Int = 1): String =
         "$BASE/scripts.json?q=" + java.net.URLEncoder.encode(query.trim().take(100), "UTF-8") +

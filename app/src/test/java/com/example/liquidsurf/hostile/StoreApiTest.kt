@@ -56,3 +56,16 @@ class StoreApiTest {
         assertEquals("903", StoreApi.short(903)); assertEquals("0", StoreApi.short(-4)); assertEquals("2M", StoreApi.short(2_000_000))
     }
 }
+
+class StoreSiteTest {
+    @org.junit.Test fun site_keys_and_names() {
+        org.junit.Assert.assertEquals("wikipedia.org", StoreApi.siteKey("en.wikipedia.org"))
+        org.junit.Assert.assertEquals("bbc.co.uk", StoreApi.siteKey("www.bbc.co.uk"))
+        org.junit.Assert.assertEquals("hurriyet.com.tr", StoreApi.siteKey("m.hurriyet.com.tr"))
+        org.junit.Assert.assertEquals("youtube.com", StoreApi.siteKey("WWW.YouTube.com."))
+        org.junit.Assert.assertEquals("localhost", StoreApi.siteKey("localhost"))
+        org.junit.Assert.assertEquals("", StoreApi.siteKey(""))
+        org.junit.Assert.assertEquals("GitHub", StoreApi.siteName("github.com")); org.junit.Assert.assertEquals("X", StoreApi.siteName("x.com"))
+        org.junit.Assert.assertEquals("Example", StoreApi.siteName("example.org"))
+    }
+}
