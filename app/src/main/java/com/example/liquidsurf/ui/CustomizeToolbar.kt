@@ -86,7 +86,7 @@ internal fun ColumnScope.CustomizeToolbarPage() {
             ) {
                 Icon(Icons.Rounded.Lock, null, tint = c.secondaryLabel, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(6.dp))
-                androidx.compose.material3.Text("example.com", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
+                androidx.compose.material3.Text(SAMPLE_ADDRESS, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = c.label)
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,3 +221,6 @@ private fun HoldRow(title: String, options: List<String>, selected: Int, onSelec
         SegmentedControl(options, selected.coerceIn(0, options.lastIndex), onSelect)
     }
 }
+
+/** The address shown in the toolbar preview (not a word to translate). */
+private const val SAMPLE_ADDRESS = "example.com"

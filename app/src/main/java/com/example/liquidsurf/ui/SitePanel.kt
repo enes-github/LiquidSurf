@@ -158,12 +158,12 @@ fun SitePanel(
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
                 fun set(v: Int) { zoom = v; SitePrefs.set(host, SitePrefs.ZOOM, v); tab.applyZoom() }
                 Box(Modifier.size(56.dp, 46.dp).clickable(enabled = zoom > 50) { set(stepZoom(zoom, -1)) }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Text("A", fontSize = 13.sp, color = if (zoom > 50) c.label else c.tertiaryLabel)
+                    androidx.compose.material3.Text(LETTER_A, fontSize = 13.sp, color = if (zoom > 50) c.label else c.tertiaryLabel)
                 }
                 androidx.compose.material3.Text(I18n.fmt("Text {n}%", lang, "n" to zoom), style = AppTheme.type.callout.copy(fontWeight = FontWeight.SemiBold),
                     color = c.label, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Box(Modifier.size(56.dp, 46.dp).clickable(enabled = zoom < 200) { set(stepZoom(zoom, 1)) }, contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Text("A", fontSize = 21.sp, color = if (zoom < 200) c.label else c.tertiaryLabel)
+                    androidx.compose.material3.Text(LETTER_A, fontSize = 21.sp, color = if (zoom < 200) c.label else c.tertiaryLabel)
                 }
             }
             // Reader, Desktop, Translate, Find.
@@ -214,3 +214,6 @@ private fun PanelRow(title: String, value: String, onClick: () -> Unit) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(20.dp))
     }
 }
+
+/** The small and large "A" of the text-size steppers (a symbol, not a word). */
+private const val LETTER_A = "A"
