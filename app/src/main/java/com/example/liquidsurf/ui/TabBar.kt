@@ -127,6 +127,8 @@ internal fun TabBarRow(
 
     // Drag to reorder: which chip, and where the finger is along the row (px from the row's start).
     var dragKey by remember { mutableStateOf<Any?>(null) }
+    // When a drag last ended: the finger lifting at its end must not count as a tap on a tab.
+    val dragEndedAt = remember { longArrayOf(0L) }
     var fingerX by remember { mutableFloatStateOf(0f) }
     var rowWidth by remember { mutableFloatStateOf(0f) }
     var target by remember { mutableStateOf<Int?>(null) }
@@ -255,10 +257,12 @@ internal fun TabBarRow(
                                 },
                                 onDrag = { change, amount -> change.consume(); fingerX += amount.x; computeTarget() },
                                 onDragEnd = {
+                                    dragEndedAt[0] = SystemClockNow()
                                     if (moved) { model.saveOrder(); haptic(HapticFeedbackType.LongPress) }
                                     dragKey = null; target = null; moved = false
                                 },
                                 onDragCancel = {
+                                    dragEndedAt[0] = SystemClockNow()
                                     if (moved) model.saveOrder()
                                     dragKey = null; target = null; moved = false
                                 },
@@ -271,7 +275,8 @@ internal fun TabBarRow(
                         tab = item.tab, current = item.tab === front, closable = closeAll || item.tab === front,
                         groupColor = item.inGroup?.let { id -> model.groups.firstOrNull { it.id == id }?.let { groupColor(it.colorIndex) } },
                         shape = shape,
-                        onClick = { if (item.tab !== front) model.selectTab(item.tab) },
+                        // Never after a hold or a drag: lifting the finger then is not a tap on the tab.
+                        onClick = { if (dragKey == null && SystemClockNow() - dragEndedAt[0] > 250 && item.tab !== front) model.selectTab(item.tab) },
                         onClose = { model.closeTab(item.tab) },
                     )
                     is BarItem.Group -> GroupChip(item.group, model.tabsInGroup(item.id).count { it.incognito == mode }, item.open, shape) {
@@ -343,3 +348,6 @@ private fun GroupChip(group: TabGroup, count: Int, open: Boolean, shape: Rounded
 /** A tab's name on its chip: its title, else its site, else "Start Page" (in the app's language). */
 internal fun tabLabel(tab: BrowserTab, lang: String): String =
     tab.title.takeIf { it.isNotBlank() && !tab.isBlank } ?: displayHost(tab.url).takeIf { it.isNotBlank() && !tab.isBlank } ?: I18n.tr("Start Page", lang)
+
+
+private fun SystemClockNow(): Long = android.os.SystemClock.uptimeMillis()

@@ -160,3 +160,31 @@ fun autoCloseDays(choice: Int): Int? = when (choice) { 1 -> 1; 2 -> 7; 3 -> 30; 
  */
 fun <T> sitesOf(tabs: List<T>, siteOf: (T) -> String): List<Pair<String, List<T>>> =
     tabs.groupBy(siteOf).toList().sortedWith(compareByDescending<Pair<String, List<T>>> { it.second.size }.thenBy { it.first.isEmpty() }.thenBy { it.first })
+
+/**
+ * Whether a press on a tab was a clean tap (and may open the tab). Never once it moved past [slop] (the finger's
+ * own travel, or the card under it moving because the grid scrolled), took longer than [maxTapMs] (a hold), had a
+ * second finger, or was cancelled or taken over by a drag, swipe or scroll.
+ */
+fun isCleanTap(travel: Float, cardMoved: Float, slop: Float, pressMs: Long, maxTapMs: Long, extraPointer: Boolean, cancelled: Boolean): Boolean =
+    !cancelled && !extraPointer && travel <= slop && cardMoved <= slop && pressMs in 0..maxTapMs
+
+/** What a dragged tab does when it is let go (nothing changes before then). */
+sealed class DropAction {
+    /** Back to where it was: no change. */
+    object Cancel : DropAction()
+    /** To place [to] in the list (from [from]). */
+    data class Move(val from: Int, val to: Int) : DropAction()
+    /** Into a new group with the tab it was held over. */
+    data class GroupWithTab(val tabId: Long) : DropAction()
+    /** Into the group it was held over. */
+    data class GroupInto(val groupId: Long) : DropAction()
+}
+
+/** The one change a drop makes: a confirmed group target first, else a move to another place, else nothing. */
+fun dropAction(from: Int, to: Int?, confirmTab: Long?, confirmGroup: Long?): DropAction = when {
+    confirmTab != null -> DropAction.GroupWithTab(confirmTab)
+    confirmGroup != null -> DropAction.GroupInto(confirmGroup)
+    to != null && from >= 0 && to >= 0 && to != from -> DropAction.Move(from, to)
+    else -> DropAction.Cancel
+}
