@@ -14,3 +14,8 @@ work back into the original repo deliberately.
 
 Work planned here (owner approved, 2026-12-15): site panel, swipe up on the address bar for tabs, tab search +
 "Close Tabs Older Than a Week", toolbar customisation (buttons, hold actions, menu quick row).
+
+## Extension Store and Greasy Fork (2026-12-15)
+- The store sends the same user agent as a LiquidSurf tab, without the app name (owner's decision, commit 75bc54e).
+- Greasy Fork still refuses its sorted lists and search to the app (403); only per-site listings answer. Sorted rows and search hide and come back by themselves if allowed.
+- Review before finalising: keep or restore the "LiquidSurf/<version>" suffix; consider asking Greasy Fork for permission.
