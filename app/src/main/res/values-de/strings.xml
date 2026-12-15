@@ -4,6 +4,7 @@
     <string name="shortcut_search">Suchen</string>
     <string name="widget_hint">Suchen oder Webadresse eingeben</string>
     <string name="media_playing">Medien werden wiedergegeben</string>
+    <string name="media_play">Abspielen</string>
     <string name="media_pause">Pause</string>
     <string name="media_channel">Medienwiedergabe</string>
     <string name="media_tap">Tippen, um zu LiquidSurf zurückzukehren</string>

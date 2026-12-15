@@ -4,6 +4,7 @@
     <string name="shortcut_search">Buscar</string>
     <string name="widget_hint">Buscar o escribir sitio web</string>
     <string name="media_playing">Reproduciendo contenido</string>
+    <string name="media_play">Reproducir</string>
     <string name="media_pause">Pausar</string>
     <string name="media_channel">Reproducción de medios</string>
     <string name="media_tap">Toca para volver a LiquidSurf</string>

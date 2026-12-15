@@ -5,6 +5,7 @@
     <string name="shortcut_search">Search</string>
     <string name="widget_hint">Search or enter website</string>
     <string name="media_playing">Playing media</string>
+    <string name="media_play">Play</string>
     <string name="media_pause">Pause</string>
     <string name="media_channel">Media playback</string>
     <string name="media_tap">Tap to return to LiquidSurf</string>

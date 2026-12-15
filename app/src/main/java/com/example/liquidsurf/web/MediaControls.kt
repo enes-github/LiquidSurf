@@ -39,6 +39,9 @@ object MediaControls {
     /** The main media [seconds] forward (or back when negative), kept inside the media. */
     fun skip(seconds: Int): String = "(function(){$PICK if(main){try{var t=main.currentTime+($seconds);main.currentTime=Math.max(0,isFinite(main.duration)?Math.min(main.duration-0.25,t):t);}catch(e){}}})()"
 
+    /** Plays the main media if it is paused (never pauses). */
+    const val TOGGLE_PLAY = "(function(){$PICK if(main&&main.paused){try{main.play();}catch(e){}}})()"
+
     const val TOGGLE = "(function(){$PICK if(main){try{if(main.paused)main.play();else main.pause();}catch(e){}}})()"
 
     /**

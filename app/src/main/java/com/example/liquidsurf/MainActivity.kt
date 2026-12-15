@@ -92,8 +92,10 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
-        if (am.isMusicActive && !isInPictureInPictureMode) {
-            com.example.liquidsurf.web.MediaKeepAliveService.start(this)
+        // A page set to keep playing counts even between two sounds (it is told it is still on screen).
+        val keep = WebHostBridge.keepPlayingTitle?.invoke()
+        if ((am.isMusicActive || keep != null) && !isInPictureInPictureMode) {
+            com.example.liquidsurf.web.MediaKeepAliveService.start(this, keep)
         }
     }
 
@@ -332,7 +334,13 @@ class MainActivity : ComponentActivity() {
                                 t.webView.post { t.webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) }
                             }
                         }
-                        onDispose { WebHostBridge.pauseMedia = null }
+                        WebHostBridge.resumeMedia = {
+                            model.tabs.filter { it.keepPlaying || it === model.current }.forEach { t ->
+                                t.webView.post { t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaControls.TOGGLE_PLAY, null) }
+                            }
+                        }
+                        WebHostBridge.keepPlayingTitle = { model.tabs.firstOrNull { it.keepPlaying }?.let { it.title.ifBlank { it.url } } }
+                        onDispose { WebHostBridge.pauseMedia = null; WebHostBridge.resumeMedia = null; WebHostBridge.keepPlayingTitle = null }
                     }
                     // Private tabs: keep them out of screenshots and the recent-apps preview.
                     val secure = settings.privateSecure &&

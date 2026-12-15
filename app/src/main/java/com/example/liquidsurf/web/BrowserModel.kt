@@ -70,8 +70,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var media by mutableStateOf<MediaMatch?>(null)
     /** The page's own video or audio, while it has one that played (video controls). */
     var pageMedia by mutableStateOf<PageMedia?>(null)
-    /** "Keep playing in background" was turned on for this page. */
-    var keepPlaying by mutableStateOf(false)
+    /** "Keep playing in background" was turned on for this page: its media goes on when the app is left. */
+    private var keepState = mutableStateOf(false)
+    var keepPlaying: Boolean
+        get() = keepState.value
+        set(v) { keepState.value = v; (webView as? KeepAliveWebView)?.keepAlive = v }
     /** Text selected on the page (for a highlight), and a highlight just tapped. */
     var textSelection by mutableStateOf<HighlightJs.Selection?>(null)
     var tappedMark by mutableStateOf<String?>(null)
@@ -204,7 +207,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     val isBlank: Boolean get() = url.isBlank() && !awaitingPopup
 
     @SuppressLint("SetJavaScriptEnabled")
-    val webView: WebView = WebView(context).apply {
+    val webView: WebView = KeepAliveWebView(context).apply {
         if (incognito) PrivateProfile.attach(this) else PrivateProfile.attachUser(this)   // before anything else touches it
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
