@@ -123,6 +123,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -221,7 +222,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var sitePanelOpen by remember { mutableStateOf(false) }
     // Swipe up on the address bar: the page shrinks towards the tab switcher with the finger.
     val reveal = remember { TabsReveal() }
-    val revealing by remember { androidx.compose.runtime.derivedStateOf { reveal.value > 0.001f } }
+    // Where each card's picture is in the tab view (read live, so a reorder or a scroll is followed), and how far
+    // the tab view itself is shown when nothing is flying.
+    val cardSpots = remember { androidx.compose.runtime.mutableStateMapOf<Long, androidx.compose.ui.geometry.Rect>() }
+    val switcherShown = remember { androidx.compose.animation.core.Animatable(0f) }
+    val morphScope = rememberCoroutineScope()
     var minimized by remember { mutableStateOf(false) }
     // When the tab in front last changed: the new page's first scroll reports (a restored position, a layout
     // settling) must not fold or open the bar it arrived with; only your own scrolling does.
@@ -323,7 +328,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val lastActive = remember { longArrayOf(0L) }
     // While a menu / sheet is up, freeze the glass on the last clean copy: the window now contains
     // the menu itself, and sampling it would feed the glass back into itself.
-    val frozen = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen)
+    val frozen = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || reveal.active)
     LaunchedEffect(minimized, tab?.id, tab?.canGoBack) { lastActive[0] = SystemClock.uptimeMillis() }
     LaunchedEffect(view, rootH, model.switcherOpen, tab?.id, tab?.isBlank) {
         // The Start Page is plain Compose content: the glass refracts it live from its own recorded
@@ -615,7 +620,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(tab, minimized) { tab?.takeIf { !it.isBlank }?.barFolded = minimized }
 
     // Copy the page area of the screen (above the floating bar) — exact pixels, async, no hitch.
-    val blockSnaps = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || model.switcherOpen)
+    // Never while the page flies to its card: the copy would hold the tab view and the flying picture itself.
+    val blockSnaps = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || model.switcherOpen || reveal.active)
     fun takeShot(full: Boolean) {
         val t = model.current
         val window = view.context.findActivityWindow()
@@ -652,6 +658,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
     snapper[0] = { takeShot(full = false) }
     fullSnapper[0] = { takeShot(full = true) }
+    // The page's picture is taken as the flight starts (before anything else is drawn), and the tab view takes over
+    // at full the moment the picture reaches the card.
+    reveal.onStart = { reveal.tabId = model.current?.id; snapper[0]?.invoke() }
+    reveal.handOver = { switcherShown.snapTo(1f) }
 
     Box(Modifier.fillMaxSize().background(c.background).onGloballyPositioned { rootH = it.size.height }) {
         Box(
@@ -673,15 +683,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Only moved, side by side with its neighbours (live pages beside it in the strip,
                             // pictures for the rest): no scale and no fade, which would need an offscreen buffer.
                             if (swipe.active) Modifier.graphicsLayer { translationX = swipe.x } else Modifier,
-                        )
-                        // Swipe up on the bar: the page becomes its card, shrinking and rising with the finger.
-                        .then(
-                            if (revealing) Modifier.graphicsLayer {
-                                val p = reveal.value
-                                val k = revealScale(p); scaleX = k; scaleY = k
-                                translationY = -revealLift(p) * size.height
-                                shape = RoundedCornerShape((28 * p).dp); clip = true
-                            } else Modifier,
                         ),
                 ) {
                     if (tab != null) {
@@ -820,11 +821,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     // Tapping the single-line bar opens it up; tapping the open bar's address starts typing.
                     onOpenOmni = { if (minimized && !homeMode) { openedByTap = true; minimized = false } else omniOpen = true },
                     onOpenTabs = {
-                        // The screen copy (asynchronous, on the GPU) gives the card its picture. Drawing the page in
-                        // software here took a whole frame or two right as the switcher opened: only without a copier.
-                        val copy = snapper[0]
-                        if (copy != null) copy() else tab.capture()
-                        model.switcherOpen = true
+                        if (!reveal.active && snapper[0] != null) {
+                            // The Tabs button: the same flight as the swipe up, the page settling into its card.
+                            reveal.open(morphScope) { model.switcherOpen = true }
+                        } else {
+                            // The screen copy (asynchronous, on the GPU) gives the card its picture. Drawing the page in
+                            // software here took a whole frame or two right as the switcher opened: only without a copier.
+                            val copy = snapper[0]
+                            if (!reveal.active) { if (copy != null) copy() else tab.capture() }
+                            model.switcherOpen = true
+                        }
                     },
                     onNewTab = { model.newTab(select = true) },
                     onHold = { held = it },
@@ -1058,13 +1064,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             LinkPreview(address, private, onOpen = { preview = null; model.newTab(url = address, select = true, incognito = private) }) { preview = null }
         }
 
-        // Full-screen tab switcher.
-        AnimatedVisibility(
-            model.switcherOpen,
-            enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 1.06f),
-            exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 1.06f),
-        ) {
-            Box(Modifier.predictiveBackLook { switcherBack.value }) {
+        // Full-screen tab switcher. While the page flies to or from its card the flight drives it (it is there,
+        // fading and settling in behind, from the first pixel); otherwise it fades on its own.
+        LaunchedEffect(model.switcherOpen) {
+            if (model.switcherOpen) { if (switcherShown.value < 1f) switcherShown.animateTo(1f, tween(220)) }
+            else if (reveal.active) switcherShown.snapTo(0f) else switcherShown.animateTo(0f, tween(200))
+        }
+        val switcherV = if (reveal.active) reveal.value else switcherShown.value
+        if (model.switcherOpen || switcherV > 0.001f) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { val v = switcherV; alpha = switcherAlpha(v); val k = switcherScale(v); scaleX = k; scaleY = k }
+                    .predictiveBackLook { switcherBack.value },
+            ) {
                 TabSwitcher(
                     model = model,
                     backdrop = tabBackdrop,
@@ -1077,10 +1089,40 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         model.newTab(incognito = true, select = true)
                         model.switcherOpen = false
                     },
-                    onDone = { model.switcherOpen = false },
+                    onDone = {
+                        // Back to the page in front: its picture grows from its card into the page.
+                        val picked = model.current
+                        if (picked != null && cardSpots[picked.id] != null && !reveal.active && (picked.pageShot != null || picked.thumbnail != null)) {
+                            reveal.tabId = picked.id
+                            reveal.close(morphScope) { switcherShown.snapTo(0f); model.switcherOpen = false }
+                        } else model.switcherOpen = false
+                    },
                     devices = syncCtl?.manager?.devices?.toList() ?: emptyList(),
                     onOpenRemote = { url -> model.newTab(url = url, select = true) },
+                    hiddenCard = if (reveal.active) reveal.tabId else null,
+                    onCardSpot = { id, r -> cardSpots[id] = r },
                 )
+            }
+        }
+        if (!model.switcherOpen && switcherV <= 0.001f && cardSpots.isNotEmpty()) SideEffect { cardSpots.clear() }
+
+        // The page's picture on its way between the page and its card (above the tab view).
+        if (reveal.active) {
+            val flying = model.tabs.firstOrNull { it.id == reveal.tabId }
+            if (flying != null) {
+                val p = reveal.value
+                val bmp = if (flying.isBlank) com.example.liquidsurf.web.TabPreviews.startShot ?: flying.thumbnail else flying.pageShot ?: flying.thumbnail
+                val img = remember(bmp) { bmp?.asImageBitmap() }
+                val wPx = view.width.toFloat()
+                val hPx = rootH.toFloat()
+                val topPx = with(density) { statusInset.toPx() }
+                // The page area above the bar: what the picture covers 1:1 at the start (the bar stays where it is).
+                val barTop = hPx - with(density) { (navInset + BarMargin * 2 + (if (flying.isBlank) 160.dp else 112.dp)).toPx() }
+                val from = pageRect(wPx, topPx, barTop)
+                val k = switcherScale(p)
+                val centre = androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)
+                val to = cardSpots[flying.id]?.let { scaledAbout(it, centre, k) } ?: fallbackCard(androidx.compose.ui.geometry.Size(wPx, hPx))
+                TabMorphLayer(img, from, to, p, with(density) { 18.dp.toPx() }, c.background)
             }
         }
 
@@ -1653,10 +1695,4 @@ internal fun translatePage(tab: BrowserTab, lang: String) {
     val to = lang.ifBlank { java.util.Locale.getDefault().language.ifBlank { "en" } }
     tab.load("https://translate.google.com/translate?sl=auto&tl=$to&u=" + android.net.Uri.encode(tab.url))
 }
-
-/** The page's scale as it turns into its card in the tab switcher ([p] 0..1). */
-internal fun revealScale(p: Float): Float = 1f - 0.45f * p.coerceIn(0f, 1f)
-
-/** How far up (share of its height) the page rises on its way to its card. */
-internal fun revealLift(p: Float): Float = 0.10f * p.coerceIn(0f, 1f)
 

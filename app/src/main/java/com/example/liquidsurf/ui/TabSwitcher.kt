@@ -198,8 +198,13 @@ fun TabSwitcher(
     /** The other devices signed in to the account, and what to do with a tab picked from one. */
     devices: List<com.example.liquidsurf.data.DeviceTabs> = emptyList(),
     onOpenRemote: (String) -> Unit = {},
+    /** The tab whose card picture is hidden while the page flies to or from it. */
+    hiddenCard: Long? = null,
+    /** Where each tab's card picture is, in the tab view's own (unscaled) coordinates, read live as it moves. */
+    onCardSpot: ((Long, Rect) -> Unit)? = null,
 ) {
     val c = AppTheme.colors
+    var viewCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     var openGroupId by remember { mutableStateOf<Long?>(null) }
 
     // Drag-a-tab-onto-another state (all in root coordinates).
@@ -323,7 +328,22 @@ fun TabSwitcher(
         tilt = 0f
     }
 
-    Box(Modifier.fillMaxSize().background(c.elevated)) {
+    // Opening: the current tab's card is brought into view first, so the page has a real place to fly to.
+    LaunchedEffect(Unit) {
+        val cur = model.current ?: return@LaunchedEffect
+        withFrameNanos { }
+        val i = shownEntries.indexOfFirst { e -> e is Entry.Single && e.tab === cur || e is Entry.Group && e.group.id == cur.groupId }
+        if (i < 0) return@LaunchedEffect
+        val item = i + 1   // the header comes first
+        val visible = gridState.layoutInfo.visibleItemsInfo
+        val seen = visible.firstOrNull { it.index == item }
+        val vpEnd = gridState.layoutInfo.viewportEndOffset
+        if (seen == null || seen.offset.y < 0 || seen.offset.y + seen.size.height > vpEnd) {
+            gridState.scrollToItem(item, -(vpEnd / 4))
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(c.elevated).onGloballyPositioned { viewCoords = it }) {
         if (openGroupId != null) {
             GroupDetail(
                 model = model,
@@ -475,6 +495,8 @@ fun TabSwitcher(
                                 onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, tab, dismiss, onDone) } },
                                 modifier = Modifier
                                     .onGloballyPositioned { tabBounds[tab.id] = it.boundsInRoot() },
+                                hidePicture = hiddenCard == tab.id,
+                                onPicture = onCardSpot?.let { report -> { lc -> viewCoords?.takeIf { it.isAttached && lc.isAttached }?.let { report(tab.id, it.localBoundingBoxOf(lc, false)) } } },
                                 onGroupStart = { root ->
                                     dragId = tab.id
                                     dragPoint = root
@@ -1272,6 +1294,10 @@ private fun TabCard(
     onGroupEnd: () -> Unit = {},
     /** Items for the ⋮ / press-and-release menu (Chrome-style tab actions). */
     onMenu: ((Rect) -> Unit)? = null,
+    /** Where the card's picture is laid out (for the page flying to or from it). */
+    onPicture: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
+    /** Its picture is hidden while the page's own picture flies to or from this card (no double). */
+    hidePicture: Boolean = false,
     onClick: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1355,7 +1381,7 @@ private fun TabCard(
                         else -> Modifier.border(0.5.dp, c.separator.copy(alpha = 0.4f), shape)
                     }
                 )
-                .onGloballyPositioned { thumbOrigin = it.positionInRoot() }
+                .onGloballyPositioned { thumbOrigin = it.positionInRoot(); onPicture?.invoke(it) }
                 .then(
                     if (dimmed) Modifier.drawBehind {
                         // Empty slot left behind by the detached card: a dashed accent outline.
@@ -1490,7 +1516,7 @@ private fun TabCard(
             val locked = tab.incognito && com.example.liquidsurf.data.LocalStore.current.settings.lockPrivate && !com.example.liquidsurf.web.PrivateLock.unlocked
             when {
                 locked -> Icon(Icons.Rounded.Lock, "Locked", tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
-                thumb != null -> Image(remember(thumb) { thumb.asImageBitmap() }, null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                thumb != null -> Image(remember(thumb) { thumb.asImageBitmap() }, null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hidePicture) 0f else if (dimmed) 0.35f else 1f }, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 tab.isBlank -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))

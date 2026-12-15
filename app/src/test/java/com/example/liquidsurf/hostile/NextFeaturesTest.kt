@@ -7,10 +7,8 @@ import com.example.liquidsurf.data.ToolbarConfig
 import com.example.liquidsurf.ui.dataSize
 import com.example.liquidsurf.ui.matchRanges
 import com.example.liquidsurf.ui.matchTabs
-import com.example.liquidsurf.ui.revealLift
 import com.example.liquidsurf.ui.revealOpens
 import com.example.liquidsurf.ui.revealProgress
-import com.example.liquidsurf.ui.revealScale
 import com.example.liquidsurf.ui.slotAt
 import com.example.liquidsurf.ui.stepZoom
 import com.example.liquidsurf.ui.swipeDecision
@@ -121,7 +119,6 @@ class NextFeaturesTest {
         assertTrue(revealOpens(60f, 3000f, d, fling))                  // a flick
         assertFalse(revealOpens(-100f, 5000f, d, fling))               // downwards is not up
         assertEquals(0f, revealProgress(-50f, d)); assertEquals(1f, revealProgress(5000f, d)); assertEquals(0.5f, revealProgress(390f, d), 1e-6f)
-        assertEquals(1f, revealScale(0f)); assertEquals(0.55f, revealScale(1f), 1e-6f); assertEquals(0f, revealLift(-3f))
     }
 
     @Test fun sidewaysSwipesStillSwitchTabs() {
@@ -150,7 +147,7 @@ class NextFeaturesTest {
         assertEquals(200, stepZoom(200, 1)); assertEquals(50, stepZoom(50, -1))
         assertEquals(120, stepZoom(115, 1))                          // off-grid values snap to the 10s
         assertEquals(50, stepZoom(10, 5))                           // far below the range: the smallest size
-        assertEquals("0 KB", dataSize(0)); assertEquals("1 KB", dataSize(1)); assertEquals("2.4 MB", dataSize((2.4 * 1024 * 1024).toLong()))
+        assertEquals("0 B", dataSize(0)); assertEquals("1 KB", dataSize(1)); assertEquals("2.4 MB", dataSize((2.4 * 1024 * 1024).toLong()))
     }
 
     @Test fun adBlockingCanBeSwitchedOffForOneSite() {

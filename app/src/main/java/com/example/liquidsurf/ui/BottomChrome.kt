@@ -939,7 +939,10 @@ internal fun AddressPill(
                     }
                     if (!horizontal && upward && reveal != null) {
                         val vy = tracker.calculateVelocity().y
-                        if (revealOpens(-dy, -vy, revealDistance, 900.dp.toPx())) reveal.open(scope) { openTabs() } else reveal.cancel(scope)
+                        // The settle carries on at the finger's speed (in progress per second), either way.
+                        val speed = -vy / revealDistance
+                        if (revealOpens(-dy, -vy, revealDistance, 900.dp.toPx())) reveal.open(scope, speed.coerceAtLeast(0f)) { openTabs() }
+                        else reveal.cancel(scope, speed.coerceAtMost(0f))
                         return@awaitEachGesture
                     }
                     if (!horizontal) {
@@ -1238,24 +1241,58 @@ class TabsReveal {
     private var dragging by mutableStateOf(false)
     private val settle = Animatable(0f)
 
-    /** How far towards the tab switcher the page is (0 = the page, 1 = its card). */
+    /** How far towards the tab view the page is (0 = the page, 1 = its card in the tab view). */
     val value: Float get() = if (dragging) dragged else settle.value
 
-    fun follow(p: Float) { dragging = true; dragged = p.coerceIn(0f, 1f) }
+    /** Something is moving between the page and its card (a drag, a settle, or the way back from a card). */
+    val active: Boolean get() = dragging || settle.isRunning || settle.value > 0.0005f
 
-    fun open(scope: kotlinx.coroutines.CoroutineScope, onOpen: () -> Unit) {
+    /** Which tab's picture travels: the page's when opening, the picked card's when closing. */
+    var tabId by mutableStateOf<Long?>(null)
+
+    /** Called once as a drag (or a tap) starts, before anything is drawn: a fresh picture of the page. */
+    var onStart: (() -> Unit)? = null
+
+    /** Run at the card spot just before the tab view takes over: it shows at full at once, no entrance of its own. */
+    var handOver: (suspend () -> Unit)? = null
+
+    private fun spring() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 340f, visibilityThreshold = 0.0005f)
+
+    fun follow(p: Float) {
+        if (!dragging && !settle.isRunning) onStart?.invoke()
+        dragging = true; dragged = p.coerceIn(0f, 1f)
+    }
+
+    /**
+     * Settles into the card spot, carrying on at the finger's speed ([velocity] in progress per second), then hands
+     * over: [onOpen] shows the tab view at full (no entrance of its own) before the picture goes.
+     */
+    fun open(scope: kotlinx.coroutines.CoroutineScope, velocity: Float = 0f, onOpen: suspend () -> Unit) {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            settle.snapTo(dragged); dragging = false
-            settle.animateTo(1f, Motion.soft())
+            if (!dragging && !settle.isRunning && settle.value == 0f) onStart?.invoke()
+            settle.snapTo(if (dragging) dragged else settle.value); dragging = false
+            settle.animateTo(1f, spring(), initialVelocity = velocity)
+            handOver?.invoke()
             onOpen()
             settle.snapTo(0f)
         }
     }
 
-    fun cancel(scope: kotlinx.coroutines.CoroutineScope) {
+    /** Released early: back to the page the same way, at the finger's speed. */
+    fun cancel(scope: kotlinx.coroutines.CoroutineScope, velocity: Float = 0f) {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            settle.snapTo(dragged); dragging = false
-            settle.animateTo(0f, Motion.soft())
+            settle.snapTo(if (dragging) dragged else settle.value); dragging = false
+            settle.animateTo(0f, spring(), initialVelocity = velocity)
+        }
+    }
+
+    /** A card was picked: from the card back to the page. [beforeFrame] hides the tab view's own state in the same frame. */
+    fun close(scope: kotlinx.coroutines.CoroutineScope, beforeFrame: suspend () -> Unit) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            dragging = false
+            settle.snapTo(1f)
+            beforeFrame()
+            settle.animateTo(0f, spring())
         }
     }
 }

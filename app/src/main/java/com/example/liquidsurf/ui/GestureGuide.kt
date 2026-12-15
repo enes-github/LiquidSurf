@@ -33,7 +33,7 @@ val GestureTips = listOf(
     GestureTip(0, "Swipe the address bar", "Slide the address bar left or right to flip between your tabs. A quick flick is enough — the page follows your finger."),
     GestureTip(1, "Pull up the news", "On the Start Page, pull the news feed up from the bottom. It resists a slow pull and gives way to a fast one. Drag its header to move it exactly with your finger."),
     GestureTip(2, "Hold the Tabs button", "Press and hold the Tabs button to open a new tab. A ring fills while you hold, and a ripple confirms it."),
-    GestureTip(3, "Hold a tab", "In the tab switcher, press and hold a tab. Drag it to move it, or let go without moving to open its menu."),
+    GestureTip(3, "Rearrange your tabs", "In the tab switcher, hold a tab and drag it between the others: they slide aside to make room, and the list scrolls when you near the top or bottom. Let go without moving to open its menu."),
     GestureTip(4, "Swipe a tab away", "Swipe a tab sideways to close it. It turns red as you reach the point of no return, and a harder throw sends it off faster."),
     GestureTip(5, "Drag tabs together", "Hold a tab and drag it onto another one. Hold still for half a second and release to make a group."),
     GestureTip(6, "Rearrange favorites", "On the Start Page, hold a favorite and drag it anywhere in the grid. Whoever is in the way slides over to make room."),
