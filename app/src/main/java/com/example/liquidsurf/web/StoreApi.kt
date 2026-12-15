@@ -37,6 +37,23 @@ object StoreApi {
         return if (last2 in TWO_PART) parts.takeLast(3).joinToString(".") else last2
     }
 
+    /** A search that names a site ("youtube", "en.wikipedia.org", "https://github.com/x") → its listing key, else null. */
+    fun siteFor(query: String): String? {
+        val q = query.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/')
+        SITES.firstOrNull { it.substringBefore('.') == q }?.let { return it }
+        if (q == "twitter") return "x.com"
+        if (!Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$").matches(q)) return null
+        return siteKey(q)
+    }
+
+    /** Scripts already loaded whose name or description has every word of [query]. */
+    fun localSearch(pool: List<StoreScript>, query: String): List<StoreScript> {
+        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        return pool.distinctBy { it.id }.filter { s -> val t = (s.name + " " + s.description).lowercase(); words.all { it in t } }
+            .sortedByDescending { it.totalInstalls }
+    }
+
     /** How a site is named on its chip and row ("YouTube", "GitHub", "X"). */
     fun siteName(site: String): String = when (site) {
         "youtube.com" -> "YouTube"; "github.com" -> "GitHub"; "x.com" -> "X"; "reddit.com" -> "Reddit"

@@ -69,3 +69,19 @@ class StoreSiteTest {
         org.junit.Assert.assertEquals("Example", StoreApi.siteName("example.org"))
     }
 }
+
+class StoreSearchFallbackTest {
+    private val pool = StoreApi.parseList(javaClass.getResource("/store/listing.json")!!.readText())!!
+
+    @org.junit.Test fun sites_and_local_words() {
+        org.junit.Assert.assertEquals("youtube.com", StoreApi.siteFor(" YouTube "))
+        org.junit.Assert.assertEquals("x.com", StoreApi.siteFor("twitter"))
+        org.junit.Assert.assertEquals("wikipedia.org", StoreApi.siteFor("https://en.wikipedia.org/wiki/X"))
+        org.junit.Assert.assertEquals(null, StoreApi.siteFor("dark mode"))
+        org.junit.Assert.assertEquals(null, StoreApi.siteFor("<script>.x"))
+        val r = StoreApi.localSearch(pool, "github DOWNLOAD")
+        org.junit.Assert.assertEquals(listOf("Github Enhancement - High Speed Download"), r.map { it.name })
+        org.junit.Assert.assertTrue(StoreApi.localSearch(pool, "   ").isEmpty())
+        org.junit.Assert.assertTrue(StoreApi.localSearch(pool, "nsfw").isEmpty())      // filtered ones never come back
+    }
+}

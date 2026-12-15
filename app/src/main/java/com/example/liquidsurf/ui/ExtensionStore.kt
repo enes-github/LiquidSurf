@@ -68,6 +68,8 @@ object StoreModel {
     var sort by mutableStateOf<StoreSort?>(null)
     /** Sorted listings were refused this session: their rows and pills stay hidden. */
     var sortedRefused by mutableStateOf(false)
+    /** Greasy Fork's search was refused (it is not open to apps): a site's listing or the scripts loaded here instead. */
+    var searchRefused by mutableStateOf(false)
     var detail by mutableStateOf<StoreScript?>(null)
     var detailMeta by mutableStateOf<ScriptMeta?>(null)
     var offline by mutableStateOf(false)
@@ -110,10 +112,18 @@ object StoreModel {
     suspend fun search(context: android.content.Context) {
         val c = client(context)
         results = null
+        // Without Greasy Fork's search: a site's name or address opens its listing; other words look through the
+        // scripts loaded here.
+        if (site == null && searchRefused) {
+            val asSite = StoreApi.siteFor(query)
+            if (asSite != null) site = asSite
+            else { results = StoreApi.localSearch(rows.values.filterNotNull().flatten(), query); return }
+        }
         val url = site?.let { StoreApi.siteUrl(it, sort) } ?: StoreApi.searchUrl(query, sort)
         val got = withContext(Dispatchers.IO) { StoreApi.parseList(c.get(url)) }
         // A sorted list refused: back to most relevant, and no more sort pills this session.
         if (got == null && sort != null && c.lastStatus[url] == 403) { sortedRefused = true; sort = null; search(context); return }
+        if (got == null && site == null && c.lastStatus[url] == 403) { searchRefused = true; search(context); return }
         results = got ?: emptyList()
     }
 
@@ -329,6 +339,8 @@ internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit) {
         }
     }
     val list = StoreModel.results
+    if (StoreModel.searchRefused && StoreModel.site == null)
+        Note("Greasy Fork's search isn't open to apps, so this looks through the scripts loaded here. Type a site (like youtube.com) to see all of its scripts.")
     Spacer(Modifier.height(6.dp))
     Group {
         when {
