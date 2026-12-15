@@ -1256,6 +1256,9 @@ class TabsReveal {
     /** Run at the card spot just before the tab view takes over: it shows at full at once, no entrance of its own. */
     var handOver: (suspend () -> Unit)? = null
 
+    /** Waits (briefly) for the picture [onStart] asked for, so a flight from a tap starts from the page as it is. */
+    var awaitStart: (suspend () -> Unit)? = null
+
     private fun spring() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 340f, visibilityThreshold = 0.0005f)
 
     fun follow(p: Float) {
@@ -1269,7 +1272,7 @@ class TabsReveal {
      */
     fun open(scope: kotlinx.coroutines.CoroutineScope, velocity: Float = 0f, onOpen: suspend () -> Unit) {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            if (!dragging && !settle.isRunning && settle.value == 0f) onStart?.invoke()
+            if (!dragging && !settle.isRunning && settle.value == 0f) { onStart?.invoke(); awaitStart?.invoke() }
             settle.snapTo(if (dragging) dragged else settle.value); dragging = false
             settle.animateTo(1f, spring(), initialVelocity = velocity)
             handOver?.invoke()

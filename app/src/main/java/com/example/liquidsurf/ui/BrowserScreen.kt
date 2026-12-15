@@ -227,6 +227,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val cardSpots = remember { androidx.compose.runtime.mutableStateMapOf<Long, androidx.compose.ui.geometry.Rect>() }
     val switcherShown = remember { androidx.compose.animation.core.Animatable(0f) }
     val morphScope = rememberCoroutineScope()
+    // The picture of the whole screen for the page's flight to its card (see reveal.onStart).
+    var flightShot by remember { mutableStateOf<Bitmap?>(null) }
+    var flightReady by remember { mutableStateOf(true) }
+    var flightFull by remember { mutableStateOf(false) }
+    var flightGate by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<Unit>?>(null) }
+    LaunchedEffect(reveal.active) { if (!reveal.active) { flightShot = null; flightFull = false } }
     var minimized by remember { mutableStateOf(false) }
     // When the tab in front last changed: the new page's first scroll reports (a restored position, a layout
     // settling) must not fold or open the bar it arrived with; only your own scrolling does.
@@ -660,7 +666,30 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     fullSnapper[0] = { takeShot(full = true) }
     // The page's picture is taken as the flight starts (before anything else is drawn), and the tab view takes over
     // at full the moment the picture reaches the card.
-    reveal.onStart = { reveal.tabId = model.current?.id; snapper[0]?.invoke() }
+    // The picture that flies: the whole screen below the status bar exactly as it is (the bar, the Start Page's
+    // feed, everything), copied as the flight starts; nothing of the tab view or the flight shows until it is in,
+    // so it never catches them, and nothing under it is seen moving. The card's own picture is taken too.
+    reveal.onStart = {
+        reveal.tabId = model.current?.id
+        flightShot = null; flightReady = false; flightFull = true
+        val window = view.context.findActivityWindow()
+        val w = view.width
+        val top = with(density) { statusInset.roundToPx() }
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { flightGate = it }
+        if (window != null && w > 0 && rootH - top > 80) {
+            val bmp = Bitmap.createBitmap(w, rootH - top, Bitmap.Config.ARGB_8888)
+            runCatching {
+                android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, rootH), bmp, { r ->
+                    if (r == android.view.PixelCopy.SUCCESS) { bmp.prepareToDraw(); flightShot = bmp }
+                    flightReady = true; gate.complete(Unit)
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }.onFailure { flightReady = true; gate.complete(Unit) }
+        } else { flightReady = true; gate.complete(Unit) }
+        // Never held up for long: without a copy the page's own picture flies instead.
+        morphScope.launch { kotlinx.coroutines.delay(160); flightReady = true; gate.complete(Unit) }
+        snapper[0]?.invoke()
+    }
+    reveal.awaitStart = { flightGate?.await() }
     reveal.handOver = { switcherShown.snapTo(1f) }
 
     Box(Modifier.fillMaxSize().background(c.background).onGloballyPositioned { rootH = it.size.height }) {
@@ -1070,7 +1099,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (model.switcherOpen) { if (switcherShown.value < 1f) switcherShown.animateTo(1f, tween(220)) }
             else if (reveal.active) switcherShown.snapTo(0f) else switcherShown.animateTo(0f, tween(200))
         }
-        val switcherV = if (reveal.active) reveal.value else switcherShown.value
+        // Until the flight's picture is in, the tab view stays invisible (composed, so its cards are laid out).
+        val switcherV = if (reveal.active) (if (flightReady) reveal.value else 0f) else switcherShown.value
         if (model.switcherOpen || switcherV > 0.001f) {
             Box(
                 Modifier.fillMaxSize()
@@ -1094,6 +1124,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         val picked = model.current
                         if (picked != null && cardSpots[picked.id] != null && !reveal.active && (picked.pageShot != null || picked.thumbnail != null)) {
                             reveal.tabId = picked.id
+                            flightFull = false; flightShot = null; flightReady = true
                             reveal.close(morphScope) { switcherShown.snapTo(0f); model.switcherOpen = false }
                         } else model.switcherOpen = false
                     },
@@ -1107,17 +1138,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         if (!model.switcherOpen && switcherV <= 0.001f && cardSpots.isNotEmpty()) SideEffect { cardSpots.clear() }
 
         // The page's picture on its way between the page and its card (above the tab view).
-        if (reveal.active) {
+        // Drawn last of all, so nothing of the tab view (its ＋, search, bottom bar) is ever over it until the hand-off.
+        if (reveal.active && flightReady) {
             val flying = model.tabs.firstOrNull { it.id == reveal.tabId }
             if (flying != null) {
                 val p = reveal.value
-                val bmp = if (flying.isBlank) com.example.liquidsurf.web.TabPreviews.startShot ?: flying.thumbnail else flying.pageShot ?: flying.thumbnail
+                val whole = flightShot.takeIf { flightFull }
+                val bmp = whole ?: if (flying.isBlank) com.example.liquidsurf.web.TabPreviews.startShot ?: flying.thumbnail else flying.pageShot ?: flying.thumbnail
                 val img = remember(bmp) { bmp?.asImageBitmap() }
                 val wPx = view.width.toFloat()
                 val hPx = rootH.toFloat()
                 val topPx = with(density) { statusInset.toPx() }
-                // The page area above the bar: what the picture covers 1:1 at the start (the bar stays where it is).
-                val barTop = hPx - with(density) { (navInset + BarMargin * 2 + (if (flying.isBlank) 160.dp else 112.dp)).toPx() }
+                // The whole screen below the status bar for the picture of it; else the page area above the bar.
+                val barTop = if (whole != null) hPx else hPx - with(density) { (navInset + BarMargin * 2 + (if (flying.isBlank) 160.dp else 112.dp)).toPx() }
                 val from = pageRect(wPx, topPx, barTop)
                 val k = switcherScale(p)
                 val centre = androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)
