@@ -57,7 +57,11 @@ fun pageRect(width: Float, top: Float, bottom: Float): Rect = Rect(0f, top, widt
  * so it lines up with the page at 0 and with the card's picture at 1.
  */
 @Composable
-fun TabMorphLayer(shot: ImageBitmap?, from: Rect, to: Rect, t: Float, cardCorner: Float, fill: Color, modifier: Modifier = Modifier) {
+fun TabMorphLayer(
+    shot: ImageBitmap?, from: Rect, to: Rect, t: Float, cardCorner: Float, fill: Color, modifier: Modifier = Modifier,
+    /** The current card's ring: drawn on the flying picture, fading in with the flight, so it never blinks. */
+    ring: Color = Color.Transparent, ringWidth: Float = 0f,
+) {
     Canvas(modifier.fillMaxSize()) {
         val r = lerpRect(from, to, t)
         if (r.width <= 1f || r.height <= 1f) return@Canvas
@@ -75,5 +79,20 @@ fun TabMorphLayer(shot: ImageBitmap?, from: Rect, to: Rect, t: Float, cardCorner
                 )
             }
         }
+        val a = morphRingAlpha(t)
+        if (ringWidth > 0f && a > 0f && ring.alpha > 0f) {
+            val h = ringWidth / 2f
+            drawRoundRect(
+                ring.copy(alpha = ring.alpha * a), topLeft = androidx.compose.ui.geometry.Offset(r.left + h, r.top + h),
+                size = androidx.compose.ui.geometry.Size(r.width - ringWidth, r.height - ringWidth),
+                cornerRadius = CornerRadius((corner - h).coerceAtLeast(0f)), style = androidx.compose.ui.graphics.drawscope.Stroke(ringWidth),
+            )
+        }
     }
+}
+
+/** The ring fades in over the last part of the flight into the card (and out the same way back), smoothly. */
+fun morphRingAlpha(t: Float): Float {
+    val x = ((t - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
 }

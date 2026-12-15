@@ -75,3 +75,14 @@ class NavSwipeTest {
         assertTrue(HistoryShots.get(HistoryShots.homeKey(2L)) != null)
     }
 }
+
+/** Next-6: the current card's ring fades with the flight instead of blinking under a settling picture. */
+class MorphRingTest {
+    @Test fun ring_fades_smoothly_and_lands_full() {
+        val f = { t: Float -> com.example.liquidsurf.ui.morphRingAlpha(t) }
+        assertEquals(0f, f(0f), 0f); assertEquals(0f, f(0.3f), 0f); assertEquals(1f, f(1f), 0f)
+        assertEquals(1f, f(1.04f), 0f)                         // a spring's overshoot past the card keeps it full
+        var last = 0f
+        for (i in 0..1000) { val v = f(i / 1000f); assertTrue(v >= last - 1e-6f); assertTrue(v - last < 0.01f); last = v }
+    }
+}

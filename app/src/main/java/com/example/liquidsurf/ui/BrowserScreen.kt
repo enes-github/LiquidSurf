@@ -968,6 +968,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         .then(
                             if (navSwipe.active) Modifier.graphicsLayer {
                                 translationX = navSwipe.pageShift(size.width)
+                                // Only this page moves: the neighbouring tabs laid out beside it stay out of sight.
+                                clip = true
                                 if (!navSwipe.forward && navSwipe.progress.value > 0.001f) { shadowElevation = 24.dp.toPx(); shape = androidx.compose.ui.graphics.RectangleShape }
                             } else Modifier,
                         )
@@ -1554,7 +1556,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 val k = switcherScale(p)
                 val centre = androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)
                 val to = cardSpots[flying.id]?.let { scaledAbout(it, centre, k) } ?: fallbackCard(androidx.compose.ui.geometry.Size(wPx, hPx))
-                TabMorphLayer(img, from, to, p, with(density) { 18.dp.toPx() }, c.background)
+                TabMorphLayer(img, from, to, p, with(density) { 18.dp.toPx() }, c.background,
+                    ring = if (flying === model.current) c.accent else Color.Transparent, ringWidth = with(density) { 2.5.dp.toPx() } * k)
             }
         }
 

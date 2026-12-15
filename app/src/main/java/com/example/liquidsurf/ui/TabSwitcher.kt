@@ -1403,6 +1403,9 @@ private fun TabCard(
                         confirmHighlight -> Modifier.border(3.dp, c.accent, shape)
                         dropHighlight -> Modifier.border((1.5f + 1.5f * dropProgress).dp, c.accent.copy(alpha = 0.6f + 0.4f * dropProgress), shape)
                         hold.value > 0.02f -> Modifier.border((1f + 2f * hold.value).dp, c.accent.copy(alpha = 0.9f * hold.value), shape)
+                        // While its page flies in or out, the ring is drawn on the flying picture instead (fading
+                        // with it): the card's own ring under a picture that settles with a spring would blink.
+                        selected && hidePicture -> Modifier
                         selected -> Modifier.border(2.5.dp, c.accent, shape)
                         else -> Modifier.border(0.5.dp, c.separator.copy(alpha = 0.4f), shape)
                     }
