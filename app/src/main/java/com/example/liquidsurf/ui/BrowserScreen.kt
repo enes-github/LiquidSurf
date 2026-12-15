@@ -284,6 +284,17 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     LaunchedEffect(tab?.id, tab?.url) { tab?.media = null; tab?.pageMedia = null; tab?.keepPlaying = false }
     // Video controls: the page in front is asked what it plays (once a second), and gets the speed kept for its site.
     var mediaOpen by remember { mutableStateOf(false) }
+    // Highlights: marked on the page once it has loaded, and again whenever they change.
+    val pageMarks = tab?.takeIf { !it.incognito && !it.isBlank }?.let { com.example.liquidsurf.data.Highlights.forPage(it.url) } ?: emptyList()
+    LaunchedEffect(tab?.id, tab?.url, tab?.loading, tab?.readerMode, pageMarks) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.loading || t.incognito || t.isBlank) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        t.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.apply(pageMarks), null)
+    }
+    var noteFor by remember { mutableStateOf<Pair<com.example.liquidsurf.web.HighlightJs.Selection?, String?>?>(null) }
+    var popSize by remember { mutableStateOf(0f to 0f) }
+    LaunchedEffect(tab?.tappedMark) { if (tab?.tappedMark != null) { kotlinx.coroutines.delay(8000); tab.tappedMark = null } }
     // Reader: its look (Aa sheet) laid over the article whenever it changes.
     var readerSheetOpen by remember { mutableStateOf(false) }
     val readerDark = AppTheme.colors.isDark
@@ -1033,6 +1044,41 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode) {
                 val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
                 MediaChip(tab, backdrop, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = above + 8.dp)) { mediaOpen = true }
+            }
+            // Highlights: colours and Note by selected text; a tapped highlight can change colour, take a note or go.
+            val selNow = tab?.textSelection
+            val tappedNow = tab?.tappedMark?.let { id -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == id } }
+            if (tab != null && !tab.incognito && !tab.isBlank && (selNow != null || tappedNow != null) && !model.locked && !hidingOn && noteFor == null) {
+                val gap = with(density) { 10.dp.toPx() }
+                val limit = (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH).toFloat()
+                val (px, py) = if (selNow != null) popPlace(selNow, view.width / selNow.viewport, with(density) { pageTop.toPx() }, view.width.toFloat(), limit, popSize.first, popSize.second, gap)
+                    else ((view.width - popSize.first) / 2f) to (limit - popSize.second - gap * 2)
+                HighlightPop(
+                    backdrop, px, py, chosen = tappedNow?.color, editing = tappedNow != null && selNow == null,
+                    onColor = { i ->
+                        if (selNow != null) {
+                            com.example.liquidsurf.data.Highlights.add(newHighlight(tab, selNow, i))
+                            tab.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); tab.textSelection = null
+                        } else if (tappedNow != null) { com.example.liquidsurf.data.Highlights.update(tappedNow.id, color = i); tab.tappedMark = null }
+                    },
+                    onNote = { noteFor = selNow to (if (selNow == null) tappedNow?.id else null) },
+                    onDelete = tappedNow?.let { h -> {
+                        Confirm.ask("Delete Highlight?", h.text.take(80), "Delete") { com.example.liquidsurf.data.Highlights.remove(h.id) }
+                        tab.tappedMark = null
+                    } },
+                    onSize = { w, h -> popSize = w to h },
+                )
+            }
+            noteFor?.let { (sel, id) ->
+                val existing = id?.let { i -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == i } }
+                if (tab != null) NoteDialog(backdrop, sel?.text ?: existing?.text.orEmpty(), existing?.note.orEmpty(), onDismiss = { noteFor = null }) { note ->
+                    if (sel != null) {
+                        com.example.liquidsurf.data.Highlights.add(newHighlight(tab, sel, 0, note))
+                        tab.webView.evaluateJavascript(com.example.liquidsurf.web.HighlightJs.CLEAR_SELECTION, null); tab.textSelection = null
+                    } else if (existing != null) com.example.liquidsurf.data.Highlights.update(existing.id, note = note)
+                    tab.tappedMark = null
+                    noteFor = null
+                }
             }
             if (tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen) {
                 val above = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }

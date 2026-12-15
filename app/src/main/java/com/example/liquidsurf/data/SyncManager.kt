@@ -513,6 +513,7 @@ class SyncManager(
         favorites.dismissed.forEach { add("ls.favorite", "x" + SyncRules.hash(it), JSONObject().put("x", it)) }
         board?.let { b -> SharedTabs.records(b).forEach { r -> out[SyncRules.id(r.kind, r.key)] = Record(SyncRules.Local(SyncRules.hash(r.mark))) { json(r.value) } } }
         settings.exported().forEach { (name, value) -> add("ls.setting", name, value) }
+        Highlights.all.forEach { add(Highlights.KIND, it.id, Highlights.value(it)) }
         if (vault != null) {
             PasswordStore.ensure(appContext)
             PasswordStore.logins.forEach { l ->
@@ -689,6 +690,7 @@ class SyncManager(
         library.applySync(of("ls.bookmark"), of("ls.reading"), of("ls.history"))
         favorites.applySync(of("ls.favorite"))
         settings.applySync(of("ls.setting"))
+        Highlights.applySync(of(Highlights.KIND))
         if (vault != null) applyPasswords(of("ls.password"), vault)
         val shared = records.filter { it.getString("kind") == SharedTabs.PIN || it.getString("kind") == SharedTabs.GROUP }
         if (shared.isNotEmpty()) board?.let { b ->

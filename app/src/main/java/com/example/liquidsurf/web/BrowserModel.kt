@@ -70,6 +70,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var pageMedia by mutableStateOf<PageMedia?>(null)
     /** "Keep playing in background" was turned on for this page. */
     var keepPlaying by mutableStateOf(false)
+    /** Text selected on the page (for a highlight), and a highlight just tapped. */
+    var textSelection by mutableStateOf<HighlightJs.Selection?>(null)
+    var tappedMark by mutableStateOf<String?>(null)
     /** Last low-res copy of what the glass chrome saw over this page, so it can be shown instantly on return. */
     var glassShot: Bitmap? = null
         internal set
@@ -345,6 +348,21 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         applyPrefs()
         BlobDownload.prepare(webView)
         PageCleaner.prepare(webView)
+        // Highlights (never in private tabs): the page says what is selected and which highlight was tapped.
+        if (!incognito) runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addWebMessageListener(webView, HighlightJs.CHANNEL, setOf("*")) { _, message, _, isMainFrame, _ ->
+                    if (!isMainFrame) return@addWebMessageListener
+                    when (val m = HighlightJs.parse(message.data)) {
+                        is HighlightJs.Message.Selected -> textSelection = m.s
+                        HighlightJs.Message.Nothing -> textSelection = null
+                        is HighlightJs.Message.Tapped -> tappedMark = m.id
+                        null -> {}
+                    }
+                }
+                WebViewCompat.addDocumentStartJavaScript(webView, HighlightJs.INSTALL, setOf("*"))
+            }
+        }
         // The browser's own password manager listens for sign-in forms (never in private tabs). The engine tells
         // which frame and origin each message comes from; without this listener (an old System WebView) it stays off.
         if (!incognito) runCatching {

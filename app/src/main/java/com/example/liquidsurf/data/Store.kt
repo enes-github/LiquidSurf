@@ -33,6 +33,7 @@ class BrowserStore(context: Context) {
         com.example.liquidsurf.web.PrivateProfile.user = if (profile.isEmpty()) null else "user-$profile"
         com.example.liquidsurf.web.SitePrefs.init(prefs)
         com.example.liquidsurf.web.HiddenItems.init(prefs)
+        Highlights.init(prefs)
         Thread { com.example.liquidsurf.web.AdBlock.init(context.applicationContext) }.apply { isDaemon = true }.start()
     }
 }

@@ -39,7 +39,7 @@ import com.example.liquidsurf.web.SitePrefs
 import com.example.liquidsurf.web.SitePrompt
 
 @Composable
-private fun DialogScrim(onDismiss: (() -> Unit)?, content: @Composable () -> Unit) {
+internal fun DialogScrim(onDismiss: (() -> Unit)?, content: @Composable () -> Unit) {
     val c = AppTheme.colors
     Box(
         Modifier.fillMaxSize()

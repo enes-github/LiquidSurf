@@ -127,6 +127,7 @@ fun LibrarySheet(
                 Segment("Reading", Icons.AutoMirrored.Rounded.MenuBook, tab == 1) { tab = 1 }
                 Segment("History", Icons.Rounded.History, tab == 2) { tab = 2 }
                 Segment("Devices", Icons.Rounded.Devices, tab == 3) { tab = 3 }
+                Segment("Highlights", Icons.Rounded.Edit, tab == 4) { tab = 4 }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -151,7 +152,7 @@ fun LibrarySheet(
                     textStyle = AppTheme.type.callout.copy(color = c.label),
                     cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner ->
-                        if (query.isEmpty()) Text(when (tab) { 0 -> "Search bookmarks"; 1 -> "Search reading list"; 3 -> "Search devices"; else -> "Search history" }, style = AppTheme.type.callout, color = c.tertiaryLabel, maxLines = 1)
+                        if (query.isEmpty()) Text(when (tab) { 0 -> "Search bookmarks"; 1 -> "Search reading list"; 3 -> "Search devices"; 4 -> "Search highlights"; else -> "Search history" }, style = AppTheme.type.callout, color = c.tertiaryLabel, maxLines = 1)
                         inner()
                     },
                 )
@@ -189,6 +190,37 @@ fun LibrarySheet(
                     },
                     onNewFolder = { naming = Triple("New Folder", "") { name -> library.addFolder(name) } },
                 )
+            } else if (tab == 4) {
+                // Highlights and notes, by page.
+                val pages = com.example.liquidsurf.data.Highlights.byPage().map { (u, l) -> u to l.filter { h -> matches(h.text + " " + h.note, u) } }.filter { it.second.isNotEmpty() }
+                if (pages.isEmpty()) {
+                    EmptyLibrary(Icons.Rounded.Edit, if (query.isBlank()) "No Highlights" else "No Matches", if (query.isBlank()) "Select text on a page and pick a colour to highlight it." else "Try a different search.")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        pages.forEach { (page, list) ->
+                            item(key = "hp-$page") {
+                                val title = library.history.firstOrNull { com.example.liquidsurf.data.Highlights.pageKey(it.url) == page }?.title?.takeIf { it.isNotBlank() }
+                                    ?: com.example.liquidsurf.web.displayHost(page)
+                                LibraryRow(title = title, url = page, onOpen = { onOpen(page) }, onDelete = null, time = I18n.fmt("{n} highlights", LocalLang.current, "n" to list.size))
+                            }
+                            items(list.size, key = { "h-" + list[it].id }) { i ->
+                                val h = list[i]
+                                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { onOpen(page) }.padding(start = Gutter + 8.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+                                    Box(Modifier.size(width = 4.dp, height = 36.dp).clip(RoundedCornerShape(2.dp)).background(Color(com.example.liquidsurf.data.Highlights.COLORS[h.color])))
+                                    androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                        androidx.compose.material3.Text("“" + h.text + "”", style = AppTheme.type.subhead, color = c.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        if (h.note.isNotBlank()) androidx.compose.material3.Text(h.note, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Box(Modifier.size(36.dp).clip(CircleShape).clickable {
+                                        Confirm.ask("Delete Highlight?", h.text.take(80), "Delete") { com.example.liquidsurf.data.Highlights.remove(h.id) }
+                                    }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, "Delete", tint = c.tertiaryLabel, modifier = Modifier.size(16.dp)) }
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+                    }
+                }
             } else if (tab == 3) {
                 val sync = LocalStore.current.sync
                 val groups = sync.devices.map { d -> d to d.tabs.filter { matches(it.title, it.url) } }.filter { it.second.isNotEmpty() }
