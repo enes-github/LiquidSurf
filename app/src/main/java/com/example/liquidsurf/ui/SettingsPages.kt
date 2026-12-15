@@ -230,7 +230,7 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit, o
         RowDivider()
         ToggleRow("Block Cookie Banners", "Reject cookie pop-ups for you where the site allows, or hide them", st.blockCookieBanners) { st.updateBlockCookieBanners(it); apply() }
     }
-    GroupLabel("LiquidTube")
+    GroupLabel(LIQUIDTUBE)
     Group {
         ToggleRow("Play in LiquidTube", "A button on songs, podcasts and radio station pages", st.playInLiquidTube) { st.updatePlayInLiquidTube(it); apply() }
     }
@@ -1095,3 +1095,6 @@ internal fun ColumnScope.AboutPage() {
 }
 
 // ---------------------------------------------------------------- account card
+
+/** The app's name as a heading (a name, not a word to translate). */
+private const val LIQUIDTUBE = "LiquidTube"

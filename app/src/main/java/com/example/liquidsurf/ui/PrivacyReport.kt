@@ -38,7 +38,7 @@ internal fun ColumnScope.PrivacyReportPage() {
     val r = remember { PrivacyStats.report() }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.fill).padding(14.dp)) {
-            androidx.compose.material3.Text("%,d".format(r.thisWeek), style = AppTheme.type.title1.copy(fontWeight = FontWeight.Bold), color = c.label)
+            androidx.compose.material3.Text(grouped(r.thisWeek), style = AppTheme.type.title1.copy(fontWeight = FontWeight.Bold), color = c.label)
             Text("blocked this week", style = AppTheme.type.caption, color = c.secondaryLabel)
         }
         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.fill).padding(14.dp)) {
@@ -48,7 +48,7 @@ internal fun ColumnScope.PrivacyReportPage() {
                 style = AppTheme.type.title1.copy(fontWeight = FontWeight.Bold),
                 color = when { ch == null -> c.label; ch <= 0 -> Color(0xFF30D158); else -> Color(0xFFFF9F0A) },
             )
-            androidx.compose.material3.Text(I18n.fmt("vs {n} last week", lang, "n" to "%,d".format(r.lastWeek)), style = AppTheme.type.caption, color = c.secondaryLabel)
+            androidx.compose.material3.Text(I18n.fmt("vs {n} last week", lang, "n" to grouped(r.lastWeek)), style = AppTheme.type.caption, color = c.secondaryLabel)
         }
     }
     GroupLabel("Last 7 Days")
@@ -96,7 +96,7 @@ private fun HostList(list: List<Pair<String, Int>>, empty: String) {
             if (i > 0) RowDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
                 androidx.compose.material3.Text(h, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                androidx.compose.material3.Text("%,d".format(n), style = AppTheme.type.callout, color = c.secondaryLabel)
+                androidx.compose.material3.Text(grouped(n), style = AppTheme.type.callout, color = c.secondaryLabel)
             }
         }
     }
@@ -108,3 +108,8 @@ internal fun weekdayLetter(day: Int, lang: String): String {
     val name = java.text.SimpleDateFormat("EEE", Languages.locale(lang)).format(cal.time)
     return name.take(if (lang == "tr" || lang == "de") 2 else 1).replaceFirstChar { it.uppercase(Languages.locale(lang)) }
 }
+
+/** A count with thousands separators. */
+internal fun grouped(n: Int): String = String.format(java.util.Locale.getDefault(), GROUPED, n)
+
+private const val GROUPED = "%,d"
