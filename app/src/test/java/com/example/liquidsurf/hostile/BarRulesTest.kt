@@ -97,3 +97,28 @@ class TabRowTest {
         for (f in listOf(-1f, 2f)) assertTrue(t(f, f, f) in 0f..1f)
     }
 }
+
+/** Next-6: the bar never folds by itself while a finger is on it or something opened from it is showing. */
+class CollapseTimerTest {
+    private fun d(min: Boolean = false, auto: Boolean = true, s: Int = 3, tap: Boolean = false, docked: Boolean = false,
+                  home: Boolean = false, noTab: Boolean = false, touching: Boolean = false, busy: Boolean = false) =
+        com.example.liquidsurf.ui.collapseDelay(min, auto, s, tap, docked, home, noTab, touching, busy)
+
+    @Test fun waits_its_time() {
+        assertEquals(3000L, d()); assertEquals(3500L, d(tap = true)); assertEquals(10_000L, d(s = 10, tap = true))
+        assertEquals(0L, d(s = -5))
+    }
+
+    @Test fun paused_while_touched_or_busy() {
+        // A long slow drag of a tab, a fling, a long press: the finger is down, so no fold, however long it takes.
+        assertEquals(null, d(touching = true))
+        // A menu, sheet, panel, the tab view or a swipe opened from the bar.
+        assertEquals(null, d(busy = true))
+        // Lifting the finger gives the full wait again (the caller restarts the timer on each lift).
+        assertEquals(d(), d(touching = false))
+    }
+
+    @Test fun never_where_it_does_not_fold() {
+        for (args in listOf(d(min = true), d(auto = false), d(docked = true), d(home = true), d(noTab = true))) assertEquals(null, args)
+    }
+}

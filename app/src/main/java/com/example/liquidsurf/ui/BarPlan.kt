@@ -178,3 +178,18 @@ fun tabsShown(folded: Float, home: Float, docked: Float): Float {
     val floating = (1f - f * (1f - h)) * (1f - h)
     return floating + (1f - floating) * d
 }
+
+/**
+ * How long the open bar waits before folding by itself, or null when it doesn't fold now: already folded, the
+ * setting off, docked, on the Start Page, while a finger is on the bar (a tab-bar drag or scroll, a press on a
+ * button, a long press) or anything opened from it is showing (menus, sheets, panels, the tab view, a swipe).
+ * After the finger lifts the full wait starts again (the caller restarts it then).
+ */
+fun collapseDelay(
+    minimized: Boolean, autoMinimize: Boolean, seconds: Int, openedByTap: Boolean,
+    docked: Boolean, home: Boolean, noTab: Boolean, touching: Boolean, busy: Boolean,
+): Long? {
+    if (minimized || !autoMinimize || docked || home || noTab || touching || busy) return null
+    val wait = seconds.coerceAtLeast(0) * 1000L
+    return if (openedByTap) maxOf(3500L, wait) else wait
+}

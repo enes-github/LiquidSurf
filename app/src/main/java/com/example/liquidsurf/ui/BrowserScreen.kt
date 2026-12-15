@@ -208,6 +208,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         if (omniRequest) { omniOpen = true; com.example.liquidsurf.web.WebHostBridge.openOmniRequest.value = false }
     }
     var menuOpen by remember { mutableStateOf(false) }
+    // A finger on the bar (any part of it), and how many times one has lifted: the fold timer waits for them.
+    var barTouching by remember { mutableStateOf(false) }
+    var barLifts by remember { mutableIntStateOf(0) }
     val underMenu by androidx.compose.animation.core.animateFloatAsState(if (menuOpen) 0f else 1f, tween(140), label = "underMenu")
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf<String?>(null) }
@@ -688,15 +691,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // The bar folds into a single line a second after it opens (longer when you opened it yourself).
     var openedByTap by remember { mutableStateOf(false) }
-    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, swipe.active, reveal.active, plan.docked) {
+    // Not while a finger is on the bar (dragging or scrolling the tab bar, a tab swipe, a press or long press), nor
+    // while anything opened from it shows, nor during a tab swipe or the page flying to its card; the full wait
+    // starts again when the finger lifts (barLifts counts the lifts).
+    val barBusy = overlayActive || model.switcherOpen || swipe.active || reveal.active || held != null || sitePanelOpen ||
+        mediaOpen || readerSheetOpen || libraryOpen || downloadsOpen || navSwipe.active
+    LaunchedEffect(minimized, tab?.id, homeMode, barBusy, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, plan.docked, barTouching, barLifts) {
         if (minimized) { openedByTap = false; return@LaunchedEffect }
-        // Not during a tab swipe: the bar is morphing towards the next tab then, and folding it underneath would
-        // jump. The wait starts again once the swipe is over.
-        if (swipe.active) return@LaunchedEffect
-        // Nor while the page flies to its card (nothing under it may move), nor docked (that bar would slide away).
-        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.autoMinimize || reveal.active || plan.docked) return@LaunchedEffect
-        val wait = store.settings.autoMinimizeSeconds * 1000L
-        kotlinx.coroutines.delay(if (openedByTap) maxOf(3500L, wait) else wait)
+        val wait = collapseDelay(minimized, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, openedByTap,
+            plan.docked, homeMode, tab == null, barTouching, barBusy) ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(wait)
         minimized = true
     }
 
@@ -1186,7 +1190,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onSwipeTab = { dir -> keepBarOnSwitch = true; landChrome(dir); model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
                     onHide = { if (canSlideHide(plan.docked, homeMode, model.locked, findOpen, store.settings.barSwipeHide)) chromeHidden = true },
-                    modifier = partModifier,
+                    // Watched, never consumed: the tab bar's own drags, scrolls and the buttons work as before.
+                    modifier = partModifier.fingerOn { down -> barTouching = down; if (!down) barLifts++ },
                 )
                 // Slide to hide: each part leaves by its own screen edge.
                 fun hideMod(up: Boolean) = Modifier.graphicsLayer {
@@ -2197,4 +2202,18 @@ private fun pipFrameLayout(frame: com.example.liquidsurf.web.PipFrame?): Modifie
             val p = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(frame.viewW, frame.viewH))
             layout(constraints.maxWidth, constraints.maxHeight) { p.place(0, 0) }
         }
+}
+
+
+/** Tells when a finger is down anywhere on this element and when the last one lifts, without taking the touches. */
+private fun Modifier.fingerOn(onChange: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        onChange(true)
+        try {
+            do {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            } while (e.changes.any { it.pressed })
+        } finally { onChange(false) }
+    }
 }
