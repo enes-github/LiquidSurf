@@ -225,10 +225,11 @@ fun OmniBar(
                             verticalArrangement = Arrangement.Bottom,
                         ) {
                         rows.forEach { r ->
-                                val text = when (r) { is Suggest.Site -> r.host; is Suggest.Past -> r.query; is Suggest.Web -> r.query }
+                                val text = when (r) { is Suggest.Site -> r.host; is Suggest.Past -> r.query; is Suggest.Web -> r.query; is Suggest.Shortcut -> r.match.url }
                                 androidx.compose.runtime.key(r.javaClass.simpleName + text) {
                                     SuggestionRow(
-                                        text = if (r is Suggest.Site && r.title.isNotBlank()) r.title else text,
+                                        text = if (r is Suggest.Shortcut) shortcutLabel(r.match, omniLang)
+                                            else if (r is Suggest.Site && r.title.isNotBlank()) r.title else text,
                                         sub = if (r is Suggest.Site && r.title.isNotBlank()) r.host else null,
                                         icon = r,
                                         onClick = { go(if (r is Suggest.Site) r.url else text) },
@@ -240,7 +241,7 @@ fun OmniBar(
                                                     is Suggest.Site -> pageAddress(visit.url) == pageAddress(r.url) ||
                                                         (!r.host.contains('/') && android.net.Uri.parse(visit.url).host?.removePrefix("www.") == r.host)
                                                     is Suggest.Past -> android.net.Uri.parse(visit.url).let { u -> u.isHierarchical && SEARCH_PARAMS.any { k -> u.getQueryParameter(k)?.trim().equals(r.query, true) } }
-                                                    is Suggest.Web -> false
+                                                    is Suggest.Web, is Suggest.Shortcut -> false
                                                 }
                                             }
                                             if (mine.isEmpty()) localToast(context, "That one isn't from your history", android.widget.Toast.LENGTH_SHORT).show()
@@ -325,6 +326,8 @@ private fun suggestionRows(q: String, local: List<Suggest>, queries: List<String
         navigations.map { Suggest.Site("https://$it", it, "") }).forEach { if (hosts.add(it.host)) all.add(it) }
     val seen = HashSet<String>()
     return buildList {
+        // A search shortcut runs first: say which one.
+        com.example.liquidsurf.web.Bangs.match(q)?.let { add(Suggest.Shortcut(it)) }
         all.take(3).forEach { add(it) }
         past.take(2).forEach { if (seen.add(it.query.lowercase())) add(it) }
         queries.forEach { if (size < MAX_ROWS && seen.add(it.lowercase())) add(Suggest.Web(it)) }
@@ -451,6 +454,10 @@ private fun SuggestionRow(text: String, sub: String?, icon: Suggest, onClick: ()
     ) {
         when (icon) {
             is Suggest.Site -> SiteIcon(icon.url, Modifier.size(24.dp), corner = 7.dp, iconPadding = 3.dp)
+            is Suggest.Shortcut -> Box(
+                Modifier.height(24.dp).clip(RoundedCornerShape(7.dp)).background(if (icon.match.bang.own) Color(0xFF30D158) else c.accent).padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Text("!" + icon.match.bang.keyword, style = AppTheme.type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1) }
             is Suggest.Past -> Icon(Icons.Rounded.History, null, tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
             is Suggest.Web -> Icon(
                 if (icon.query.contains(".") && !icon.query.contains(" ")) Icons.Rounded.Language else Icons.Rounded.Search,
@@ -539,6 +546,7 @@ internal fun submitText(text: String): String = normalizeToUrl(text)
 
 /** What can show in the address-bar list: a site from your history, a past search, or a web suggestion. */
 internal sealed class Suggest {
+    data class Shortcut(val match: com.example.liquidsurf.web.BangMatch) : Suggest()
     data class Site(val url: String, val host: String, val title: String) : Suggest()
     data class Past(val query: String) : Suggest()
     data class Web(val query: String) : Suggest()
@@ -666,3 +674,8 @@ private fun ZeroContent(most: List<Suggest.Site>, recent: List<Suggest.Site>, on
 private fun ZeroHeader(text: String) {
     Text(text, style = AppTheme.type.caption, color = AppTheme.colors.secondaryLabel, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
 }
+
+/** "Search Wikipedia for “istanbul”", or "Open Wikipedia" when nothing follows the shortcut. */
+internal fun shortcutLabel(m: com.example.liquidsurf.web.BangMatch, lang: String): String =
+    if (m.terms.isBlank()) I18n.fmt("Open {site}", lang, "site" to m.bang.name)
+    else I18n.fmt("Search {site} for “{q}”", lang, "site" to m.bang.name, "q" to m.terms)

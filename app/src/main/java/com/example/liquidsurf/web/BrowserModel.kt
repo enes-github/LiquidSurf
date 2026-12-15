@@ -1728,6 +1728,8 @@ class BrowserModel(
 fun normalizeToUrl(raw: String): String {
     val q = raw.trim()
     if (q.isEmpty()) return q
+    // A search shortcut ("!w istanbul", "istanbul !w") goes straight to that site's search.
+    if (!q.contains("://")) Bangs.match(q)?.let { return it.url }
     // "HTTPS://…" typed with capitals is still an address.
     val scheme = Regex("^(https?|about):", RegexOption.IGNORE_CASE).find(q)
     if (scheme != null) return scheme.value.lowercase() + q.substring(scheme.value.length)

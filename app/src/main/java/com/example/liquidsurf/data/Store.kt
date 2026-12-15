@@ -100,6 +100,7 @@ private val SYNCED = setOf(
     "devTools",
     "newTabMode",
     "customSearch",
+    "searchShortcuts",
     "homepage",
     "translateLang",
     "startGreeting",
@@ -142,7 +143,7 @@ private val SYNCED_INTS = mapOf(
     "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
     "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
 )
-private val SYNCED_STRINGS = setOf("toolbarSlots", "menuQuickRow", "customSearch", "homepage", "translateLang", "newsProvider", "newsTopics", "site_perms", "site_defaults")
+private val SYNCED_STRINGS = setOf("toolbarSlots", "menuQuickRow", "customSearch", "searchShortcuts", "homepage", "translateLang", "newsProvider", "newsTopics", "site_perms", "site_defaults")
 
 internal fun syncedType(name: String): Char = when (name) { in SYNCED_INTS -> 'i'; in SYNCED_STRINGS -> 's'; else -> 'b' }
 
@@ -245,6 +246,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var devTools by mutableStateOf(prefs.getBoolean("devTools", true)); private set
     var newTabMode by mutableStateOf(prefs.getInt("newTabMode", 0)); private set
     var customSearch by mutableStateOf(prefs.getString("customSearch", "") ?: ""); private set
+    /** Your own search shortcuts ("!rec …"), as JSON (see Bangs). */
+    var searchShortcuts by mutableStateOf(prefs.getString("searchShortcuts", "") ?: ""); private set
     var homepage by mutableStateOf(prefs.getString("homepage", "") ?: ""); private set
     var translateLang by mutableStateOf(prefs.getString("translateLang", "") ?: ""); private set
 
@@ -393,6 +396,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         devTools = prefs.getBoolean("devTools", true)
         newTabMode = prefs.getInt("newTabMode", 0)
         customSearch = prefs.getString("customSearch", "") ?: ""
+        searchShortcuts = prefs.getString("searchShortcuts", "") ?: ""
         homepage = prefs.getString("homepage", "") ?: ""
         translateLang = prefs.getString("translateLang", "") ?: ""
         startGreeting = prefs.getBoolean("startGreeting", true)
@@ -537,6 +541,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateDevTools(v: Boolean) { devTools = v; putBool("devTools", v) }
     fun updateNewTabMode(v: Int) { newTabMode = v; putInt("newTabMode", v) }
     fun updateCustomSearch(v: String) { customSearch = v; prefs.edit().putString("customSearch", v).apply() }
+    fun updateSearchShortcuts(v: List<com.example.liquidsurf.web.Bang>) {
+        searchShortcuts = com.example.liquidsurf.web.Bangs.encode(v); prefs.edit().putString("searchShortcuts", searchShortcuts).apply()
+        com.example.liquidsurf.web.Bangs.custom = com.example.liquidsurf.web.Bangs.decode(searchShortcuts)
+    }
     fun updateHomepage(v: String) { homepage = v; prefs.edit().putString("homepage", v).apply() }
     fun updateTranslateLang(v: String) { translateLang = v; prefs.edit().putString("translateLang", v).apply() }
 

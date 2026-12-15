@@ -552,7 +552,7 @@ internal fun ColumnScope.AccessibilityPage(model: BrowserModel) {
 }
 
 @Composable
-internal fun ColumnScope.SearchPage(model: BrowserModel) {
+internal fun ColumnScope.SearchPage(model: BrowserModel, onOpenPage: (String) -> Unit = {}) {
     val st = LocalStore.current.settings
     fun apply() = applyAll(model, st)
     GroupLabel("Search Engine")
@@ -572,6 +572,8 @@ internal fun ColumnScope.SearchPage(model: BrowserModel) {
     Group {
         ToggleRow("Search Suggestions", "Show suggestions as you type", st.searchSuggestions) { st.updateSearchSuggestions(it); apply() }
     }
+    GroupLabel("Shortcuts")
+    Group { NavRow(CatBangs) { onOpenPage("bangs") } }
 }
 
 /** A row that opens a sub-page when tapped, with its own switch on the right. */

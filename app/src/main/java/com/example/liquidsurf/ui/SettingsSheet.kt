@@ -137,11 +137,12 @@ internal val CatHelp = Cat("help", "Help & Feedback", "Gesture guide, report a p
 internal val CatCustomize = Cat("customize", "Customize Toolbar", "Buttons, holds, the menu's quick row", Icons.Rounded.TouchApp, Color(0xFF0A84FF))
 internal val CatWatched = Cat("watched", "Watched Pages", "Told when a page changes", Icons.Rounded.Notifications, Color(0xFFFF9500))
 internal val CatReport = Cat("report", "Privacy Report", "What was blocked this week", Icons.Rounded.Shield, Color(0xFF30D158))
+internal val CatBangs = Cat("bangs", "Search Shortcuts", "!w, !yt, !m and your own", Icons.Rounded.Search, Color(0xFF5E5CE6))
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
@@ -151,6 +152,7 @@ fun settingsParent(p: String?): String? = when (p) {
     "customize" -> "toolbar"
     "watched" -> "tabs"
     "report" -> "privacy"
+    "bangs" -> "search"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -199,7 +201,8 @@ fun SettingsScreen(
                         "toolbar" -> ToolbarPage(onOpenPage = onPage)
                         "customize" -> CustomizeToolbarPage()
                         "access" -> AccessibilityPage(model)
-                        "search" -> SearchPage(model)
+                        "search" -> SearchPage(model, onOpenPage = onPage)
+                        "bangs" -> SearchShortcutsPage()
                         "home" -> HomePage(model)
                         "startpage" -> StartPageSettings(onOpenPage = onPage)
                         "newsfeed" -> NewsFeedPage()
