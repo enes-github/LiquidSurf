@@ -378,7 +378,7 @@ internal fun MenuSheet(
             MenuDivider()
             }
             // The Start Page has no toolbar row: Forward is here when there is a page to go forward to.
-            if (!hasPage && tab?.canGoForward == true) MenuRow("Forward", Icons.AutoMirrored.Rounded.ArrowForwardIos) { onDismiss(); tab.webView.goForward() }
+            if (!hasPage && tab?.canGoForward == true) MenuRow("Forward", Icons.AutoMirrored.Rounded.ArrowForwardIos) { onDismiss(); tab.goForwardSmart() }
             MenuRow("Bookmarks & History", Icons.Rounded.Bookmarks) {
                 onLibrary()
             }

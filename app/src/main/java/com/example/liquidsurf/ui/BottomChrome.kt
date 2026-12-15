@@ -305,7 +305,7 @@ internal fun BottomChrome(
                 ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
                     when (a) {
                         com.example.liquidsurf.data.BarAction.BACK -> tab.goBackSmart()
-                        com.example.liquidsurf.data.BarAction.FORWARD -> tab.webView.goForward()
+                        com.example.liquidsurf.data.BarAction.FORWARD -> tab.goForwardSmart()
                         com.example.liquidsurf.data.BarAction.HOME -> tab.goHome()
                         com.example.liquidsurf.data.BarAction.NEW_TAB -> onNewTab()
                         com.example.liquidsurf.data.BarAction.BOOKMARK -> library.toggleBookmark(tab.url, tab.title)

@@ -115,3 +115,45 @@ class MorphRingTest {
         for (i in 0..1000) { val v = f(i / 1000f); assertTrue(v >= last - 1e-6f); assertTrue(v - last < 0.01f); last = v }
     }
 }
+
+/** Next-8: about:blank entries (from the Start Page, Home, a new tab) are never a back or forward target. */
+class HistoryTargetTest {
+    private val none = { _: String -> false }
+    private val bounce = { u: String -> u.contains("redirect") }
+
+    @Test fun back_skips_blank_entries() {
+        // Start Page between two pages: [A, about:blank, B] on B → back is A, not the black about:blank.
+        val h = listOf("https://a.test/", "about:blank", "https://b.test/")
+        assertEquals(0, NavPlan.backIndex(h, 2, none))
+        assertEquals(NavTarget.Page(0, "https://a.test/", false), NavPlan.target(h, 2, false, none, null, true, false))
+        // A new tab that started on about:blank: [about:blank, A] on A → nothing to go back to in the tab → its Start Page.
+        val n = listOf("about:blank", "https://a.test/")
+        assertEquals(-1, NavPlan.backIndex(n, 1, none))
+        assertEquals(NavTarget.Home, NavPlan.target(n, 1, false, none, null, true, false))
+        assertEquals(NavTarget.Leave, NavPlan.target(n, 1, false, none, null, false, false))
+        assertEquals(NavTarget.Opener(3L), NavPlan.target(n, 1, false, none, 3L, true, false))
+        // Several blanks and a redirect in a row: still the real page before them.
+        val m = listOf("https://a.test/", "about:blank", "https://redirect.test/", "about:blank", "", "https://c.test/")
+        assertEquals(0, NavPlan.backIndex(m, 5, bounce))
+        // Other about: pages and upper case too.
+        assertTrue(NavPlan.notAPage("ABOUT:BLANK")); assertTrue(NavPlan.notAPage("about:srcdoc")); assertTrue(NavPlan.notAPage("  "))
+        assertTrue(!NavPlan.notAPage("https://about.test/")); assertTrue(!NavPlan.notAPage("https://a.test/about:blank"))
+    }
+
+    @Test fun forward_skips_blank_entries() {
+        val h = listOf("https://a.test/", "about:blank", "https://b.test/")
+        assertEquals(2, NavPlan.forwardIndex(h, 0))
+        assertEquals(NavTarget.Page(2, "https://b.test/", true), NavPlan.target(h, 0, true, none, null, false, false))
+        // Only blanks ahead: no forward; from the right edge that is a normal back.
+        val t = listOf("https://a.test/", "https://b.test/", "about:blank")
+        assertEquals(-1, NavPlan.forwardIndex(t, 1))
+        assertEquals(NavTarget.Page(0, "https://a.test/", false), NavPlan.target(t, 1, true, none, null, false, false))
+        assertEquals(-1, NavPlan.forwardIndex(t, -1)); assertEquals(-1, NavPlan.forwardIndex(emptyList(), 0))
+    }
+
+    @Test fun on_the_start_page_back_reaches_the_page_before() {
+        // On the about:blank Start Page entry itself: back goes to the real page before it.
+        val h = listOf("https://a.test/", "https://b.test/", "about:blank")
+        assertEquals(NavTarget.Page(1, "https://b.test/", false), NavPlan.target(h, 2, false, none, null, false, true))
+    }
+}

@@ -1669,7 +1669,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             navCommitBase[0] = (t?.commits ?: 0).toLong(); navCommitBase[1] = SystemClock.uptimeMillis()
             when (target) {
                 is com.example.liquidsurf.web.NavTarget.Page -> if (t != null && !t.jumpTo(target.index, target.url)) {
-                    if (target.forward) t.webView.goForward() else t.goBackSmart()
+                    if (target.forward) t.goForwardSmart() else t.goBackSmart()
                 }
                 is com.example.liquidsurf.web.NavTarget.Opener -> {
                     val opener = model.tabs.firstOrNull { it.id == target.tabId }

@@ -121,12 +121,23 @@ object NavPlan {
      */
     fun backIndex(urls: List<String>, current: Int, skip: (String) -> Boolean): Int {
         var i = (current - 1).coerceAtMost(urls.size - 1)
-        while (i >= 0) { if (!skip(urls[i])) return i; i-- }
+        while (i >= 0) { if (!skip(urls[i]) && !notAPage(urls[i])) return i; i-- }
         return -1
     }
 
+    /**
+     * Entries that are never a back or forward target: about:blank (the Start Page and Home put one in the history,
+     * and a new tab may start with one), other about: pages, and empty ones. Going "back" to one showed a black page.
+     */
+    fun notAPage(url: String): Boolean = url.isBlank() || url.startsWith("about:", ignoreCase = true)
+
     /** The entry Forward lands on, or -1. */
-    fun forwardIndex(urls: List<String>, current: Int): Int = if (current >= 0 && current + 1 < urls.size) current + 1 else -1
+    fun forwardIndex(urls: List<String>, current: Int): Int {
+        if (current < 0) return -1
+        var i = current + 1
+        while (i < urls.size) { if (!notAPage(urls[i])) return i; i++ }
+        return -1
+    }
 
     /**
      * What a swipe does. From the right edge with a page ahead, it goes forward (the page ahead slides in over this

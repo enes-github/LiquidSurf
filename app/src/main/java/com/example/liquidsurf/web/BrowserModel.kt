@@ -181,9 +181,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun navTarget(fromRight: Boolean, openerAlive: Long?): NavTarget {
         val list = runCatching { webView.copyBackForwardList() }.getOrNull()
         val urls = (0 until (list?.size ?: 0)).map { list!!.getItemAtIndex(it).url.orEmpty() }
-        return NavPlan.target(urls, list?.currentIndex ?: -1, fromRight,
-            { u -> u in bouncers || (AdBlock.enabledFor(null) && AdBlock.isListed(Uri.parse(u).host)) },
-            openerAlive, cameFromHome, isBlank)
+        return NavPlan.target(urls, list?.currentIndex ?: -1, fromRight, ::skipOnBack, openerAlive, cameFromHome, isBlank)
     }
 
     /** The picture kept for [t], if there is one (the Start Page's: this tab's, else the last one taken anywhere). */
@@ -202,18 +200,41 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         return true
     }
 
+    /** The history as addresses, and where the tab is in it. */
+    private fun historyNow(): Pair<List<String>, Int>? = runCatching {
+        val list = webView.copyBackForwardList()
+        (0 until list.size).map { list.getItemAtIndex(it).url.orEmpty() } to list.currentIndex
+    }.getOrNull()
+
+    private fun skipOnBack(u: String): Boolean = u in bouncers || (AdBlock.enabledFor(null) && AdBlock.isListed(Uri.parse(u).host))
+
+    /** Back and Forward are offered only towards real pages (never an about:blank entry from the Start Page). */
+    fun refreshNav() {
+        val h = historyNow()
+        canGoBack = webView.canGoBack() && h != null && NavPlan.backIndex(h.first, h.second, ::skipOnBack) >= 0
+        canGoForward = webView.canGoForward() && h != null && NavPlan.forwardIndex(h.first, h.second) >= 0
+    }
+
+    /** Whether Back has a real page to go to (not only about:blank entries or pages that bounced on). */
+    fun hasRealBack(): Boolean = historyNow()?.let { (urls, at) -> NavPlan.backIndex(urls, at, ::skipOnBack) >= 0 } ?: false
+
+    /** Forward to the next real page (never an about:blank entry). */
+    fun goForwardSmart(): Boolean {
+        val (urls, at) = historyNow() ?: return false
+        val i = NavPlan.forwardIndex(urls, at).takeIf { it >= 0 } ?: return false
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        webView.goBackOrForward(i - at)
+        return true
+    }
+
     fun goBackSmart(): Boolean {
         if (!webView.canGoBack()) return false
-        val list = webView.copyBackForwardList()
-        var i = list.currentIndex - 1
-        while (i >= 0) {
-            val u = list.getItemAtIndex(i).url
-            if (u !in bouncers && !(AdBlock.enabledFor(null) && AdBlock.isListed(Uri.parse(u).host))) break
-            i--
-        }
+        val (urls, at) = historyNow() ?: return false
+        // The nearest earlier real page: never an about:blank entry, nor a page that only bounced on.
+        val i = NavPlan.backIndex(urls, at, ::skipOnBack)
         if (i < 0) return false
         touchedAt = android.os.SystemClock.uptimeMillis()
-        webView.goBackOrForward(i - list.currentIndex)
+        webView.goBackOrForward(i - at)
         return true
     }
 
@@ -499,7 +520,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 if (u != upgraded?.first || insecureUrl == null) { loadError = null; insecureUrl = null }
                 if (u != null && u != "about:blank") { noteNavigation(u); if (judgePopup?.invoke(u) == true) afterCallback { view.stopLoading() } }
                 // Treat about:blank as "no page", so the Start Page shows (Home button).
-                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+                refreshNav()
                 if (u != null) {
                     if (u == "about:blank") { if (wantsBlank) url = "" /* else: a redirect hop — keep showing the page */ }
                     else { wantsBlank = false; awaitingPopup = false; url = u }
@@ -515,7 +536,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 if (u != "about:blank") pageShown(true)
                 injectInset()
                 if (AdBlock.enabledFor(pageHost)) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
-                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+                refreshNav()
             }
 
             // Fires for every history change — redirects, link hops, pushState — unlike onPageFinished.
@@ -525,7 +546,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     // Back and forward don't pass through shouldOverrideUrlLoading.
                     view.settings.javaScriptEnabled = javaScriptFor(pageHost)
                 }
-                canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
+                // Only real pages count (an about:blank entry from the Start Page is never a step back or forward).
+                refreshNav()
                 if (u != null && u != "about:blank" && !isReload) url = u
                 // Leaving a page: keep its picture for the back and forward swipe (in memory only).
                 if (u != null && !isReload) runCatching {
@@ -559,8 +581,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 refreshLayout.isRefreshing = false
                 if (u != null && u != "about:blank") url = u
                 title = if (url.isBlank()) "" else view.title ?: title
-                canGoBack = view.canGoBack()
-                canGoForward = view.canGoForward()
+                refreshNav()
                 // Failed loads and consent walls aren't places you've been.
                 if (url.isNotBlank() && loadError == null && !SiteNames.isJunk(url)) onPageCommitted?.invoke(url, title)
                 readThemeColor(view)

@@ -84,6 +84,6 @@ internal fun LockedBar(tab: BrowserTab, backdrop: GlassBackdrop, modifier: Modif
                 Text("Hold to unlock", style = AppTheme.type.caption, color = c.secondaryLabel)
             }
         }
-        ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward) { tab.webView.goForward() }
+        ToolbarButton(Icons.AutoMirrored.Rounded.ArrowForwardIos, "Forward", enabled = tab.canGoForward) { tab.goForwardSmart() }
     }
 }
