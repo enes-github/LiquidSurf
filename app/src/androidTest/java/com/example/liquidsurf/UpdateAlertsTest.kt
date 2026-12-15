@@ -14,6 +14,10 @@ import org.junit.runner.RunWith
 /** The background update alert, against GitHub's real latest release (the app pretends to be older than any release). */
 @RunWith(AndroidJUnit4::class)
 class UpdateAlertsTest {
+    /** A fresh emulator (CI) has not granted notifications; the alert can only be shown with it. */
+    @get:org.junit.Rule val notifications: androidx.test.rule.GrantPermissionRule =
+        androidx.test.rule.GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+
     @org.junit.After fun realVersion() { com.example.liquidsurf.data.UpdateManager.versionForTests = null }
 
     @Test fun theNewestVersionStaysQuiet() {
@@ -31,6 +35,10 @@ class UpdateAlertsTest {
         prefs.edit().putBoolean("autoUpdateCheck", true).putString("update_notified", "").putString("skippedUpdate", "").putInt("appLanguage", 2).commit() // Türkçe
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.cancelAll()
+        // This test talks to GitHub's real API; when GitHub can't be reached or rate-limits the runner's shared address,
+        // there is nothing to test, so it is skipped rather than failed (the logic itself is covered by unit tests).
+        val latest = runBlocking { com.example.liquidsurf.data.UpdateManager.fetchLatest(context) }
+        org.junit.Assume.assumeTrue("GitHub's latest release is reachable ($latest)", latest is com.example.liquidsurf.data.UpdateState.Available)
         assertTrue("first look raises it", runBlocking { UpdateAlerts.check(context) })
         val shown = nm.activeNotifications
         assertEquals(1, shown.size)
