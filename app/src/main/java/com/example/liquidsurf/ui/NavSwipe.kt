@@ -78,12 +78,15 @@ fun NavSwipeHandler(
     shotOf: (NavTarget) -> ImageBitmap?,
     perform: (NavTarget) -> Unit,
     awaitDrawn: suspend () -> Unit,
+    /** Whether the tab is really on [NavTarget] yet (the picture stays until it is, and then until it has drawn). */
+    arrived: (NavTarget) -> Boolean = { true },
 ) {
     val scope = rememberCoroutineScope()
     val planNow = rememberUpdatedState(plan)
     val shotNow = rememberUpdatedState(shotOf)
     val doIt = rememberUpdatedState(perform)
     val drawn = rememberUpdatedState(awaitDrawn)
+    val there = rememberUpdatedState(arrived)
     val landing = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     PredictiveBackHandler(enabled = enabled) { events ->
         // A new swipe while the last one is still landing: that one is finished at once.
@@ -116,7 +119,10 @@ fun NavSwipeHandler(
             landing[0] = scope.launch {
                 try {
                     // At most a moment: a page that never reports itself drawn doesn't keep the picture up.
-                    kotlinx.coroutines.withTimeoutOrNull(1500) { drawn.value() }
+                    kotlinx.coroutines.withTimeoutOrNull(2000) {
+                        while (!there.value(t)) kotlinx.coroutines.delay(16)
+                        drawn.value()
+                    }
                     state.cover.animateTo(0f, tween(220))
                 } finally {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { state.cover.snapTo(0f) }

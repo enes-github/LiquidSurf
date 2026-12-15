@@ -1664,6 +1664,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         },
         awaitDrawn = { swipe.awaitDrawn() },
+        arrived = { target ->
+            val t = model.current
+            when (target) {
+                is com.example.liquidsurf.web.NavTarget.Page -> t != null && t.url == target.url
+                is com.example.liquidsurf.web.NavTarget.Opener -> t?.id == target.tabId
+                com.example.liquidsurf.web.NavTarget.Home -> t?.isBlank == true
+                com.example.liquidsurf.web.NavTarget.Leave -> true
+            }
+        },
     )
     // A page opened from Settings (help, accounts, issues…): Back from its first page returns to Settings.
     var openedFromSettings by remember { mutableStateOf<Pair<Long, String?>?>(null) }
