@@ -1,0 +1,58 @@
+package com.example.liquidsurf.hostile
+
+import com.example.liquidsurf.web.StoreApi
+import com.example.liquidsurf.web.StoreSort
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** Extension Store: listing parsing, the content filter, featured picks, addresses, cache freshness. */
+@RunWith(RobolectricTestRunner::class)
+class StoreApiTest {
+    private val json = javaClass.getResource("/store/listing.json")!!.readText()
+
+    @Test fun parses_and_filters() {
+        val list = StoreApi.parseList(json)!!
+        val names = list.map { it.name }
+        // Adult and login-bypass scripts, ones the site flags as sensitive, and broken entries are never shown.
+        assertFalse(names.any { it.contains("mature") || it.contains("NSFW") || it == "Hidden one" || it.isBlank() })
+        assertTrue("Github Enhancement - High Speed Download" in names && "Sci-hub button" in names)
+        val g = list.first { it.id == 412245L }
+        assertEquals("X.I.U", g.author); assertEquals(904075, g.totalInstalls); assertEquals(1454, g.good)
+        assertEquals("2026-09-05", g.updated); assertEquals("2020-09-30", g.created)
+        // Only https code and pages: a javascript: or http address is never used.
+        val dl = list.first { it.id == 9L }
+        assertEquals("", dl.codeUrl); assertEquals("https://greasyfork.org/en/scripts/9", dl.pageUrl)
+        assertNull(StoreApi.parseList("not json")); assertNull(StoreApi.parseList(null))
+        assertEquals(emptyList<Any>(), StoreApi.parseList("[]"))
+    }
+
+    @Test fun featured_never_downloaders_or_weak() {
+        val f = StoreApi.featured(StoreApi.parseList(json)!!)
+        val names = f.map { it.name }
+        assertEquals(listOf("Github Enhancement - High Speed Download", "GitHub Internationalization", "Sci-hub button"), names)
+        // A downloader, however liked, and one with few ratings or more dislikes are not featured.
+        assertFalse(names.any { it.contains("Downloader") || it.startsWith("YouTube All-in-One") })
+    }
+
+    @Test fun addresses() {
+        assertEquals("https://greasyfork.org/en/scripts.json?q=dark+mode&sort=ratings", StoreApi.searchUrl("  dark mode ", StoreSort.TOP))
+        assertEquals("https://greasyfork.org/en/scripts.json?q=a%26sort%3Dx&page=2", StoreApi.searchUrl("a&sort=x", null, 2))
+        assertEquals("https://greasyfork.org/en/scripts/by-site/youtube.com.json", StoreApi.siteUrl("www.YouTube.com"))
+        assertEquals("https://greasyfork.org/en/scripts/by-site/evil.com.script.json?sort=created", StoreApi.siteUrl("evil.com/../<script>", StoreSort.NEW))
+        assertEquals("https://greasyfork.org/en/scripts.json?sort=daily_installs", StoreApi.sortedUrl(StoreSort.POPULAR))
+        assertTrue(StoreApi.userAgent("Mozilla/5.0 (Linux; Android 14) Chrome/130", "1.6.0").endsWith("LiquidSurf/1.6.0"))
+    }
+
+    @Test fun cache_and_numbers() {
+        val now = 10_000_000_000L
+        assertTrue(StoreApi.fresh(now - 3600_000L, now)); assertFalse(StoreApi.fresh(now - 5 * 3600_000L, now))
+        assertFalse(StoreApi.fresh(0, now)); assertFalse(StoreApi.fresh(now + 1000, now))     // clock moved back: refetch
+        assertEquals("904K", StoreApi.short(904075)); assertEquals("1.2M", StoreApi.short(1_204_000)); assertEquals("1.5K", StoreApi.short(1500))
+        assertEquals("903", StoreApi.short(903)); assertEquals("0", StoreApi.short(-4)); assertEquals("2M", StoreApi.short(2_000_000))
+    }
+}

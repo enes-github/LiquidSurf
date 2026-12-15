@@ -136,7 +136,7 @@ object ExtNav { var selected by mutableStateOf<String?>(null) }
 
 /** Settings → Extensions: the list with switches, adding by address or file, and where to find scripts. */
 @Composable
-internal fun ColumnScope.ExtensionsPage(onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit) {
+internal fun ColumnScope.ExtensionsPage(onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit, privateNow: Boolean = false) {
     val c = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -177,6 +177,8 @@ internal fun ColumnScope.ExtensionsPage(onOpenPage: (String) -> Unit, onOpenUrl:
         }
     }
     Group {
+        // The store asks Greasy Fork for listings: not from a private tab.
+        if (!privateNow) { ExtNavRow("Extension Store") { onOpenPage("store") }; RowDivider() }
         ExtNavRow("Add Script from Address…") { addOpen = true }
         RowDivider()
         ExtNavRow("Install Extension from File…", trailing = CRX_ZIP) { pick.launch(arrayOf("application/x-chrome-extension", "application/zip", "application/octet-stream")) }

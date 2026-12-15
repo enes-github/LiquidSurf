@@ -32,7 +32,7 @@ object StoreApi {
     fun sortedUrl(sort: StoreSort, page: Int = 1): String = "$BASE/scripts.json?sort=${sort.key}" + (if (page > 1) "&page=$page" else "")
 
     fun siteUrl(site: String, sort: StoreSort? = null): String {
-        val s = site.lowercase().removePrefix("www.").filter { it.isLetterOrDigit() || it == '.' || it == '-' }
+        val s = site.lowercase().removePrefix("www.").filter { it.isLetterOrDigit() || it == '.' || it == '-' }.replace(Regex("\\.{2,}"), ".")
         return "$BASE/scripts/by-site/$s.json" + (sort?.let { "?sort=${it.key}" } ?: "")
     }
 
@@ -65,7 +65,8 @@ object StoreApi {
 
     private val ADULT = Regex("(?i)\\b(nsfw|porn\\w*|hentai|xxx|sex|nude|nudity|onlyfans|18\\+|adult|mature|erotic|r34|rule ?34|sleazy)\\b")
     private val BYPASS = Regex("(?i)(bypass|skip|remove|avoid|without)\\W+(the\\W+)?(login|log-in|sign[ -]?in|paywall|age (gate|verification))|(login|paywall|age[ -]?gate)\\W+(bypass|remover|skip)")
-    private val DOWNLOADER = Regex("(?i)\\bdownload(er|ing|s)?\\b")
+    /** Media downloaders (video, music), not tools that only speed up a site's own downloads. */
+    private val DOWNLOADER = Regex("(?i)\\bdownloader\\b|\\b(video|audio|music|mp3|mp4|youtube|tiktok|instagram|spotify)\\b.{0,40}\\bdownload|\\bdownload\\b.{0,40}\\b(video|audio|music|mp3|mp4)")
 
     /** Never in the store: adult content, and scripts that get around logins, paywalls or age checks. */
     fun allowed(s: StoreScript): Boolean {
@@ -115,6 +116,7 @@ class StoreClient(private val cacheDir: java.io.File, private val userAgent: Str
             c.setRequestProperty("Accept", "application/json")
             try {
                 lastStatus[url] = c.responseCode
+                android.util.Log.i("LiquidSurfStore", "${c.responseCode} $url")
                 if (c.responseCode == 200) c.inputStream.use { it.readNBytes(2_000_000) }.toString(Charsets.UTF_8) else null
             } finally { c.disconnect() }
         }.onFailure { lastStatus[url] = -1 }.getOrNull()

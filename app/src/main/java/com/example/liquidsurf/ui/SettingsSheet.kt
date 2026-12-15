@@ -140,12 +140,15 @@ internal val CatWatched = Cat("watched", "Watched Pages", "Told when a page chan
 internal val CatReport = Cat("report", "Privacy Report", "What was blocked this week", Icons.Rounded.Shield, Color(0xFF30D158))
 internal val CatBangs = Cat("bangs", "Search Shortcuts", "!w, !yt, !m and your own", Icons.Rounded.Search, Color(0xFF5E5CE6))
 internal val CatExtensions = Cat("extensions", "Extensions", "User scripts and simple Chrome extensions", Icons.Rounded.Extension, Color(0xFF5E5CE6))
+internal val CatStore = Cat("store", "Extension Store", "", Icons.Rounded.Extension, Color(0xFF0A84FF))
+internal val CatStoreResults = Cat("storeresults", "Results", "", Icons.Rounded.Extension, Color(0xFF0A84FF))
+internal val CatStoreScript = Cat("storescript", "Script", "", Icons.Rounded.Extension, Color(0xFF0A84FF))
 internal val CatExtension = Cat("extension", "Extension", "", Icons.Rounded.Extension, Color(0xFF5E5CE6))
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs, CatExtensions, CatExtension).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs, CatExtensions, CatExtension, CatStore, CatStoreResults, CatStoreScript).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
@@ -157,6 +160,9 @@ fun settingsParent(p: String?): String? = when (p) {
     "report" -> "privacy"
     "bangs" -> "search"
     "extension" -> "extensions"
+    "store" -> "extensions"
+    "storeresults" -> "store"
+    "storescript" -> if (StoreModel.fromResults) "storeresults" else "store"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -191,7 +197,7 @@ fun SettingsScreen(
                 val cat = AllCats[p]
                 // Back is named after the page it goes back to (Autofill & Passwords, not always Settings).
                 val parentTitle = settingsParent(p)?.let { AllCats[it]?.title } ?: "Settings"
-                SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
+                SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else if (p == "storescript") StoreModel.detail?.name else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
                     when (p) {
                         "sync" -> AccountSyncPage()
                         "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)
@@ -207,8 +213,15 @@ fun SettingsScreen(
                         "access" -> AccessibilityPage(model)
                         "search" -> SearchPage(model, onOpenPage = onPage)
                         "bangs" -> SearchShortcutsPage()
-                        "extensions" -> ExtensionsPage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
+                        "extensions" -> ExtensionsPage(onOpenPage = { pg ->
+                            // The store opened from here knows the site in front ("Works on this site"); never from a private tab.
+                            if (pg == "store") StoreModel.openedFor = model.current?.takeIf { !it.isBlank && !it.incognito }?.let { com.example.liquidsurf.web.Extensions.siteOf(it.url) }?.ifBlank { null }
+                            onPage(pg)
+                        }, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) }, privateNow = model.current?.incognito == true)
                         "extension" -> ExtensionDetailPage(onBack = { onPage("extensions") })
+                        "store" -> ExtensionStorePage(onOpenPage = onPage)
+                        "storeresults" -> StoreResultsPage(onOpenPage = onPage)
+                        "storescript" -> StoreScriptPage(onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
                         "home" -> HomePage(model)
                         "startpage" -> StartPageSettings(onOpenPage = onPage)
                         "newsfeed" -> NewsFeedPage()

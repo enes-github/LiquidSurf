@@ -1,0 +1,12 @@
+[
+ {"id": 412245, "name": "Github Enhancement - High Speed Download", "description": "High-speed download of Git Clone/SSH, Release, Raw, Code(ZIP) and other files", "users": [{"id": 1, "name": "X.I.U"}], "daily_installs": 42, "total_installs": 904075, "good_ratings": 1454, "ok_ratings": 9, "bad_ratings": 3, "created_at": "2020-09-30T00:00:00.000Z", "code_updated_at": "2026-09-05T00:00:00.000Z", "code_url": "https://update.greasyfork.org/scripts/412245/Github.user.js", "url": "https://greasyfork.org/scripts/412245", "version": "1.0", "license": "GPL-3.0"},
+ {"id": 2, "name": "GitHub Internationalization", "description": "Translate GitHub.com", "users": [{"name": "k1995"}], "daily_installs": 38, "total_installs": 149614, "good_ratings": 383, "ok_ratings": 3, "bad_ratings": 6, "created_at": "2020-07-21", "code_updated_at": "2026-06-16", "code_url": "https://update.greasyfork.org/scripts/2/i18n.user.js", "url": "https://greasyfork.org/scripts/2"},
+ {"id": 3, "name": "Bypass login on mature posts", "description": "Bypass login on specific websites that block access to mature content without logging in.", "users": [{"name": "andnsjjfjkd"}], "daily_installs": 48, "total_installs": 3303, "good_ratings": 5},
+ {"id": 4, "name": "Reddit NSFW Unblur", "description": "Unblur nsfw in Shreddit", "users": [{"name": "hdyzen"}], "total_installs": 11723, "good_ratings": 14},
+ {"id": 5, "name": "YouTube All-in-One: Ad Skip, SponsorBlock, 4K HD, CPU Tamer, Downloader & Toolkit", "description": "Ultimate YouTube powerhouse", "users": [{"name": "classccai"}], "daily_installs": 198, "total_installs": 4394, "good_ratings": 3, "bad_ratings": 2},
+ {"id": 6, "name": "Sci-hub button", "description": "Add sci-hub button on article page", "users": [{"name": "dingar"}], "total_installs": 123105, "good_ratings": 273, "ok_ratings": 10, "bad_ratings": 6},
+ {"id": 7, "name": "Hidden one", "description": "Flagged by the site", "sensitive": true, "good_ratings": 999, "total_installs": 99999},
+ {"id": 0, "name": "No id"},
+ {"id": 8, "name": "", "description": "no name"},
+ {"id": 9, "name": "Video Downloader Pro", "description": "Download any video", "users": [{"name": "dl"}], "total_installs": 500000, "good_ratings": 900, "bad_ratings": 10, "code_url": "javascript:alert(1)", "url": "http://insecure/"}
+]
