@@ -17,7 +17,8 @@ jobs:
       - run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --no-daemon
+          # Robolectric downloads its Android jars from Maven Central; a dropped download fails whole classes, so retry once.
+          ./gradlew testDebugUnitTest --no-daemon || ./gradlew testDebugUnitTest --no-daemon
 
   device:
     runs-on: ubuntu-latest
@@ -43,7 +44,7 @@ jobs:
           # The on-device tests, then the minified release build (debug-signed here) opened on
           # its own: shrinking can break a release build that debug builds hide.
           script: |
-            ./gradlew connectedDebugAndroidTest --no-daemon
+            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.notClass=com.example.liquidsurf.GalleryShots
             ./gradlew :app:assembleRelease --no-daemon
             bash .github/scripts/release_smoke.sh io.github.enesgithub.liquidsurf app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4

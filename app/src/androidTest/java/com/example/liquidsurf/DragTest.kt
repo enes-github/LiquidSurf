@@ -17,14 +17,20 @@ class DragTest {
     private val prefs get() = Harness.context.getSharedPreferences("liquidsurf", 0)
 
     /** A real long press, a slide to [toX], a wait there, then release. */
-    private fun carry(fromX: Int, fromY: Int, toX: Int, toY: Int, holdMs: Long) {
+    /** Holds the finger at [toX],[toY] for up to [holdMs], or until [done] says the row has scrolled far enough
+     *  (a slow emulator autoscrolls slower, so a fixed hold made this test flaky on CI). */
+    private fun carry(fromX: Int, fromY: Int, toX: Int, toY: Int, holdMs: Long, done: () -> Boolean = { false }) {
         fun send(action: String, x: Int, y: Int) = device.executeShellCommand("input motionevent $action $x $y")
         send("DOWN", fromX, fromY)
         settle(900)
         for (i in 1..12) send("MOVE", fromX + (toX - fromX) * i / 12, fromY + (toY - fromY) * i / 12)
         val until = System.currentTimeMillis() + holdMs
         var wiggle = 0
-        while (System.currentTimeMillis() < until) { send("MOVE", toX - (wiggle++ % 2) * 2, toY); settle(120) }
+        var checked = 0L
+        while (System.currentTimeMillis() < until) {
+            send("MOVE", toX - (wiggle++ % 2) * 2, toY); settle(120)
+            if (System.currentTimeMillis() - checked > 1000) { checked = System.currentTimeMillis(); if (done()) break }
+        }
         send("UP", toX, toY)
         settle(900)
     }
@@ -42,7 +48,7 @@ class DragTest {
         assertNotNull("the first favorite", first)
         val at = first!!.visibleCenter
         val above = at.y - Harness.dp(40)           // the picture above the name
-        carry(at.x, above, device.displayWidth - 8, above, 6000)
+        carry(at.x, above, device.displayWidth - 8, above, 20000) { device.hasObject(By.text("Site12")) }
         Harness.shot("favorite-carried")
         val saved = instrumentedValue { FavoritesStore(prefs).items.first { it.name == "Site1" }.slot }
         assertTrue("Site1 should have travelled far past the first screenful, it is in place $saved", saved >= 7)

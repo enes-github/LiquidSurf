@@ -46,7 +46,7 @@ jobs:
       # Nothing is published unless the tests pass and the signed APK itself opens without
       # crashing on an emulator (1.5.1 crashed on launch only in its shrunk release build).
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew testDebugUnitTest --no-daemon || ./gradlew testDebugUnitTest --no-daemon
 
       - name: Allow the emulator to use hardware acceleration
         run: |
