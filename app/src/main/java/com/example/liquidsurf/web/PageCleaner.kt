@@ -203,6 +203,8 @@ object PageCleaner {
         return """
 (function(){
   if(window.__lsClean)return; window.__lsClean=1;
+  // Only web pages: an XML file or a plain document shown as a tree must not get a style element in it.
+  if(document.contentType&&!/html/i.test(document.contentType))return;
   var fam=function(h){h=h.toLowerCase().replace(/\.$/,'');if(/^www\./.test(h))return h.slice(4);if(/^m\./.test(h))return h.slice(2);if(/^mobile\./.test(h))return h.slice(7);return h.replace(/^([a-z]{2,3})\.m\./,'$1.');};
   var host=fam(location.hostname||'');
   var H=$hidden, A=$allowed, block=${if (block) "true" else "false"} && !A[host];

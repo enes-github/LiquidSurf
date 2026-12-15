@@ -37,6 +37,7 @@ class PipTest {
         assertEquals(-1, Pip.choose(emptyList()))
         assertEquals(-1, Pip.choose(listOf(v(0f, 0f))))                                         // a zero-size player
         assertEquals(0, Pip.choose(listOf(v(200f, 100f), v(100f, 200f))))                      // a tie: the first
+        assertEquals(-1, Pip.choose(listOf(VideoInfo(0, 0, 0f, 0f, 400f, 200f, true, true))))  // sound only: background play
     }
 
     @Test fun when_it_is_offered() {

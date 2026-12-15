@@ -717,7 +717,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val slim = pinnedBottom && !homeMode && slimOnPinned
     // Read by the scroll callback, which can outlive this pass.
     val slimNow = androidx.compose.runtime.rememberUpdatedState(slim)
-    val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
+    val pageBottom = if (slim && !chromeHidden && !inPip) navInset + BarMargin + 48.dp else 0.dp
     val slimBottomPx = with(density) { (navInset + BarMargin + 48.dp).roundToPx() }
     val pageBottomPx = if (pageBottom > 0.dp) slimBottomPx else 0
     /** Whether a tab not in front would have the slim bar (and its room below the page) once it is. */
@@ -1164,7 +1164,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
 
             // Video controls: a chip above the bar while the page plays something; the controls open from it.
-            val aboveBar = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
+            // Never negative: in the picture-in-picture window the screen is smaller than where the bar was measured.
+            val aboveBar = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).coerceAtLeast(0).toDp() }
             AnimatedVisibility(
                 tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode && !inPip,
                 enter = fadeIn(Motion.quick()) + scaleIn(Motion.soft(), initialScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),

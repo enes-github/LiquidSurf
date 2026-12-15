@@ -43,11 +43,12 @@ object Pip {
 
     private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 
-    /** The page's main video: the largest one that is playing and on screen; -1 when none plays. */
+    /** The page's main video: the largest one with a picture that is playing and on screen; -1 when none plays. */
     fun choose(videos: List<VideoInfo>): Int {
         var best = -1; var area = 0f
         videos.forEachIndexed { i, v ->
-            if (!v.playing || !v.visible) return@forEachIndexed
+            // Sound alone (no picture: an audio file shown in a <video>) goes through background play instead.
+            if (!v.playing || !v.visible || v.videoW <= 0 || v.videoH <= 0) return@forEachIndexed
             val a = v.width * v.height
             if (a > area) { area = a; best = i }
         }
@@ -110,13 +111,20 @@ object Pip {
     const val ENTER = "(function(){var V=[].slice.call(document.querySelectorAll('video'));var m=null,a=0;" +
         "V.forEach(function(v){var r=v.getBoundingClientRect();var s=r.width*r.height;if(!v.paused&&s>a){a=s;m=v;}});if(!m)return false;" +
         "window.__lsPipY=window.scrollY;m.classList.add('ls-pip');document.documentElement.classList.add('ls-pip-on');" +
+        // A transformed or clipped container would keep a fixed video inside it: its containers are freed for the
+        // while (their own styles kept to put back).
+        "var A=window.__lsPipAnc=[],p=m.parentElement;while(p&&p!==document.documentElement){A.push([p,p.getAttribute('style')]);" +
+        "['transform','filter','contain','perspective','backdrop-filter'].forEach(function(k){p.style.setProperty(k,'none','important');});" +
+        "p.style.setProperty('will-change','auto','important');p.style.setProperty('overflow','visible','important');p=p.parentElement;}" +
         "var s=document.getElementById('ls-pip-style');if(!s){s=document.createElement('style');s.id='ls-pip-style';(document.head||document.documentElement).appendChild(s);}" +
         "s.textContent='html.ls-pip-on,html.ls-pip-on body{background:#000!important;overflow:hidden!important}html.ls-pip-on *{visibility:hidden!important}" +
         "html.ls-pip-on video.ls-pip{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;" +
         "max-width:none!important;max-height:none!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;transform:none!important;margin:0!important}';return true;})()"
 
     /** Out of the window: the page exactly as it was, at the same place. */
-    const val EXIT = "(function(){document.documentElement.classList.remove('ls-pip-on');[].slice.call(document.querySelectorAll('video.ls-pip')).forEach(function(v){v.classList.remove('ls-pip');});" +
+    const val EXIT = "(function(){document.documentElement.classList.remove('ls-pip-on');" +
+        "(window.__lsPipAnc||[]).forEach(function(x){if(x[1]===null)x[0].removeAttribute('style');else x[0].setAttribute('style',x[1]);});window.__lsPipAnc=null;" +
+        "[].slice.call(document.querySelectorAll('video.ls-pip')).forEach(function(v){v.classList.remove('ls-pip');});" +
         "var y=window.__lsPipY;if(typeof y==='number'){setTimeout(function(){window.scrollTo(0,y);},60);setTimeout(function(){window.scrollTo(0,y);},400);}})()"
 
     /** The window was closed (not expanded): the video stops, as Android expects. */

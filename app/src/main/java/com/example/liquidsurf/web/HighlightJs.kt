@@ -17,6 +17,7 @@ object HighlightJs {
     const val INSTALL = """
 (function(){
   if(window.__lsMark||!window.LSMark)return; window.__lsMark=1;
+  if(document.contentType&&!/html/i.test(document.contentType))return;
   var post=function(o){try{LSMark.postMessage(JSON.stringify(o));}catch(e){}};
   var flat=function(s){return s.replace(/\s+/g,' ');};
   var timer=0;
