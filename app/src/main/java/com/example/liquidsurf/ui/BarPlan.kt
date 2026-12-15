@@ -79,7 +79,7 @@ data class BarPlan(
         return when {
             top -> if (docked) 68f else if (home) 0f else 90f
             docked -> 112f + tabs
-            home -> 78f
+            home -> 78f + tabs
             else -> 126f + tabs
         }
     }

@@ -4,6 +4,8 @@
     <string name="shortcut_search">Buscar</string>
     <string name="widget_hint">Buscar o escribir sitio web</string>
     <string name="media_playing">Reproduciendo contenido</string>
+    <string name="pip_back">Atrás 10 segundos</string>
+    <string name="pip_forward">Adelante 10 segundos</string>
     <string name="media_play">Reproducir</string>
     <string name="media_pause">Pausar</string>
     <string name="media_channel">Reproducción de medios</string>

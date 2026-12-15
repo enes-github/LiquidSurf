@@ -52,7 +52,9 @@ object MediaControls {
         "Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
         "Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return 'visible'}});" +
         "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);" +
-        "window.addEventListener('blur',function(e){e.stopImmediatePropagation();},true);}catch(e){}})()"
+        "window.addEventListener('blur',function(e){e.stopImmediatePropagation();},true);" +
+        "window.addEventListener('pagehide',function(e){e.stopImmediatePropagation();},true);" +
+        "document.addEventListener('freeze',function(e){e.stopImmediatePropagation();},true);}catch(e){}})()"
 
     /** The per-site speed as stored (percent, 0 = not set) to a rate, and back. */
     fun rateOf(stored: Int): Float? = if (stored in 50..200) stored / 100f else null

@@ -93,6 +93,7 @@ private val SYNCED = setOf(
     "blockCookieBanners",
     "autoCloseTabs",
     "playInLiquidTube",
+    "pipVideos",
     "readerFont", "readerSize", "readerTheme", "readerWidth", "readerSpacing",
     "saveHistory",
     "desktopByDefault",
@@ -237,6 +238,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var tabsBySite by mutableStateOf(prefs.getBoolean("tabsBySite", false)); private set
     /** The Play in LiquidTube button (and the lookups and station list behind it). */
     var playInLiquidTube by mutableStateOf(prefs.getBoolean("playInLiquidTube", true)); private set
+    /** Videos carry on in a picture-in-picture window when you leave the app. */
+    var pipVideos by mutableStateOf(prefs.getBoolean("pipVideos", true)); private set
     /** Reader's look (its Aa sheet). */
     var readerLook by mutableStateOf(readReaderLook()); private set
     private fun readReaderLook() = com.example.liquidsurf.web.ReaderLook(prefs.getInt("readerFont", 0), prefs.getInt("readerSize", 100), prefs.getInt("readerTheme", -1),
@@ -394,6 +397,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         autoCloseTabs = prefs.getInt("autoCloseTabs", 0).coerceIn(0, 3)
         tabsBySite = prefs.getBoolean("tabsBySite", false)
         playInLiquidTube = prefs.getBoolean("playInLiquidTube", true)
+        pipVideos = prefs.getBoolean("pipVideos", true)
         readerLook = readReaderLook()
         saveHistory = prefs.getBoolean("saveHistory", true)
         desktopByDefault = prefs.getBoolean("desktopByDefault", false)
@@ -540,6 +544,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateAutoCloseTabs(v: Int) { autoCloseTabs = v.coerceIn(0, 3); putInt("autoCloseTabs", autoCloseTabs) }
     fun updateTabsBySite(v: Boolean) { tabsBySite = v; putBool("tabsBySite", v) }
     fun updatePlayInLiquidTube(v: Boolean) { playInLiquidTube = v; putBool("playInLiquidTube", v) }
+    fun updatePipVideos(v: Boolean) { pipVideos = v; putBool("pipVideos", v) }
     fun updateReaderLook(v: com.example.liquidsurf.web.ReaderLook) {
         val l = v.clamped(); readerLook = l
         prefs.edit().putInt("readerFont", l.font).putInt("readerSize", l.size).putInt("readerTheme", l.theme).putInt("readerWidth", l.width).putInt("readerSpacing", l.spacing).apply()

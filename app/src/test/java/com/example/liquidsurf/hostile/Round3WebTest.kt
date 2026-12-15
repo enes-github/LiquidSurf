@@ -180,13 +180,16 @@ class Round3WebTest {
     }
 
     @Test fun readAloudSpeaksInPieces() {
+        PageSpeaker.stop()
         PageSpeaker.toggle(tab, app, "de")
         shadowOf(view).lastEvaluatedJavascriptCallback?.onReceiveValue("\"" + "Satz. ".repeat(1200) + "\"")
         val tts = Peek.field(PageSpeaker, "tts") as android.speech.tts.TextToSpeech?
         if (tts != null) {
             shadowOf(tts).onInitListener.onInit(android.speech.tts.TextToSpeech.SUCCESS)
             assertTrue(PageSpeaker.speaking)
-            PageSpeaker.toggle(tab, app, "de")         // speaking: a second tap stops
+            PageSpeaker.toggle(tab, app, "de")         // speaking: a second tap pauses (Resume carries on)
+            assertEquals(com.example.liquidsurf.web.SpeechState.PAUSED, PageSpeaker.state)
+            PageSpeaker.stop()
             assertFalse(PageSpeaker.speaking)
             PageSpeaker.toggle(tab, app, "en")
             shadowOf(view).lastEvaluatedJavascriptCallback?.onReceiveValue("\"short\"")

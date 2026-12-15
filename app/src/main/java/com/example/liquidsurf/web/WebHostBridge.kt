@@ -26,6 +26,16 @@ object WebHostBridge {
 
     /** Pause every playing <audio>/<video> in all tabs (the media notification's Pause button). */
     var pauseMedia: (() -> Unit)? = null
+
+    /** The video picture-in-picture would show now (set by the screen as videos start and stop), or null. */
+    val pip = androidx.compose.runtime.mutableStateOf<PipSpec?>(null)
+    /** The app is in its picture-in-picture window. */
+    val inPip = androidx.compose.runtime.mutableStateOf(false)
+    /** Into the window (the video alone) / out of it (closed = the window was dismissed, not expanded). */
+    var pipEnter: (() -> Unit)? = null
+    var pipExit: ((closed: Boolean) -> Unit)? = null
+    /** The window's buttons: "back", "toggle", "forward". */
+    var pipAction: ((String) -> Unit)? = null
     /** Play again (the media notification's Play, the lock screen, headphones). */
     var resumeMedia: (() -> Unit)? = null
     /** A page wants its media kept playing when the app is left, and its title for the notification. */

@@ -223,6 +223,19 @@ fun SitePanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) { Text("Show Hidden Items", style = AppTheme.type.callout, color = c.accent) }
                 }
+                if (st.pipVideos) {
+                    RowDivider()
+                    var pip by remember(host) { mutableStateOf(SitePrefs.get(host, SitePrefs.PIP) != SitePrefs.OFF) }
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Picture-in-Picture", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = pip,
+                            onCheckedChange = { on -> pip = on; SitePrefs.set(host, SitePrefs.PIP, if (on) SitePrefs.ASK else SitePrefs.OFF) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = c.accent,
+                                uncheckedThumbColor = Color.White, uncheckedTrackColor = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), uncheckedBorderColor = Color.Transparent),
+                        )
+                    }
+                }
                 if (st.blockCookieBanners) {
                     RowDivider()
                     var banners by remember(host) { mutableStateOf(SitePrefs.get(host, SitePrefs.BANNERS) != SitePrefs.ON) }

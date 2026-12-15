@@ -1,5 +1,7 @@
 package com.example.liquidsurf
 
+import com.example.liquidsurf.web.PipSpec
+
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -69,15 +71,76 @@ class MainActivity : ComponentActivity() {
 
     private fun actionFrom(intent: Intent?): String? = intent?.action?.takeIf { it == ACTION_NEW_TAB || it == ACTION_NEW_PRIVATE || it == ACTION_SEARCH || it == ACTION_VOICE }
 
-    // Leaving the app while a video is fullscreen: keep it playing in a floating picture-in-picture window.
+    // Leaving the app while a video plays (fullscreen or not): it carries on in a floating picture-in-picture
+    // window showing the video alone. Android enters it by itself on the home gesture (auto-enter, kept up to date
+    // in pipParams); this covers the other ways out. Switched off for the app in system settings: noted for later.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (WebHostBridge.videoFullscreen && !isInPictureInPictureMode) {
-            runCatching {
-                enterPictureInPictureMode(
-                    android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build(),
-                )
-            }
+        val spec = WebHostBridge.pip.value ?: if (WebHostBridge.videoFullscreen) PipSpec(0, 16, 9, true, 0, 0, 0, 0) else null
+        if (spec == null || isInPictureInPictureMode) return
+        if (!pipAllowed()) { notePipOff(); return }
+        WebHostBridge.pipEnter?.invoke()
+        runCatching { enterPictureInPictureMode(pipParams(spec)) }
+    }
+
+    /** Whether the system lets this app use picture-in-picture (users can switch it off per app). */
+    fun pipAllowed(): Boolean = com.example.liquidsurf.web.Pip.allowed(this)
+
+    private fun notePipOff() {
+        val prefs = getSharedPreferences("liquidsurf", MODE_PRIVATE)
+        if (com.example.liquidsurf.web.Pip.noticeDue(true, false, prefs.getBoolean("pipNoticeShown", false))) prefs.edit().putBoolean("pipNoticePending", true).apply()
+    }
+
+    private var lastPip: PipSpec? = null
+
+    /** The window's shape, where it grows from, its buttons and auto-enter, for [spec]. */
+    private fun pipParams(spec: PipSpec): android.app.PictureInPictureParams {
+        fun action(name: String, icon: Int, label: String, code: Int) = android.app.RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, icon), label, label,
+            android.app.PendingIntent.getBroadcast(this, code, Intent(PIP_ACTION).setPackage(packageName).putExtra("a", name),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT),
+        )
+        val b = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(spec.aspectW, spec.aspectH))
+            .setActions(listOf(
+                action("back", android.R.drawable.ic_media_rew, getString(R.string.pip_back), 31),
+                action("toggle", if (spec.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    getString(if (spec.playing) R.string.media_pause else R.string.media_play), 32),
+                action("forward", android.R.drawable.ic_media_ff, getString(R.string.pip_forward), 33),
+            ))
+            .setAutoEnterEnabled(spec.playing && pipAllowed())
+            .setSeamlessResizeEnabled(true)
+        if (spec.rectRight > spec.rectLeft && spec.rectBottom > spec.rectTop) b.setSourceRectHint(android.graphics.Rect(spec.rectLeft, spec.rectTop, spec.rectRight, spec.rectBottom))
+        return b.build()
+    }
+
+    /** Keeps Android's picture-in-picture settings in step with the page's video (only real changes are sent). */
+    fun updatePip(spec: PipSpec?) {
+        if (spec == null) {
+            if (lastPip != null) { lastPip = null; runCatching { setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) } }
+            return
+        }
+        val next = com.example.liquidsurf.web.Pip.update(lastPip, spec) ?: return
+        lastPip = next
+        runCatching { setPictureInPictureParams(pipParams(next)) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            if (!WebHostBridge.inPip.value) WebHostBridge.pipEnter?.invoke()
+            WebHostBridge.inPip.value = true
+        } else {
+            // Closed (the activity is no longer visible) or expanded back to the app.
+            val closed = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            WebHostBridge.inPip.value = false
+            WebHostBridge.pipExit?.invoke(closed)
+        }
+    }
+
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            intent?.getStringExtra("a")?.let { WebHostBridge.pipAction?.invoke(it) }
         }
     }
 
@@ -107,6 +170,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.content.ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_ACTION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         com.example.liquidsurf.data.CrashLog.install(this)
         com.example.liquidsurf.data.Downloader.init(this)
         com.example.liquidsurf.ui.Motion.refresh(this)        // the system "Remove animations" switch
@@ -323,6 +387,8 @@ class MainActivity : ComponentActivity() {
                         }
                         pendingAction.value = null
                     }
+                    // Android's picture-in-picture settings follow the page's video.
+                    androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { WebHostBridge.pip.value }.collect { updatePip(it) } }
                     // The pause button on the media notification.
                     androidx.compose.runtime.DisposableEffect(model) {
                         WebHostBridge.savePreviews = {
@@ -365,6 +431,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
         if (isFinishing) {
             WebHostBridge.fileChooser = null
             WebHostBridge.enterFullscreen = null
@@ -388,3 +455,5 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private const val PIP_ACTION = "com.example.liquidsurf.PIP_ACTION"

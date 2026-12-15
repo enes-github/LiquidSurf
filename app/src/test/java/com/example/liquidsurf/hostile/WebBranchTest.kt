@@ -308,6 +308,7 @@ class WebBranchTest {
     }
 
     @Test fun speakerWithNothingToReadStaysQuiet() {
+        PageSpeaker.stop()
         PageSpeaker.toggle(tab, app, "en")
         shadowOf(view).lastEvaluatedJavascriptCallback?.onReceiveValue("\"\"")
         assertFalse(PageSpeaker.speaking)

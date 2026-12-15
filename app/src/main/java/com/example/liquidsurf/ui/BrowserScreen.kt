@@ -318,6 +318,71 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     t.pageMedia = m.copy(rate = keep)
                 } else if (m != t.pageMedia) t.pageMedia = m
             }
+            // Picture-in-picture: the page's main playing video, its shape and where it is on screen.
+            if (!WebHostBridge_inPip()) t.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.STATE) { raw ->
+                val parsed = com.example.liquidsurf.web.Pip.parse(raw)
+                val list = parsed?.second.orEmpty()
+                val i = com.example.liquidsurf.web.Pip.choose(list)
+                val ok = com.example.liquidsurf.web.Pip.eligible(
+                    store.settings.pipVideos, com.example.liquidsurf.web.SitePrefs.get(host, com.example.liquidsurf.web.SitePrefs.PIP) != com.example.liquidsurf.web.SitePrefs.OFF,
+                    t.incognito, store.settings.lockPrivate, i >= 0,
+                ) && model.current === t
+                if (!ok) { com.example.liquidsurf.web.WebHostBridge.pip.value = null; return@evaluateJavascript }
+                val v = list[i]
+                val (aw, ah) = com.example.liquidsurf.web.Pip.aspect(v.videoW, v.videoH)
+                val scale = if ((parsed?.first ?: 0f) > 0f) t.webView.width / parsed!!.first else 1f
+                val at = IntArray(2).also { t.webView.getLocationInWindow(it) }
+                val top = at[1].toFloat()
+                com.example.liquidsurf.web.WebHostBridge.pip.value = com.example.liquidsurf.web.PipSpec(
+                    t.id, aw, ah, v.playing,
+                    (v.left * scale).toInt(), (top + v.top * scale).toInt(), ((v.left + v.width) * scale).toInt(), (top + (v.top + v.height) * scale).toInt(),
+                )
+                // The page is kept from pausing its video when the app is left (shared with background play).
+                t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaControls.KEEP_ALIVE, null)
+            }
+        }
+    }
+    // Into and out of the picture-in-picture window: the video alone in it, the tab exactly as it was after.
+    val pipTab = { id: Long -> model.tabs.firstOrNull { it.id == id } }
+    androidx.compose.runtime.DisposableEffect(model) {
+        com.example.liquidsurf.web.WebHostBridge.pipEnter = {
+            val t = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { pipTab(it.tabId) } ?: model.current
+            t?.let { (it.webView as? com.example.liquidsurf.web.KeepAliveWebView)?.keepAlive = true; it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.ENTER, null) }
+        }
+        com.example.liquidsurf.web.WebHostBridge.pipExit = { closed ->
+            val t = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { pipTab(it.tabId) } ?: model.current
+            t?.let {
+                it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.EXIT, null)
+                if (closed) it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.PAUSE, null)
+                (it.webView as? com.example.liquidsurf.web.KeepAliveWebView)?.keepAlive = it.keepPlaying
+            }
+        }
+        com.example.liquidsurf.web.WebHostBridge.pipAction = { a ->
+            val t = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { pipTab(it.tabId) } ?: model.current
+            t?.webView?.evaluateJavascript(when (a) {
+                "back" -> com.example.liquidsurf.web.MediaControls.skip(-10)
+                "forward" -> com.example.liquidsurf.web.MediaControls.skip(10)
+                else -> com.example.liquidsurf.web.MediaControls.TOGGLE
+            }, null)
+            if (a == "toggle") com.example.liquidsurf.web.WebHostBridge.pip.value = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { it.copy(playing = !it.playing) }
+        }
+        onDispose {
+            com.example.liquidsurf.web.WebHostBridge.pipEnter = null
+            com.example.liquidsurf.web.WebHostBridge.pipExit = null
+            com.example.liquidsurf.web.WebHostBridge.pipAction = null
+        }
+    }
+    // Picture-in-picture switched off for the app while a video played as you left: said once, when you are back.
+    val pipContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(lifeOwner) {
+        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            val prefs = pipContext.getSharedPreferences("liquidsurf", android.content.Context.MODE_PRIVATE)
+            if (prefs.getBoolean("pipNoticePending", false)) {
+                prefs.edit().putBoolean("pipNoticePending", false).putBoolean("pipNoticeShown", true).apply()
+                Confirm.ask("Picture-in-picture is turned off for LiquidSurf", "Turn it on in the system settings to keep videos playing in a small window when you leave the app.", "Open Settings") {
+                    com.example.liquidsurf.web.Pip.openSettings(pipContext)
+                }
+            }
         }
     }
     LaunchedEffect(tab?.id, tab?.url, tab?.loading, store.settings.playInLiquidTube) {
@@ -426,6 +491,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // The slim bar around a page's own bottom controls belongs to the floating bar at the bottom.
     val slimOnPinned = store.settings.barSlimOnPinned && !plan.docked && !plan.top
     var chromeTopPx by remember { mutableIntStateOf(0) }
+    // In the picture-in-picture window only the video shows: no bars, washes or chips.
+    val inPip = com.example.liquidsurf.web.WebHostBridge.inPip.value
     var chromeBottomTopPx by remember { mutableIntStateOf(0) }
     // Docked bars follow the scroll (0 shown .. 1 hidden), then settle; the page's own room changes only once settled.
     val dock = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -710,7 +777,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // it), following the bar as it folds, slides away or is hidden.
     val topBarShown = plan.top && tab != null && !findOpen
     val topGone = if (!topBarShown) 1f else maxOf(hideP.value, if (plan.docked) dockSettled else 0f)
-    val pageTop = if (!topBarShown || chromeTopPx == 0) statusInset
+    val pageTop = if (inPip) 0.dp else if (!topBarShown || chromeTopPx == 0) statusInset
         else maxOf(statusInset, with(density) { (chromeTopPx * (1f - topGone)).toDp() })
     /** A swipe switched tabs: the bar rests where the swipe took it (the new tab's form). */
     fun landChrome(dir: Int) {
@@ -975,7 +1042,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
 
             // Scroll-edge wash under the status bar.
-            Box(
+            if (!inPip) Box(
                 Modifier
                     .fillMaxWidth()
                     .height(statusInset + 14.dp)
@@ -983,7 +1050,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             )
             // Soft wash behind the bottom chrome.
             // (The margin under a page with pinned controls belongs to that page: drawn with it in the moving box.)
-            if (pageBottom == 0.dp)
+            if (pageBottom == 0.dp && !inPip)
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -994,7 +1061,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
             // Bottom Safari-style chrome (hidden while the find bar is up).
             // Behind an address bar at the top: the page's own top colour, so the bar sits in its header, not on black.
-            if (plan.top && tab != null && !tab.isBlank) {
+            if (plan.top && tab != null && !tab.isBlank && !inPip) {
                 val back by androidx.compose.animation.animateColorAsState(tab.topColor?.let { Color(it) } ?: c.background, Motion.standard(), label = "topBacking")
                 Box(Modifier.fillMaxWidth().height(pageTop).background(back))
             }
@@ -1010,7 +1077,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     }
                 }
             }
-            if (tab != null && !findOpen && !hidingOn && !model.locked) {
+            if (tab != null && !findOpen && !hidingOn && !model.locked && !inPip) {
                 // The bar as one piece at the bottom, or (address bar on top) a top part and the buttons at the bottom.
                 @Composable
                 fun chromePart(part: BarPart, partModifier: Modifier) = BottomChrome(
@@ -1099,7 +1166,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             // Video controls: a chip above the bar while the page plays something; the controls open from it.
             val aboveBar = with(density) { (rootH - (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH)).toDp() }
             AnimatedVisibility(
-                tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode,
+                tab != null && tab.pageMedia != null && !mediaOpen && !model.locked && !hidingOn && !findOpen && !homeMode && !inPip,
                 enter = fadeIn(Motion.quick()) + scaleIn(Motion.soft(), initialScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
                 exit = fadeOut(Motion.quick()) + scaleOut(Motion.quick(), targetScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = aboveBar + 8.dp),
@@ -1107,7 +1174,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             // Highlights: colours and Note by selected text; a tapped highlight can change colour, take a note or go.
             val selNow = tab?.textSelection
             val tappedNow = tab?.tappedMark?.let { id -> com.example.liquidsurf.data.Highlights.all.firstOrNull { it.id == id } }
-            val popShown = tab != null && !tab.incognito && !tab.isBlank && (selNow != null || tappedNow != null) && !model.locked && !hidingOn && noteFor == null
+            val popShown = tab != null && !tab.incognito && !tab.isBlank && (selNow != null || tappedNow != null) && !model.locked && !hidingOn && noteFor == null && !inPip
             val popAt = if (!popShown) null else {
                 val gap = with(density) { 10.dp.toPx() }
                 val limit = (if (chromeBottomTopPx > 0) chromeBottomTopPx else rootH).toFloat()
@@ -1151,7 +1218,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 }
             }
             AnimatedVisibility(
-                tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen,
+                tab != null && tab.readerMode && !readerSheetOpen && !model.locked && !hidingOn && !findOpen && !inPip,
                 enter = fadeIn(Motion.quick()) + scaleIn(Motion.soft(), initialScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
                 exit = fadeOut(Motion.quick()) + scaleOut(Motion.quick(), targetScale = 0.7f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = aboveBar + 8.dp),
@@ -2024,3 +2091,6 @@ internal fun translatePage(tab: BrowserTab, lang: String) {
 
 /** What the glass of a top address bar lays over the page behind it: the page's top colour, mostly opaque. */
 private fun topBacking(tab: BrowserTab): Color = tab.topColor?.let { Color(it).copy(alpha = 0.85f) } ?: Color.Transparent
+
+/** Whether the app is in its picture-in-picture window. */
+private fun WebHostBridge_inPip(): Boolean = com.example.liquidsurf.web.WebHostBridge.inPip.value

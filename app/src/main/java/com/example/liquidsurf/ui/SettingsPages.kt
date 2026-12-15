@@ -770,6 +770,15 @@ internal fun ColumnScope.TabsPage(model: BrowserModel, onOpenPage: (String) -> U
         }
     }
     Note("Tabs you haven't opened for that long close when you come back to the app; Undo brings them back. Pinned and private tabs and the one in front are never closed.")
+    GroupLabel("Videos")
+    Group {
+        ToggleRow("Picture-in-Picture for Videos", "A playing video carries on in a small window when you leave", st.pipVideos) { st.updatePipVideos(it) }
+        RowDivider()
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        // The system's own switch for the app (re-read each time the page shows).
+        val allowed = remember { com.example.liquidsurf.web.Pip.allowed(ctx) }
+        ActionRow(if (allowed) "Allowed by Android" else "Turned Off in Android Settings", null) { com.example.liquidsurf.web.Pip.openSettings(ctx) }
+    }
     GroupLabel("Watched Pages")
     Group { NavRow(CatWatched) { onOpenPage("watched") } }
     GroupLabel("Links")

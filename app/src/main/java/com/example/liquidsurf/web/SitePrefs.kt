@@ -25,7 +25,8 @@ object SitePrefs {
     const val ZOOM = 7         // text size in percent for this site; 0 = the global setting
     const val BANNERS = 8      // [ON] = this site keeps its cookie banners (not blocked); older versions ignore it
     const val SPEED = 9        // video speed for this site in percent (50..200); 0 = normal
-    private const val SLOTS = 10
+    const val PIP = 10         // [OFF] = no picture-in-picture for this site's videos
+    private const val SLOTS = 11
 
     val kindNames = listOf("Camera", "Microphone", "Location")
 
