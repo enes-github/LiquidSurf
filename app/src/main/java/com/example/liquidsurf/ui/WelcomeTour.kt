@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,8 +54,9 @@ import com.example.liquidsurf.web.SearchEngines
 import com.example.liquidsurf.web.syncWebPrefs
 import kotlinx.coroutines.launch
 
-private const val STEPS = 8
-private const val ACCOUNT = 6
+private const val STEPS = 11
+private const val TOOLBAR = 2
+private const val ACCOUNT = 9
 
 /**
  * First-launch setup, one topic to a page, like the desktop browser's: look, Start Page, search and
@@ -74,9 +77,21 @@ fun WelcomeTour(onDone: () -> Unit) {
         }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Swipe sideways between the steps too (not on the toolbar step: there a drag moves a button).
+            val swipeStep = Modifier.pointerInput(step) {
+                if (step == TOOLBAR) return@pointerInput
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onDragEnd = {
+                        val far = 72.dp.toPx()
+                        if (dx < -far && step < STEPS - 1) step++ else if (dx > far && step > 0) step--
+                    },
+                ) { _, amount -> dx += amount }
+            }
             AnimatedContent(
                 targetState = step,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().then(swipeStep),
                 transitionSpec = {
                     val way = if (targetState > initialState) 1 else -1
                     (slideInHorizontally(tween(320)) { way * it / 5 } + fadeIn(tween(320))) togetherWith
@@ -88,10 +103,18 @@ fun WelcomeTour(onDone: () -> Unit) {
                     when (shown) {
                         0 -> Welcome()
                         1 -> MakeItYours()
-                        2 -> YourStartPage()
-                        3 -> SearchAndPrivacy()
-                        4 -> Gestures()
-                        5 -> Inside()
+                        TOOLBAR -> {
+                            // The same editor as Settings → Toolbar & Gestures → Customize Toolbar; untouched, the bar
+                            // stays as it comes.
+                            Heading("Your toolbar", "Pick the look and the buttons you want at hand. Drag a button onto a place. Skip this and the usual bar stays.")
+                            Column(Modifier.fillMaxWidth()) { CustomizeToolbarPage() }
+                        }
+                        3 -> YourStartPage()
+                        4 -> SearchAndPrivacy()
+                        5 -> Gestures()
+                        6 -> NewTabsAndSites()
+                        7 -> NewReadAndWatch()
+                        8 -> Inside()
                         ACCOUNT -> {
                             Heading("Your account", "Sign in to YılanSoft to have bookmarks, history, tabs and colours on every device. You can do this later.")
                             AccountSyncPage()
@@ -262,6 +285,53 @@ private fun Gestures() {
     Heading("Getting around", "The gestures that are easy to miss, moving. Scroll to see them all.")
     GestureTips.forEach { tip ->
         Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(22.dp)).background(c.elevated)) { GestureCard(tip) }
+    }
+}
+
+/** New since the last version: tabs and sites. */
+@Composable
+private fun NewTabsAndSites() {
+    Heading("New: tabs and sites", "A few things that are new. Each one is in the menu or in Settings when you want it.")
+    FeatureGrid(listOf(
+        Icons.Rounded.ViewWeek to ("Tab bar" to "Your tabs in a row by the address bar"),
+        Icons.Rounded.UnfoldLess to ("Fold groups" to "Tap a group in the tab bar to fold it"),
+        Icons.Rounded.Tune to ("Site panel" to "Tap the site's icon: ads, text size, permissions"),
+        Icons.Rounded.CleaningServices to ("Clear a site" to "Forget one site's cookies and data"),
+        Icons.Rounded.HideSource to ("Hide items" to "Tap boxes to hide; cookie banners go by themselves"),
+        Icons.Rounded.Extension to ("Extensions" to "Scripts and simple Chrome extensions, from a store"),
+    ))
+}
+
+/** New since the last version: reading, watching and more. */
+@Composable
+private fun NewReadAndWatch() {
+    Heading("New: reading and watching", "Calmer reading, videos that keep playing, and gestures that show where they go.")
+    FeatureGrid(listOf(
+        Icons.AutoMirrored.Rounded.MenuBook to ("Reader your way" to "Aa for font, size, colours and width"),
+        Icons.Rounded.RecordVoiceOver to ("Listen at any speed" to "Pause or change speed without starting over"),
+        Icons.Rounded.BorderColor to ("Highlights and notes" to "Select text to mark it or write a note"),
+        Icons.Rounded.MusicNote to ("Play in LiquidTube" to "Send music and podcasts to the app"),
+        Icons.Rounded.PictureInPictureAlt to ("Picture-in-picture" to "Any video keeps playing in a small window"),
+        Icons.Rounded.DeleteSweep to ("Clear by time" to "History and sites' data from the last hour, day or week"),
+    ))
+}
+
+@Composable
+private fun FeatureGrid(items: List<Pair<ImageVector, Pair<String, String>>>) {
+    val c = AppTheme.colors
+    items.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 20.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { (icon, words) ->
+                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(c.elevated).padding(14.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(words.first, style = AppTheme.type.headline, color = c.label)
+                    Text(words.second, style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+            }
+        }
     }
 }
 

@@ -173,6 +173,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         androidx.core.content.ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_ACTION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         com.example.liquidsurf.data.CrashLog.install(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val lm = applicationContext.getSystemService(android.app.LocaleManager::class.java)
+            com.example.liquidsurf.ui.Languages.systemLanguage = { lm?.systemLocales?.takeIf { !it.isEmpty }?.get(0)?.language }
+        }
         com.example.liquidsurf.data.Downloader.init(this)
         com.example.liquidsurf.ui.Motion.refresh(this)        // the system "Remove animations" switch
         com.example.liquidsurf.ui.FrameStats.install(this)      // debug builds only: frame timings in logcat

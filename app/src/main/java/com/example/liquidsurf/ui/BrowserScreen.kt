@@ -1681,6 +1681,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     BackHandler(enabled = siteSettingsOpen) { siteSettingsOpen = false }
     BackHandler(enabled = findOpen) { tab?.clearFind(); findOpen = false }
     BackHandler(enabled = omniOpen) { omniOpen = false }
+    // Back in the Reader closes the Reader (it used to leave the app when the page had nothing to go back to).
+    BackHandler(enabled = tab?.readerMode == true && !readerSheetOpen && !menuOpen && !omniOpen && !overlayActive &&
+        !model.switcherOpen && !libraryOpen && !downloadsOpen && !findOpen && !sitePanelOpen) { tab?.toggleReader() }
     BackHandler(enabled = menuOpen) { menuOpen = false }
     // Back: step through the page's real history first (checked live, not from cached state, so
     // redirects and link hops always count); then return to the tab it was opened from; only

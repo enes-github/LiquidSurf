@@ -700,7 +700,7 @@ internal fun ColumnScope.NewsFeedPage() {
             com.example.liquidsurf.data.NewsProviders.topics.forEachIndexed { i, t ->
                 if (i > 0) RowDivider()
                 val name = when (t) {
-                    "FORYOU" -> "For You"; "TOP" -> "Top"; "WORLD" -> "World"; "NATION" -> "Nation"; "BUSINESS" -> "Business"
+                    "FORYOU" -> "For You"; "TOP" -> "Top Stories"; "WORLD" -> "World"; "NATION" -> "Nation"; "BUSINESS" -> "Business"
                     "TECHNOLOGY" -> "Technology"; "ENTERTAINMENT" -> "Entertainment"; "SPORTS" -> "Sports"; "SCIENCE" -> "Science"; else -> "Health"
                 }
                 ToggleRow(
@@ -902,6 +902,10 @@ private val Faq = listOf(
     "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.",
     "Why is a site still showing ads?" to "Update the block lists under Settings → Privacy. Some ads come from the same address as the page and cannot be separated.",
     "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",
+    "How do I change the buttons on the bar?" to "Settings → Toolbar & Gestures → Customize Toolbar. Choose a floating or docked bar, the address bar at the top or bottom and the tab bar, then drag the buttons you want into place.",
+    "How do I fold a tab group?" to "Turn on the tab bar under Settings → Toolbar & Gestures, then tap the group's name in it. Tap it again to open the group.",
+    "How do I clear the data of one site?" to "On the site, tap its icon in the address bar, then Clear Data. Only that site's cookies and stored data go.",
+    "Can a page be read aloud?" to "Open the Reader, tap Aa, then Listen. Pausing or changing the speed carries on from the same word.",
 )
 
 @Composable

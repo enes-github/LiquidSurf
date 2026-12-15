@@ -93,7 +93,7 @@ fun StartupDialogs(model: BrowserModel) {
 }
 
 /** Raise this, and rewrite the dialog below, with each update that has something to show. */
-private const val NEWS_VERSION = "1.6.0"
+private const val NEWS_VERSION = "1.7.0"
 
 @Composable
 private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
@@ -132,20 +132,26 @@ internal fun WhatsNewDialog(onClose: () -> Unit) {
                     }
                     .verticalScroll(scroll),
             ) {
-                NewsSection(com.example.liquidsurf.R.drawable.news_start_bar, "One line on the Start Page",
-                    "The Start Page bar is a single line now: ••• for the menu on the left, the search field in the middle and Tabs on the right.")
-                NewsText("A smoother bar between pages",
-                    "When you swipe the address bar between the Start Page and websites, the bar changes shape with your finger, whether it is full, folded, or the slim bar of video sites.")
-                NewsSection(com.example.liquidsurf.R.drawable.news_search_card, "One search card",
-                    "Your recent sites and the suggestions share one frosted card. It no longer jumps while you type, and your typing always goes into the field.")
-                NewsSection(com.example.liquidsurf.R.drawable.news_desktop_site, "Desktop sites that stay desktop",
-                    "Request Desktop Site now really opens the desktop version, zoomed out so you see the whole page.")
-                NewsText("Passwords where you need them",
-                    "Saved sign-ins appear right under the field you tap, the one you used last first. Passwords shows each site's icon and has a search.")
-                NewsSection(com.example.liquidsurf.R.drawable.news_confirm, "Asks before it deletes",
-                    "Deleting, closing many tabs, signing out and resets ask you first.")
-                NewsText("Smoother colours and many fixes",
-                    "Changing the background, accent or theme fades gently. Plus clearer menus in Turkish, German and Spanish, and many small fixes.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_toolbar, "Your bar, your buttons",
+                    "Settings → Toolbar & Gestures → Customize Toolbar: a floating or docked bar, the address bar at the top or bottom, and the buttons you want. Drag a button onto a place.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_tab_bar, "A tab bar, with groups that fold",
+                    "Turn on the tab bar to have your tabs in a row by the address bar. Drag them to reorder. Tap a group's name to fold it into one chip that shows how many tabs it holds; drag a tab onto it to put it in.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_start_tint, "Start Page in your colours",
+                    "The cards and buttons on the Start Page take a soft tint from your background, in light and dark.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_site_panel, "Everything about a site in one place",
+                    "Tap the site's icon in the address bar: blocked ads, text size, Reader, desktop site, translate, permissions, and Clear Data for just that site.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_reader, "Reader your way, read aloud",
+                    "In the Reader, Aa sets the font, size, colours, width and spacing. Listen reads the page; pause it or change the speed and it carries on from the same word.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_extensions, "Extensions and a store",
+                    "Add user scripts and simple Chrome extensions, or pick them from the Extension Store under Settings → Extensions.")
+                NewsText("Highlights, notes and hidden boxes",
+                    "Select text to mark it in a colour or add a note. Hide Items in the menu lets you tap away boxes you never want to see; cookie banners are blocked by themselves.")
+                NewsText("Videos and music",
+                    "Every video can play in a small window (picture-in-picture) and keep playing in the background. Songs and podcasts can open in LiquidTube with one tap.")
+                NewsSection(com.example.liquidsurf.R.drawable.news_back_swipe, "Gestures that show where they go",
+                    "Swipe from the edge and the page you are going back to is already there. Hold Back or Forward to jump through the history. Swipe the address bar up for your tabs.")
+                NewsText("A calmer bar and many fixes",
+                    "Small scrolls no longer make the bar jump, and when you stop half way it eases to the nearer end. Pages end clear of the bar, settings pages have more room under their titles, and many small fixes.")
                 Spacer(Modifier.height(12.dp))
             }
             Box(

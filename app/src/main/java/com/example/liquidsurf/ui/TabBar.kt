@@ -244,7 +244,7 @@ internal fun TabBarRow(
         state = state,
         userScrollEnabled = dragKey == null,
         // It comes to rest with a whole chip at its left edge, never a sliver of one (an "empty slot").
-        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
         modifier = modifier.fillMaxWidth().height(CHIP_H.dp).clip(window).edgeFade(state, 22.dp)
             .onGloballyPositioned { rowWidth = it.size.width.toFloat() },
         horizontalArrangement = Arrangement.spacedBy(GAP.dp),
