@@ -263,6 +263,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val view = LocalView.current
 
     val store = LocalStore.current
+    // Close Tabs Automatically: at start and each time you come back (never pinned, private or the tab in front).
+    var autoClosed by remember { mutableStateOf<List<com.example.liquidsurf.web.BrowserModel.ClosedForUndo>?>(null) }
+    val autoChoice = rememberUpdatedState(store.settings.autoCloseTabs)
+    val lifeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifeOwner) {
+        lifeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            val days = autoCloseDays(autoChoice.value) ?: return@repeatOnLifecycle
+            androidx.compose.runtime.snapshotFlow { model.tabs.size }.first { it > 0 }
+            if (model.locked) return@repeatOnLifecycle
+            val stale = model.staleTabs(days = days)
+            if (stale.isNotEmpty()) autoClosed = model.closeForUndo(stale)
+        }
+    }
     val tab = model.current
     val linkUrl = tab?.longPressedUrl
     // On the Start Page the address pill leaves the navbar and sits at the bottom of the page itself.
@@ -1386,6 +1399,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             onPasswordField = pwTab.passwordFocusIsPassword,
             signUp = pwTab.passwordFormIsSignUp,
             onDismiss = { pwTab.closePasswordList() },
+        )
+    }
+    // Close Tabs Automatically: done quietly when you come back, with a moment to undo it.
+    autoClosed?.let { batch ->
+        UndoBar(
+            backdrop = backdrop, closedKey = batch,
+            onUndo = { model.undoClose(batch); autoClosed = null },
+            onDismiss = { autoClosed = null },
+            message = I18n.fmt("Closed {n} old tabs", LocalLang.current, "n" to batch.size), millis = 6000, atTop = true,
         )
     }
     // A pop-up we held back: say so, with a way to open it anyway.

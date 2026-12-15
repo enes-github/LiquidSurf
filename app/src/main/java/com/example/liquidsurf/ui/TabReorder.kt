@@ -150,3 +150,13 @@ fun <T, G> tabSlots(
     }
     return out.sortedByDescending { s -> when (s) { is TabSlot.One -> tabPinned(s.tab); is TabSlot.Many -> groupPinned(s.group) } }
 }
+
+/** Close Tabs Automatically: how many days unused for the setting's choice (0 never, 1 a day, 2 a week, 3 a month). */
+fun autoCloseDays(choice: Int): Int? = when (choice) { 1 -> 1; 2 -> 7; 3 -> 30; else -> null }
+
+/**
+ * Group by Site: the tabs in one section per site ([siteOf] gives a tab's site, "" for the Start Page), the biggest
+ * sections first, then by name; tabs keep their order inside a section.
+ */
+fun <T> sitesOf(tabs: List<T>, siteOf: (T) -> String): List<Pair<String, List<T>>> =
+    tabs.groupBy(siteOf).toList().sortedWith(compareByDescending<Pair<String, List<T>>> { it.second.size }.thenBy { it.first.isEmpty() }.thenBy { it.first })

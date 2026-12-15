@@ -90,6 +90,7 @@ private val SYNCED = setOf(
     "externalApps",
     "globalPrivacyControl",
     "blockCookieBanners",
+    "autoCloseTabs",
     "saveHistory",
     "desktopByDefault",
     "openInBackground",
@@ -136,7 +137,7 @@ private val SYNCED = setOf(
  */
 private val SYNCED_INTS = mapOf(
     "themeMode" to 0..2, "accentIndex" to 0..63, "searchEngine" to 0..16, "textZoom" to 50..200, "glassClarity" to 0..2,
-    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "barLook" to 0..1, "barTop" to 0..1, "tabBarClose" to 0..1, "tabBarBelow" to 0..1, "newTabMode" to 0..1, "startFavRows" to 0..16,
+    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "barLook" to 0..1, "barTop" to 0..1, "tabBarClose" to 0..1, "tabBarBelow" to 0..1, "autoCloseTabs" to 0..3, "newTabMode" to 0..1, "startFavRows" to 0..16,
     "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
     "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
 )
@@ -226,6 +227,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
     /** Answer cookie consent pop-ups with "reject" (or hide them) on every site not allowed in its site panel. */
     var blockCookieBanners by mutableStateOf(prefs.getBoolean("blockCookieBanners", true)); private set
+    /** Close tabs not opened for a while: 0 never, 1 a day, 2 a week, 3 a month (see autoCloseDays). */
+    var autoCloseTabs by mutableStateOf(prefs.getInt("autoCloseTabs", 0)); private set
+    /** The tab view sorted into one section per site (its ••• menu). Kept on this device. */
+    var tabsBySite by mutableStateOf(prefs.getBoolean("tabsBySite", false)); private set
     var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
     /** Set tabs aside after this many days unused; 0 never. */
     var oldTabsDays by mutableStateOf(prefs.getInt("oldTabsDays", 0)); private set
@@ -374,6 +379,8 @@ class AppSettings(private val prefs: SharedPreferences) {
         externalApps = prefs.getBoolean("externalApps", true)
         globalPrivacyControl = prefs.getBoolean("globalPrivacyControl", false)
         blockCookieBanners = prefs.getBoolean("blockCookieBanners", true)
+        autoCloseTabs = prefs.getInt("autoCloseTabs", 0).coerceIn(0, 3)
+        tabsBySite = prefs.getBoolean("tabsBySite", false)
         saveHistory = prefs.getBoolean("saveHistory", true)
         desktopByDefault = prefs.getBoolean("desktopByDefault", false)
         openInBackground = prefs.getBoolean("openInBackground", false)
@@ -515,6 +522,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }
     fun updateGlobalPrivacyControl(v: Boolean) { globalPrivacyControl = v; putBool("globalPrivacyControl", v) }
     fun updateBlockCookieBanners(v: Boolean) { blockCookieBanners = v; putBool("blockCookieBanners", v) }
+    fun updateAutoCloseTabs(v: Int) { autoCloseTabs = v.coerceIn(0, 3); putInt("autoCloseTabs", autoCloseTabs) }
+    fun updateTabsBySite(v: Boolean) { tabsBySite = v; putBool("tabsBySite", v) }
     fun updateSaveHistory(v: Boolean) { saveHistory = v; putBool("saveHistory", v) }
     fun updateDesktopByDefault(v: Boolean) { desktopByDefault = v; putBool("desktopByDefault", v) }
     fun updateOpenInBackground(v: Boolean) { openInBackground = v; putBool("openInBackground", v) }

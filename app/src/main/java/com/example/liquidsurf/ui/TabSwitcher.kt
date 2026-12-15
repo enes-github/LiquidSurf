@@ -209,6 +209,7 @@ fun TabSwitcher(
     onCardSpot: ((Long, Rect) -> Unit)? = null,
 ) {
     val c = AppTheme.colors
+    val switcherSettings = com.example.liquidsurf.data.LocalStore.current.settings
     var viewCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     var openGroupId by remember { mutableStateOf<Long?>(null) }
 
@@ -373,7 +374,12 @@ fun TabSwitcher(
                     .sortedByDescending { it.pinned }.map { Entry.Group(it) }
                 else -> if (deviceFilter >= 2) emptyList() else allEntries
             }
-            SideEffect { shownEntries = entries; canReorder = filter == 0 && q.isEmpty() && deviceFilter < 2 && !selecting }
+            // Group by Site (••• menu): one section per site instead of your own order.
+            val bySite = com.example.liquidsurf.data.LocalStore.current.settings.tabsBySite && filter == 0 && q.isEmpty() && deviceFilter < 2
+            SideEffect {
+                shownEntries = if (bySite) emptyList() else entries
+                canReorder = !bySite && filter == 0 && q.isEmpty() && deviceFilter < 2 && !selecting
+            }
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -461,7 +467,33 @@ fun TabSwitcher(
                         )
                     }
                 }
-                items(entries, key = { e -> entryKey(e) }) { entry ->
+                if (bySite) {
+                    val sections = sitesOf(model.tabs.toList()) { t -> if (t.isBlank) "" else com.example.liquidsurf.web.DesktopMode.hostFamily(com.example.liquidsurf.web.displayHost(t.url)) }
+                    sections.forEach { (site, list) ->
+                        item(key = "site:$site", span = { GridItemSpan(maxLineSpan) }) {
+                            SiteSectionHeader(site, list, Modifier.animateItem()) {
+                                Confirm.ask(
+                                    I18n.fmt("Close All {n} Tabs from {site}?", lang, "n" to list.size, "site" to site.ifEmpty { I18n.tr("Start Page", lang) }),
+                                    "You can undo it right after, and they stay in Recently Closed Tabs.", "Close",
+                                ) { undoBatch = model.closeForUndo(list) }
+                            }
+                        }
+                        items(list, key = { it.id }) { tab ->
+                            Box(Modifier.animateItem(fadeOutSpec = null)) {
+                                TabCard(
+                                    tab = tab, selected = tab === model.current, pinned = tab.pinned,
+                                    onTogglePin = { model.togglePin(tab) },
+                                    onMenu = { r -> menuState = SwitcherMenu(r) { dismiss -> TabMenuContent(model, tab, dismiss, onDone) } },
+                                    hidePicture = hiddenCard == tab.id,
+                                    onPicture = onCardSpot?.let { report -> { lc -> viewCoords?.takeIf { it.isAttached && lc.isAttached }?.let { report(tab.id, it.localBoundingBoxOf(lc, false)) } } },
+                                    onClick = { model.selectTab(tab); onDone() },
+                                    onClose = { model.closeTab(tab) },
+                                )
+                            }
+                        }
+                    }
+                }
+                items(if (bySite) emptyList() else entries, key = { e -> entryKey(e) }) { entry ->
                     when (entry) {
                         is Entry.Single -> {
                             val tab = entry.tab
@@ -657,6 +689,10 @@ fun TabSwitcher(
                             menuState = SwitcherMenu(closeAllAnchor) { dismiss ->
                                 SwitcherMenuRow("Select Tabs", Icons.Rounded.CheckCircle) { dismiss(); selecting = true }
                                 SwitcherMenuRow("Recently Closed Tabs", Icons.Rounded.History) { dismiss(); recentOpen = true }
+                                val bySiteOn = switcherSettings.tabsBySite
+                                SwitcherMenuRow(if (bySiteOn) "Your Own Order" else "Group by Site", Icons.Rounded.Public) {
+                                    dismiss(); switcherSettings.updateTabsBySite(!bySiteOn)
+                                }
                                 // Asks first; afterwards an Undo puts them back.
                                 SwitcherMenuRow("Close Tabs Older Than a Week…", Icons.Rounded.Close, model.staleTabs().isNotEmpty(), danger = true) {
                                     dismiss()
@@ -1954,3 +1990,22 @@ internal fun highlighted(text: String, query: String, accent: Color): androidx.c
         }
     }
 
+/** A site's section in Group by Site: its icon, name and number of tabs, and Close All (asks first, then Undo). */
+@Composable
+private fun SiteSectionHeader(site: String, tabs: List<BrowserTab>, modifier: Modifier = Modifier, onCloseAll: () -> Unit) {
+    val c = AppTheme.colors
+    val lang = LocalLang.current
+    Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val first = tabs.firstOrNull()
+        if (site.isNotEmpty() && first != null) SiteIcon(first.url, Modifier.size(22.dp), corner = 6.dp, iconPadding = 2.dp)
+        else Icon(Icons.Rounded.Public, null, tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.Text(site.ifEmpty { I18n.tr("Start Page", lang) }, style = AppTheme.type.headline, color = c.label,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        androidx.compose.material3.Text(" · " + I18n.tabs(tabs.size, lang), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.clip(CircleShape).clickable(onClick = onCloseAll).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text("Close All", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFFF453A))
+        }
+    }
+}

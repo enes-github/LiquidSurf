@@ -755,6 +755,13 @@ internal fun ColumnScope.TabsPage(model: BrowserModel) {
             SegmentedControl(listOf("Never", "7 days", "21 days", "60 days"), days.indexOf(st.oldTabsDays).coerceAtLeast(0)) { st.updateOldTabsDays(days[it]) }
         }
     }
+    GroupLabel("Close Tabs Automatically")
+    Group {
+        androidx.compose.foundation.layout.Box(Modifier.padding(12.dp)) {
+            SegmentedControl(listOf("Never", "1 Day", "1 Week", "1 Month"), st.autoCloseTabs) { st.updateAutoCloseTabs(it) }
+        }
+    }
+    Note("Tabs you haven't opened for that long close when you come back to the app; Undo brings them back. Pinned and private tabs and the one in front are never closed.")
     GroupLabel("Links")
     Group {
         ToggleRow("Open Links in Other Apps", "Hand mailto:, tel: and app links to the matching app", st.externalApps) { st.updateExternalApps(it); applyAll(model, st) }
