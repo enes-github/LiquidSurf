@@ -36,7 +36,7 @@ internal fun ColumnScope.PrivacyReportPage() {
     val c = AppTheme.colors
     val lang = LocalLang.current
     val r = remember { PrivacyStats.report() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(c.fill).padding(14.dp)) {
             androidx.compose.material3.Text(grouped(r.thisWeek), style = AppTheme.type.title1.copy(fontWeight = FontWeight.Bold), color = c.label)
             Text("blocked this week", style = AppTheme.type.caption, color = c.secondaryLabel)

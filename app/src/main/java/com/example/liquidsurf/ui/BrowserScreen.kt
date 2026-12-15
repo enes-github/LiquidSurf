@@ -295,6 +295,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var noteFor by remember { mutableStateOf<Pair<com.example.liquidsurf.web.HighlightJs.Selection?, String?>?>(null) }
     var popSize by remember { mutableStateOf(0f to 0f) }
     LaunchedEffect(tab?.tappedMark) { if (tab?.tappedMark != null) { kotlinx.coroutines.delay(8000); tab.tappedMark = null } }
+    // Back closes a tapped highlight's options (it doesn't leave the page).
+    BackHandler(enabled = tab?.tappedMark != null) { tab?.tappedMark = null }
     // Reader: its look (Aa sheet) laid over the article whenever it changes.
     var readerSheetOpen by remember { mutableStateOf(false) }
     val readerDark = AppTheme.colors.isDark
