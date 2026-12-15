@@ -354,6 +354,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         BlobDownload.prepare(webView)
         PageCleaner.prepare(webView)
         Extensions.prepare(webView, incognito)
+        // Remembers the site's media buttons (navigator.mediaSession handlers) for the notification.
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(webView, MediaInfos.HOOK, setOf("*")) }
         // Highlights (never in private tabs): the page says what is selected and which highlight was tapped.
         if (!incognito) runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {

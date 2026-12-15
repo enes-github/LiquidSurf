@@ -38,6 +38,8 @@ object WebHostBridge {
     var pipAction: ((String) -> Unit)? = null
     /** Play again (the media notification's Play, the lock screen, headphones). */
     var resumeMedia: (() -> Unit)? = null
+    /** A media button (notification, lock screen, headset): the site's own handler, else the fallback. */
+    var mediaAction: ((String, Float) -> Unit)? = null
     /** A page wants its media kept playing when the app is left, and its title for the notification. */
     var keepPlayingTitle: (() -> String?)? = null
 

@@ -320,6 +320,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     t.pageMedia = m.copy(rate = keep)
                 } else if (m != t.pageMedia) t.pageMedia = m
             }
+            // What is playing, for the notification, lock screen and picture-in-picture (the site's own info first).
+            t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaInfos.READ) { raw ->
+                val info = com.example.liquidsurf.web.MediaInfos.choose(raw, t.incognito)
+                com.example.liquidsurf.web.MediaKeepAliveService.update(info?.takeIf { it.duration > 0f || it.playing || t.pageMedia != null })
+            }
             // Picture-in-picture: the page's main playing video, its shape and where it is on screen.
             if (!WebHostBridge_inPip()) t.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.STATE) { raw ->
                 val parsed = com.example.liquidsurf.web.Pip.parse(raw)

@@ -157,7 +157,8 @@ class MainActivity : ComponentActivity() {
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         // A page set to keep playing counts even between two sounds (it is told it is still on screen).
         val keep = WebHostBridge.keepPlayingTitle?.invoke()
-        if ((am.isMusicActive || keep != null) && !isInPictureInPictureMode) {
+        // (In picture-in-picture too: the session gives the window and the lock screen what is playing.)
+        if (am.isMusicActive || keep != null) {
             com.example.liquidsurf.web.MediaKeepAliveService.start(this, keep)
         }
     }
@@ -407,7 +408,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         WebHostBridge.keepPlayingTitle = { model.tabs.firstOrNull { it.keepPlaying }?.let { it.title.ifBlank { it.url } } }
-                        onDispose { WebHostBridge.pauseMedia = null; WebHostBridge.resumeMedia = null; WebHostBridge.keepPlayingTitle = null }
+                        WebHostBridge.mediaAction = { action, seek ->
+                            (model.tabs.firstOrNull { it.keepPlaying } ?: model.current)?.let { t ->
+                                t.webView.post { t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaInfos.actionJs(action, seek), null) }
+                            }
+                        }
+                        onDispose { WebHostBridge.mediaAction = null; WebHostBridge.pauseMedia = null; WebHostBridge.resumeMedia = null; WebHostBridge.keepPlayingTitle = null }
                     }
                     // Private tabs: keep them out of screenshots and the recent-apps preview.
                     val secure = settings.privateSecure &&
