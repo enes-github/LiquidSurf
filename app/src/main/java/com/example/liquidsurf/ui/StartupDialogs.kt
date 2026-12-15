@@ -93,7 +93,7 @@ fun StartupDialogs(model: BrowserModel) {
 }
 
 /** Raise this, and rewrite the dialog below, with each update that has something to show. */
-private const val NEWS_VERSION = "2.0.0"
+internal const val NEWS_VERSION = "2.0.0"
 
 @Composable
 private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {

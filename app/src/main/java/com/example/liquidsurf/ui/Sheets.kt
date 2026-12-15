@@ -125,12 +125,41 @@ fun PickRow(options: List<Pair<String, String>>, selected: String, onPick: (Stri
 @Composable
 fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier, singleLine: Boolean = false) {
     val words = I18n.tr(text, LocalLang.current)
-    // [singleLine]: labels side by side stay on one line (shrunk to fit), so one wrapping label can't make the row uneven.
-    val lines = if (!singleLine && ' ' in words.trim()) 2 else 1
+    val look = style.copy(color = color, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    if (singleLine) {
+        // Labels side by side stay on one line where they can, so one wrapping label doesn't make the row uneven:
+        // measured, and made smaller (to 10sp) until they fit. Where even that is too wide (large text, or "Nueva
+        // pestaña" in a narrow menu) a label of several words goes on two lines, sized so its longest word fits;
+        // nothing is drawn past its box. (Auto-size never shrank them inside the menu's row.)
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val room = constraints.maxWidth
+            val fit = androidx.compose.runtime.remember(words, room, look) {
+                fun width(t: String, sp: Float) = measurer.measure(t, look.copy(fontSize = sp.sp), maxLines = 1, softWrap = false).size.width
+                var sp = look.fontSize.value
+                while (sp > 10f && width(words, sp) > room) sp -= 0.5f
+                if (width(words, sp) <= room || ' ' !in words.trim()) {
+                    while (sp > 8f && width(words, sp) > room) sp -= 0.5f
+                    sp to 1
+                } else {
+                    val longest = words.trim().split(' ').filter { it.isNotEmpty() }
+                    var two = look.fontSize.value
+                    while (two > 8f && longest.any { width(it, two) > room }) two -= 0.5f
+                    two to 2
+                }
+            }
+            androidx.compose.foundation.text.BasicText(
+                words, Modifier.fillMaxWidth(), style = look.copy(fontSize = fit.first.sp, lineHeight = (fit.first * 1.2f).sp),
+                maxLines = fit.second, softWrap = fit.second > 1,
+            )
+        }
+        return
+    }
+    val lines = if (' ' in words.trim()) 2 else 1
     androidx.compose.foundation.text.BasicText(
         words,
         modifier = modifier,
-        style = style.copy(color = color, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+        style = look,
         maxLines = lines,
         softWrap = lines > 1,
         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),

@@ -27,7 +27,7 @@ object Harness {
         com.example.liquidsurf.data.HistoryDb.of(context).replace(emptyList(), wait = true)
         context.getSharedPreferences("liquidsurf", Context.MODE_PRIVATE).edit().apply {
             putBoolean("tour2", true)
-            putString("newsSeen", "1.5.0")
+            putString("newsSeen", com.example.liquidsurf.ui.NEWS_VERSION)   // What's New already seen: it would cover every screen
             putBoolean("autoUpdateCheck", false)
             putBoolean("usageData", false)
             putInt("appLanguage", 1) // English, so tests read the same everywhere

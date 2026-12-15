@@ -39,8 +39,11 @@ object UpdateManager {
 
     var state by mutableStateOf<UpdateState>(UpdateState.Idle)
 
-    fun currentVersion(context: Context): String =
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
+    /** Tests only: the version to compare releases with, so the alert can be tested whatever the newest release is. */
+    @androidx.annotation.VisibleForTesting @Volatile var versionForTests: String? = null
+
+    fun currentVersion(context: Context): String = versionForTests
+        ?: runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
 
     /** True when [remote] (e.g. "v1.2.0") is a higher version than [local] ("1.1.0"). */
     fun isNewer(remote: String, local: String): Boolean {

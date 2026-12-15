@@ -113,7 +113,8 @@ class ScreensTest {
     @Test fun settingsLanguage() = page("lang", "Deutsch", "Türkçe")
     @Test fun settingsData() = page("data")
     @Test fun settingsAdvanced() = page("advanced")
-    @Test fun settingsAbout() = page("about", "1.5.0")
+    // The version the app reports, not a number written here (it said 1.5.0 long after 1.6.0 and 2.0.0 came out).
+    @Test fun settingsAbout() = page("about", Harness.context.packageManager.getPackageInfo(Harness.context.packageName, 0).versionName!!)
 
     @Test fun searchEngineCanBeChosen() {
         host { SettingsScreen(backProgress = { 0f }, model = model, page = "search", onPage = {}, onDownloads = {}, onDismiss = {}) }
@@ -131,9 +132,11 @@ class ScreensTest {
                 onLibrary = {}, onDownloads = {}, onFind = { found = true }, onSiteSettings = {}, onRecent = {},
             )
         }
-        shows("New Tab"); shows("Find on Page"); shows("Settings")
+        // On the Start Page the menu has no page actions (2.0.0): load a page first, then they are offered.
+        shows("New Tab"); shows("Settings")
         ui.runOnUiThread { model.current!!.load("https://menu.example/") ; bookmarkedUrl = model.current!!.url }
         settle()
+        shows("Find on Page")
         click("Add Bookmark")
         assertTrue(store.library.isBookmarked(bookmarkedUrl))
         click("Find on Page")
@@ -213,7 +216,8 @@ class ScreensTest {
     @Test fun welcomeTourWalksThroughEveryPage() {
         var done = false
         host { WelcomeTour { done = true } }
-        val pages = listOf("Make it yours", "Your Start Page", "Search and privacy", "Getting around", "What's inside", "Your account", "You're all set")
+        val pages = listOf("Make it yours", "Your toolbar", "Your Start Page", "Search and privacy", "Getting around",
+            "New: tabs and sites", "New: reading and watching", "What's inside", "Your account", "You're all set")
         pages.forEachIndexed { i, title ->
             click(if (i == pages.lastIndex) "Not Now" else "Next")
             shows(title)
@@ -229,7 +233,8 @@ class ScreensTest {
     @Test fun clearDataSaysWhatItClearsAndAsksWhereWhenSignedIn() {
         var everywhere: Boolean? = null
         host(signedIn = true) { com.example.liquidsurf.ui.ClearDataDialog(onDismiss = {}, onClear = { _, _, _, _, all -> everywhere = all }) }
-        shows("The time range applies to history")
+        // A time range is chosen by default: cookies go only for the sites visited in it, and it says so.
+        shows("Cookies are removed for the sites you visited in this time range")
         shows("Clear history from")
         Harness.shot("clear-data")
         click("Clear")

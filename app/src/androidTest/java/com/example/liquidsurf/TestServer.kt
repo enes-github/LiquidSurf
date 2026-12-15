@@ -67,6 +67,7 @@ class TestServer : AutoCloseable {
             path == "/tiny.bin" -> reply(byteArrayOf(1, 2, 3), "application/octet-stream", extra = "Content-Disposition: attachment; filename=tiny.bin\r\n")
             path == "/away" -> reply(ByteArray(0), status = "302 Found", extra = "Location: http://localhost:$port/landed\r\n")
             path == "/landed" -> reply(byteArrayOf(9), "application/octet-stream")
+            path == "/setprivate" -> reply("<html><head><title>SetPrivate</title></head><body>x</body></html>".toByteArray(), extra = "Set-Cookie: priv=1; Path=/\r\n")
             path == "/setcookie" -> reply("<html><head><title>Set</title></head><body>x</body></html>".toByteArray(), extra = "Set-Cookie: who=normal; Path=/\r\n")
             path.startsWith("/who") -> reply("<html><head><title>Who</title></head><body>x</body></html>".toByteArray())
             path == "/blob" -> reply(("<html><head><title>Blob</title></head><body><script>setTimeout(function(){" +

@@ -79,14 +79,19 @@ class RecommendationsTest {
 
     @Test fun privateTabsHaveTheirOwnCookies() {
         assertTrue("this WebView supports separate profiles", main { PrivateProfile.supported })
+        // Other test classes leave cookies for 127.0.0.1 (cookies ignore the port): start from none.
+        main { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+        settle(500)
         val normal = main { model.newTab(url = server.base + "/setcookie") }
         assertTrue(until { normal.title == "Set" })
-        val private = main { model.newTab(url = server.base + "/who-private", incognito = true) }
+        val private = main { model.newTab(url = server.base + "/setprivate", incognito = true) }
+        assertTrue(until { private.title == "SetPrivate" })
+        main { private.load(server.base + "/who-private") }
         assertTrue(until { private.title == "Who" })
-        assertNull("a private tab must not send your cookies", server.cookies["/who-private"])
+        assertEquals("a private tab sends only its own cookies, never yours", "priv=1", server.cookies["/who-private"])
         val again = main { model.newTab(url = server.base + "/who-normal") }
         assertTrue(until { again.title == "Who" })
-        assertEquals("who=normal", server.cookies["/who-normal"])
+        assertEquals("a private tab's cookie never reaches a normal tab", "who=normal", server.cookies["/who-normal"])
     }
 
     @Test fun theNextPrivateSessionStartsEmpty() {

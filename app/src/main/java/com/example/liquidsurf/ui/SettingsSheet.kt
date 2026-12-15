@@ -403,9 +403,17 @@ internal fun SettingsPage(title: String, onBack: () -> Unit, onDone: () -> Unit,
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, I18n.fmt("Back to {page}", LocalLang.current, "page" to I18n.tr(backLabel, LocalLang.current)), tint = c.accent, modifier = Modifier.size(28.dp))
             }
             Spacer(Modifier.width(12.dp))
-            Text(
-                title, style = AppTheme.type.largeTitle, color = c.label, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            // Long titles (Turkish, German, Spanish) never end in "…": one line, shrinking to 24sp if it must; if even that
+            // doesn't fit, two lines (whole words).
+            val words = I18n.tr(title, LocalLang.current)
+            var twoLines by remember(words) { mutableStateOf(false) }
+            val big = AppTheme.type.largeTitle
+            androidx.compose.foundation.text.BasicText(
+                words, style = big.copy(color = c.label), maxLines = if (twoLines) 2 else 1, softWrap = true,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = if (twoLines) 20.sp else 24.sp, maxFontSize = big.fontSize, stepSize = 1.sp,
+                ),
+                onTextLayout = { if (!twoLines && it.hasVisualOverflow) twoLines = true },
                 modifier = Modifier.weight(1f).graphicsLayer {
                     val k = headerCollapse(scroll.value.toFloat(), with(density) { 80.dp.toPx() })
                     val sc = 1f - 0.4f * k
