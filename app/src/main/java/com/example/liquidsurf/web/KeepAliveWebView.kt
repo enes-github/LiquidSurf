@@ -12,6 +12,19 @@ import android.webkit.WebView
 class KeepAliveWebView(context: Context) : WebView(context) {
     @Volatile var keepAlive = false
 
+    /** A finger is on the page (the bar waits for it to lift before settling). */
+    @Volatile var touching = false
+    /** Told when a finger goes down (true) and when the last one lifts (false). */
+    var onTouchState: ((Boolean) -> Unit)? = null
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { touching = true; onTouchState?.invoke(true) }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { touching = false; onTouchState?.invoke(false) }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(keptVisibility(visibility, keepAlive))
     }

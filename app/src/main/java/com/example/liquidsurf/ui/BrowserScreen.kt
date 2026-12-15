@@ -621,6 +621,32 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
     // Scroll direction with hysteresis, so the bar doesn't jitter between states.
     val scrollAcc = remember { floatArrayOf(0f) }
+    // Scrolls move the bar only past a small dead zone, and a finger's wobble back doesn't count (both looks).
+    val scrollGate = remember(density) { ScrollGate(threshold = with(density) { 12.dp.toPx() }, jitter = with(density) { 6.dp.toPx() }) }
+    // The page's recent speed (px/ms, positive = down) and when it last moved: docked bars settle the way a quick scroll went.
+    val scrollSpeed = remember { floatArrayOf(0f, 0f) }
+    /** Docked bars go to an end, smoothly: the way a quick scroll went, else the nearer one (see dockSettleBy). */
+    suspend fun settleDock() {
+        val recent = SystemClock.uptimeMillis() - scrollSpeed[1] < 220f
+        val target = dockSettleBy(dock.value, if (recent) scrollSpeed[0] else 0f, fling = with(density) { 0.25.dp.toPx() })
+        dock.animateTo(target, spring(dampingRatio = 1f, stiffness = 320f))
+        dockSettled = target
+        minimized = target >= 1f
+    }
+    // A finger down starts the dead zone afresh and stops a settle in progress (the finger has the bar); when it
+    // lifts, docked bars settle unless a fling carries the page on (its scrolling settles them when it ends).
+    val touchTab = model.current
+    androidx.compose.runtime.DisposableEffect(touchTab) {
+        val wv = touchTab?.webView as? com.example.liquidsurf.web.KeepAliveWebView
+        wv?.onTouchState = { down ->
+            if (down) { scrollGate.reset(); if (plan.docked) dockSettleJob?.cancel() }
+            else if (plan.docked && !homeMode) {
+                dockSettleJob?.cancel()
+                dockSettleJob = dockScope.launch { kotlinx.coroutines.delay(140); settleDock() }
+            }
+        }
+        onDispose { wv?.onTouchState = null }
+    }
     // The back / forward swipe (NavSwipe).
     val navSwipe = remember { NavSwipeState() }
     // The tab's page count and the time when a swipe landed (its picture waits for the next page to show).
@@ -1005,31 +1031,35 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 scrollPulse.tryEmit(Unit)
                                 lastActive[0] = SystemClock.uptimeMillis()
                                 if (SystemClock.uptimeMillis() - lastSwitch[0] < 900) return@WebViewHost
-                                // Docked: the bars move with the page, in proportion, and settle once it stops.
+                                val nowMs = SystemClock.uptimeMillis().toFloat()
+                                val dt = (nowMs - scrollSpeed[1]).coerceAtLeast(1f)
+                                scrollSpeed[0] = if (dt > 100f) dy / dt else scrollSpeed[0] * 0.6f + (dy / dt) * 0.4f
+                                scrollSpeed[1] = nowMs
+                                val passed = if (atTop) 0f else scrollGate.feed(dy.toFloat())
+                                // Docked: the bars move with the page, in proportion (past the dead zone), and settle
+                                // once the finger is up and the page has stopped.
                                 if (plan.docked && !homeMode && store.settings.hideBarOnScroll && !model.locked) {
                                     val range = maxOf(chromeBottomH, if (plan.top) chromeTopPx else 0).toFloat()
                                     dockSettleJob?.cancel()
                                     if (dy != 0) dockLastDy[0] = dy.toFloat()
-                                    val next = dockFollow(dock.value, dy.toFloat(), range, atTop)
-                                    dockScope.launch { dock.snapTo(next) }
+                                    if (atTop || passed != 0f) {
+                                        val next = dockFollow(dock.value, passed, range, atTop)
+                                        dockScope.launch { dock.snapTo(next) }
+                                    }
                                     dockSettleJob = dockScope.launch {
                                         kotlinx.coroutines.delay(140)
-                                        val target = dockSettle(dock.value, dockLastDy[0])
-                                        dock.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 420f))
-                                        dockSettled = target
-                                        minimized = target >= 1f
+                                        // Still holding the page: it settles when the finger lifts (onTouchState).
+                                        if ((tab?.webView as? com.example.liquidsurf.web.KeepAliveWebView)?.touching == true) return@launch
+                                        settleDock()
                                     }
                                     return@WebViewHost
                                 }
-                                // Reset the accumulator when direction flips.
-                                if (dy != 0 && (dy > 0) != (scrollAcc[0] > 0f)) scrollAcc[0] = 0f
-                                scrollAcc[0] += dy
                                 when {
-                                    // The slim bar opens only when tapped; scrolling down folds it again.
-                                    slimNow.value -> if (scrollAcc[0] > 48f) minimized = true
                                     atTop -> minimized = false
-                                    scrollAcc[0] > 48f -> if (store.settings.hideBarOnScroll) minimized = true
-                                    scrollAcc[0] < -32f -> minimized = false
+                                    // The slim bar opens only when tapped; scrolling down folds it again.
+                                    slimNow.value -> if (passed > 0f) minimized = true
+                                    passed > 0f -> if (store.settings.hideBarOnScroll) minimized = true
+                                    passed < 0f -> minimized = false
                                 }
                             },
                             // Start below the status bar so the top of a page is never hidden under it. The room for

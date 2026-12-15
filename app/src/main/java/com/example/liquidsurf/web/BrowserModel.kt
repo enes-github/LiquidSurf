@@ -744,12 +744,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun injectInset() {
         val px = WebPrefs.bottomInsetDp.toInt()
         if (px <= 0 || url.isBlank()) return
-        webView.evaluateJavascript(
-            "(function(){try{var s=document.getElementById('ls-inset');if(!s){s=document.createElement('style');" +
-                "s.id='ls-inset';(document.head||document.documentElement).appendChild(s);}" +
-                "s.textContent='html::after{content:\"\";display:block;height:${px}px;pointer-events:none}';}catch(e){}})();",
-            null,
-        )
+        webView.evaluateJavascript(insetScript(px), null)
     }
 
     /** Push the current global [WebPrefs] (JS, zoom, images, media, cookies…) onto this WebView. */
@@ -2142,3 +2137,32 @@ class BlockedCounter {
     @Synchronized fun on(onHost: String?): Int = if (onHost?.lowercase()?.removePrefix("www.") == host) n else 0
 }
 
+/**
+ * Room for the floating bar below a page's last line: a blank element at the end of the body, in the flow after the
+ * real last line. (A spacer after the html box is not enough: pages that make html and body one screen tall and let
+ * the content overflow, as Wikipedia's mobile pages do, would put it in the middle of the content.) Pages whose own
+ * box scrolls get the same room at the end of that box. Checked again after the page settles; nothing changes while
+ * the bar folds, so the page never reflows during the animation.
+ */
+internal fun insetScript(px: Int): String =
+    "(function(){try{var d=document,s=d.getElementById('ls-inset');if(!s){s=d.createElement('style');s.id='ls-inset';" +
+        "(d.head||d.documentElement).appendChild(s);}" +
+        "s.textContent='ls-inset{display:block!important;flex:none!important;height:${px}px!important;margin:0!important;padding:0!important;border:0!important;pointer-events:none!important;visibility:hidden!important;grid-column:1/-1}" +
+        "[data-ls-inset]::after{content:\"\";display:block;flex:none;height:${px}px;pointer-events:none}';" +
+        // The spacer goes where the content really ends: down from the body, into the child whose content reaches the
+        // page's end, while the box it is in ends sooner (a one-screen-tall wrapper the content overflows).
+        "function bot(c){var r=c.getBoundingClientRect();return r.top+scrollY+Math.max(r.height,c.scrollHeight);}" +
+        "function mark(){var b=d.body;if(!b)return;var e=d.querySelector('ls-inset');" +
+        "if(!e){e=d.createElement('ls-inset');e.setAttribute('aria-hidden','true');}if(e.parentNode)e.parentNode.removeChild(e);" +
+        "var end=(d.scrollingElement||d.documentElement).scrollHeight,n=b;" +
+        "for(var k=0;k<30;k++){var nr=n.getBoundingClientRect();if(nr.bottom+scrollY>=end-2)break;var o=getComputedStyle(n).overflowY;if(n!==b&&(o=='auto'||o=='scroll'||o=='hidden'))break;" +
+        "var pick=null,pb=0;for(var j=0;j<n.children.length;j++){var c=n.children[j];var p=getComputedStyle(c).position;if(p=='fixed'||p=='sticky')continue;var cb=bot(c);if(cb>pb){pb=cb;pick=c;}}" +
+        "if(!pick||pb<end-2)break;n=pick;}" +
+        "n.appendChild(e);" +
+        "var r=d.scrollingElement||d.documentElement;var best=null;if(r.scrollHeight<=r.clientHeight+2){var area=0,all=b.querySelectorAll('*');" +
+        "for(var i=0;i<all.length&&i<4000;i++){var c=all[i];var o=getComputedStyle(c).overflowY;" +
+        "if((o=='auto'||o=='scroll')&&c.scrollHeight>c.clientHeight+2&&c.clientHeight>innerHeight*0.6){var a=c.clientWidth*c.clientHeight;if(a>area){area=a;best=c;}}}}" +
+        "var old=d.querySelector('[data-ls-inset]');if(old&&old!==best)old.removeAttribute('data-ls-inset');" +
+        "if(best)best.setAttribute('data-ls-inset','');}" +
+        "mark();if(!window.__lsInset){window.__lsInset=1;setTimeout(mark,1200);setTimeout(mark,4000);addEventListener('load',mark);}" +
+        "}catch(e){}})();"

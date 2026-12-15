@@ -193,3 +193,50 @@ fun collapseDelay(
     val wait = seconds.coerceAtLeast(0) * 1000L
     return if (openedByTap) maxOf(3500L, wait) else wait
 }
+
+/**
+ * Lets a scroll move the bar only once it has gone [threshold] px one way: tiny moves do nothing, and a short move back
+ * (under [jitter] px, a finger's wobble) neither moves the bar nor starts the count again. [feed] returns the part of
+ * each scroll step that passes (0 while inside the dead zone).
+ */
+class ScrollGate(private val threshold: Float, private val jitter: Float) {
+    private var dir = 0
+    private var acc = 0f
+    private var back = 0f
+
+    fun reset() { dir = 0; acc = 0f; back = 0f }
+
+    fun feed(dy: Float): Float {
+        if (dy == 0f || dy.isNaN()) return 0f
+        val s = if (dy > 0f) 1 else -1
+        val step = kotlin.math.abs(dy)
+        if (s != dir) {
+            back += step
+            if (dir != 0 && back < jitter) return 0f
+            // A real change of direction: the count starts again with what has gone this way.
+            dir = s; val moved = back; back = 0f; acc = 0f
+            return s * pass(moved)
+        }
+        back = 0f
+        return s * pass(step)
+    }
+
+    private fun pass(step: Float): Float {
+        val before = acc
+        acc += step
+        return maxOf(0f, acc - threshold) - maxOf(0f, before - threshold)
+    }
+}
+
+/**
+ * Where docked bars settle once the finger is up and the page has stopped: the way a quick scroll was going (faster
+ * than [fling] px/ms, positive = down, hiding), else whichever end is nearer. No dependence on the past, so it can't
+ * swing back and forth near the middle.
+ */
+fun dockSettleBy(offset: Float, velocity: Float, fling: Float): Float = when {
+    offset <= 0f -> 0f
+    offset >= 1f -> 1f
+    velocity > fling -> 1f
+    velocity < -fling -> 0f
+    else -> if (offset >= 0.5f) 1f else 0f
+}

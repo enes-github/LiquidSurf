@@ -56,8 +56,8 @@ fun SiteIcon(url: String, modifier: Modifier = Modifier, corner: Dp = 10.dp, fet
         val inky = remember(icon) { icon?.let { isInkOnClear(it) } ?: false }
         Box(
             modifier.clip(CircleShape)
-                .background(if (inky) Color.White else softFill(dark))
-                .border(0.75.dp, softEdge(dark), CircleShape),
+                .background(if (inky) Color.White else (LocalStartTint.current?.fill ?: softFill(dark)))
+                .border(0.75.dp, (LocalStartTint.current?.edge ?: softEdge(dark)), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = icon
