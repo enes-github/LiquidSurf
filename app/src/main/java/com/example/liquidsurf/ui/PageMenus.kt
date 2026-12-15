@@ -83,14 +83,22 @@ fun linkActions(tab: BrowserTab?, model: BrowserModel, link: String?, library: L
 
 /** Touch and hold on the address bar, or on Back / Forward. */
 @Composable
-fun HoldMenu(what: String, tab: BrowserTab, openUrl: (String) -> Unit, onDismiss: () -> Unit) {
+fun HoldMenu(what: String, tab: BrowserTab, openUrl: (String) -> Unit, top: androidx.compose.ui.unit.Dp? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val actions = remember(what, tab) {
         if (what == "address") {
-            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+            // Only whether there is text: reading it now would show Android's "pasted from your clipboard" notice
+            // every time the bar is held. It is read when Paste and Go is tapped.
+            val cm = context.getSystemService(ClipboardManager::class.java)
+            val hasText = cm?.hasPrimaryClip() == true && cm.primaryClipDescription?.let {
+                it.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN) || it.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_HTML) ||
+                    it.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_URILIST)
+            } == true
             buildList {
                 if (!tab.isBlank) add(SheetAction("Copy Link", Icons.Rounded.ContentCopy) { copyText(context, LinkCleaner.cleanIfEnabled(tab.url)) })
-                if (clip.isNotEmpty()) add(SheetAction("Paste and Go", Icons.Rounded.ContentPaste) { openUrl(clip) })
+                if (hasText) add(SheetAction("Paste and Go", Icons.Rounded.ContentPaste) {
+                    cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(openUrl)
+                })
                 if (!tab.isBlank) add(SheetAction("Share…", Icons.Rounded.IosShare) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, LinkCleaner.cleanIfEnabled(tab.url))
                     context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -103,7 +111,7 @@ fun HoldMenu(what: String, tab: BrowserTab, openUrl: (String) -> Unit, onDismiss
     if (actions.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
     } else {
-        ActionSheet(if (what == "address" && !tab.isBlank) tab.url else null, actions, onDismiss)
+        ActionSheet(if (what == "address" && !tab.isBlank) tab.url else null, actions, top = top, onDismiss = onDismiss)
     }
 }
 

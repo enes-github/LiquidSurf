@@ -424,7 +424,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val handleShown = remember { androidx.compose.runtime.derivedStateOf { hideP.value > 0.02f } }
     LaunchedEffect(homeMode, tab?.id, findOpen) { if (homeMode || findOpen) chromeHidden = false }
     LaunchedEffect(barIsHidden) { if (!barIsHidden) chromeHidden = false }
-    BackHandler(enabled = barIsHidden) { chromeHidden = false }
+    // (Back while the bar is hidden: registered further down, after the page's own Back, so it is asked first.)
     // How far the bar is in its Start Page form (0 = the address pill in the navbar, 1 = the page's search bar).
     // Outside a swipe it springs to the page in front. During a tab swipe it follows the swipe itself: half way to
     // a Start Page tab, the bar is half way through the morph; cancelling morphs it back. When a switch lands, the
@@ -710,11 +710,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
             // The margin behind the slim bar takes the site's own background: steady, unlike the screen's pixels.
             // With the address bar on top, the area behind it takes the colour of the page's top (its header).
-            if (plan.top) t.webView.evaluateJavascript(TOP_COLOR_JS) { r ->
-                com.example.liquidsurf.web.parseCssColor(r).let { if (it != t.topColor) t.topColor = it }
+            // (A page the engine darkens says "auto:" before its colour, which is then darkened to match the screen.)
+            if (plan.top) t.webView.evaluateJavascript(AUTO_PREFIX + TOP_COLOR_JS) { r ->
+                com.example.liquidsurf.web.DarkColors.read(r).let { if (it != t.topColor) t.topColor = it }
             }
-            if (pinnedBottom) t.webView.evaluateJavascript(PAGE_COLOR_JS) { r ->
-                com.example.liquidsurf.web.parseCssColor(r)?.let { t.pageColor = it }
+            if (pinnedBottom) t.webView.evaluateJavascript(AUTO_PREFIX + PAGE_COLOR_JS) { r ->
+                com.example.liquidsurf.web.DarkColors.read(r)?.let { t.pageColor = it }
             }
             kotlinx.coroutines.delay(800L)
         }
@@ -1300,6 +1301,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onHideItems = { hidingOn = true },
                     onMediaControls = { mediaOpen = true },
                     onReport = { settingsPage = "report"; settingsOpen = true },
+                    top = if (plan.top) with(density) { chromeTopPx.toDp() } else null,
                 )
             }
         }
@@ -1447,7 +1449,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     }
                     held = null
                 }
-            } else HoldMenu(what, page, openUrl = ::openUrl) { held = null }
+            } else HoldMenu(what, page, openUrl = ::openUrl,
+                // The address bar held at the top: its sheet comes down from under it (Back / Forward stay at the bottom).
+                top = if (plan.top && what == "address") with(density) { chromeTopPx.toDp() } else null) { held = null }
         }
         preview?.let { (address, private) ->
             LinkPreview(address, private, onOpen = { preview = null; model.newTab(url = address, select = true, incognito = private) }) { preview = null }
@@ -1741,6 +1745,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val homeEditing by remember { androidx.compose.runtime.derivedStateOf { feed.editing } }
     BackHandler(enabled = homeEditing && tab?.isBlank == true && !feedOpen && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { feed.editBackRequest++ }
     // Locked to a tab: Back only goes back in the page; it never leaves it.
+    // Back while the bar is slid away brings it back first (it is registered last, so it is asked before going back
+    // a page or leaving the app); menus and sheets over it still close first.
+    BackHandler(enabled = barIsHidden && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { chromeHidden = false }
     BackHandler(enabled = model.locked) { model.current?.takeIf { it.webView.canGoBack() }?.webView?.goBack() }
     // First launch (and "Welcome Tour" in Settings → Help): a walkthrough of the app and its gestures.
     if (!store.settings.onboarded) WelcomeTour { store.settings.updateOnboarded(true) }
@@ -2011,12 +2018,18 @@ private const val TOP_COLOR_JS = """
 (function(){try{
  var m=document.querySelector('meta[name=theme-color]');
  var e=document.elementFromPoint(window.innerWidth/2,2);
- while(e&&e!==document.documentElement){var v=getComputedStyle(e).backgroundColor;
-  if(v&&v!=='transparent'&&!/rgba\([^)]*,\s*0\)$/.test(v))return v; e=e.parentElement;}
+ var ok=function(v){return v&&v!=='transparent'&&!/rgba\([^)]*,\s*0\)$/.test(v);};
+ // Up to and including the page itself: dark themes often paint only <html> (Wikipedia), and its theme-color
+ // is then still the light one.
+ while(e){var v=getComputedStyle(e).backgroundColor; if(ok(v))return v; e=e.parentElement;}
+ var b=document.body&&getComputedStyle(document.body).backgroundColor; if(ok(b))return b;
  if(m&&m.content)return m.content;
- var b=getComputedStyle(document.body).backgroundColor; return b||'';
+ return '';
 }catch(x){return ''}})()
 """
+
+/** Prefixes a colour script's answer with "auto:" when the engine darkens the page (see DarkColors). */
+private const val AUTO_PREFIX = "(" + com.example.liquidsurf.web.DarkColors.AUTO_JS + "?'auto:':'')+"
 
 private const val PAGE_COLOR_JS = """
 (function(){try{

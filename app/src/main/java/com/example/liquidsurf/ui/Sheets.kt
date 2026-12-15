@@ -33,7 +33,7 @@ class SheetAction(val label: String, val icon: ImageVector, val danger: Boolean 
 
 /** A card that rises from the bottom with a list of things to do. Used by the touch-and-hold menus. */
 @Composable
-fun ActionSheet(title: String?, actions: List<SheetAction>, onDismiss: () -> Unit) {
+fun ActionSheet(title: String?, actions: List<SheetAction>, top: androidx.compose.ui.unit.Dp? = null, onDismiss: () -> Unit) {
     val c = AppTheme.colors
     BackHandler(onBack = onDismiss)
     val rise = remember { Animatable(0f) }
@@ -41,11 +41,12 @@ fun ActionSheet(title: String?, actions: List<SheetAction>, onDismiss: () -> Uni
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (c.isDark) 0.4f else 0.22f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
+        // Held from a bar at the top: the sheet comes down from under that bar instead of up from the bottom.
+        contentAlignment = if (top != null) Alignment.TopCenter else Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 14.dp).fillMaxWidth()
-                .graphicsLayer { translationY = (1f - rise.value) * 120f; alpha = rise.value.coerceIn(0f, 1f) }
+            (if (top != null) Modifier.padding(top = top) else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 14.dp).fillMaxWidth()
+                .graphicsLayer { translationY = (1f - rise.value) * (if (top != null) -120f else 120f); alpha = rise.value.coerceIn(0f, 1f) }
                 .clip(RoundedCornerShape(24.dp)).background(c.elevated)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .heightIn(max = 520.dp).verticalScroll(rememberScrollState()),

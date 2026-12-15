@@ -715,10 +715,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     private fun readThemeColor(view: WebView) {
+        // A page the engine darkens keeps its light theme colour: darkened here to match (see DarkColors).
         view.evaluateJavascript(
             "(function(){try{var m=document.querySelector('meta[name=\"theme-color\"]');" +
-                "return m?m.content:'';}catch(e){return '';}})();",
-        ) { raw -> themeColor = parseCssColor(raw) }
+                "return m&&m.content?((" + DarkColors.AUTO_JS + ")?'auto:':'')+m.content:'';}catch(e){return '';}})();",
+        ) { raw -> themeColor = DarkColors.read(raw) }
         if (WebPrefs.forceZoom) view.evaluateJavascript(FORCE_ZOOM_JS, null)
     }
 

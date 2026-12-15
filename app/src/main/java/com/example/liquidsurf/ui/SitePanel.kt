@@ -1,5 +1,7 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,6 +89,8 @@ fun SitePanel(
     onMediaControls: () -> Unit = {},
     /** Settings → Privacy Report. */
     onReport: () -> Unit = {},
+    /** The address bar is at the top, this far down: the panel opens below it, out of the site icon. */
+    top: androidx.compose.ui.unit.Dp? = null,
 ) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
@@ -109,17 +113,20 @@ fun SitePanel(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
     ) {
         Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = BarMargin + OneLineBarHeight + 14.dp)
+            (if (top != null) Modifier.align(Alignment.TopCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 12.dp)
+            else Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, bottom = BarMargin + OneLineBarHeight + 14.dp))
                 .graphicsLayer {
-                    // Grows out of the site icon at the left of the address bar.
+                    // Grows out of the site icon at the left of the address bar (above it, or below it at the top).
                     val a = appear()
                     alpha = a; val s = 0.88f + 0.12f * a; scaleX = s; scaleY = s
-                    transformOrigin = TransformOrigin(0.12f, 1f)
+                    transformOrigin = TransformOrigin(0.12f, if (top != null) 0f else 1f)
                 }
                 .fillMaxWidth().clip(RoundedCornerShape(26.dp))
                 .liquidGlass(backdrop, chromeGlass(c.isDark).copy(blur = 16.dp), corner = 26.dp)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                // Scrolls when it is taller than the room it has (small screens, many extensions).
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
