@@ -253,6 +253,7 @@ internal fun BottomChrome(
     val style = if (plan.docked) vivid.copy(rim = 0f, sheen = 0f, edge = Color.Transparent) else vivid
 
     val docked = plan.docked
+    val circleAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     val showAddress = part != BarPart.BUTTONS
     // This part sits at the top of the screen (the address bar on top) or at the bottom.
     val atTop = part == BarPart.ADDRESS
@@ -304,7 +305,8 @@ internal fun BottomChrome(
                     }
                 }
             }
-            ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { onMenu() }
+            val menuAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+            Box(Modifier.anchorBounds(menuAt)) { ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { PopAnchors.menu = menuAt[0]; onMenu() } }
             // Docked, Tabs is a button in this row (no round glass button beside the bar).
             if (plan.tabsInButtonRow) TabsCountButton(model.tabs.size, tab.incognito, onClick = onOpenTabs, onLongClick = when (prefs.holdTabs) {
                 0 -> onNewTab
@@ -367,8 +369,9 @@ internal fun BottomChrome(
                                 }
                                 .clip(CircleShape)
                                 .liquidGlass(backdrop, style, flat = flat)
+                                .anchorBounds(circleAt)
                                 // On the Start Page (nothing to go back to) the same button is the menu.
-                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) onMenu() else tab.goBackSmart() },
+                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) { PopAnchors.menu = circleAt[0]; onMenu() } else tab.goBackSmart() },
                             contentAlignment = Alignment.Center,
                         ) {
                             // Back and ••• cross-fade in place with the bar's form (a swipe between a page and the Start Page).

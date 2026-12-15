@@ -1,0 +1,70 @@
+package com.example.liquidsurf.hostile
+
+import androidx.compose.ui.geometry.Rect
+import com.example.liquidsurf.ui.BarPlan
+import com.example.liquidsurf.ui.PopPlacement
+import com.example.liquidsurf.ui.barHidden
+import com.example.liquidsurf.ui.canSlideHide
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Next-5: the handle pill only when the bar is really hidden, and pop-ups that come out of their button. */
+class BarRulesTest {
+
+    private enum class Page { WEB, START, LOCKED, FIND }
+
+    /** Every look x position x tab bar x page: the pill (= really hidden) only floating, on a web page, when asked. */
+    @Test fun pill_only_when_really_hidden() {
+        for (look in 0..1) for (top in 0..1) for (tabBar in listOf(false, true)) for (below in 0..1) for (page in Page.values()) for (asked in listOf(false, true)) {
+            val plan = BarPlan.of(look, top, tabBar, below)
+            val home = page == Page.START; val locked = page == Page.LOCKED; val find = page == Page.FIND
+            val hidden = barHidden(asked, plan.docked, home, locked, find)
+            val expected = asked && look == 0 && page == Page.WEB
+            assertEquals("look=$look top=$top tabBar=$tabBar below=$below page=$page asked=$asked", expected, hidden)
+            // The gesture itself is only taken where it can hide, and never with the setting off.
+            assertEquals(look == 0 && page == Page.WEB, canSlideHide(plan.docked, home, locked, find, setting = true))
+            assertFalse(canSlideHide(plan.docked, home, locked, find, setting = false))
+        }
+    }
+
+    private val w = 1080f; private val h = 2400f; private val top = 70f; private val bottom = 60f
+
+    private fun place(r: Rect) = PopPlacement.of(r, w, h, top, bottom, gap = 27f, margin = 38f)
+
+    @Test fun menu_from_a_top_left_button_opens_down_on_the_left() {
+        val p = place(Rect(40f, 120f, 172f, 252f))     // the Start Page's ••• with the address bar on top
+        assertTrue(p.down); assertTrue(p.fromLeft)
+        assertEquals(279f, p.y, 0.01f); assertEquals(40f, p.x, 0.01f)
+        assertEquals(0f, p.originX, 0f); assertEquals(0f, p.originY, 0f)
+        assertEquals(h - bottom - 38f - 279f, p.room, 0.01f)
+    }
+
+    @Test fun menu_from_bottom_buttons_opens_up() {
+        val left = place(Rect(40f, 2150f, 172f, 2282f))
+        assertFalse(left.down); assertTrue(left.fromLeft); assertEquals(2123f, left.y, 0.01f); assertEquals(1f, left.originY, 0f)
+        val right = place(Rect(950f, 2200f, 1060f, 2300f))
+        assertFalse(right.down); assertFalse(right.fromLeft); assertEquals(1042f, right.x, 0.01f)     // kept off the edge
+        assertEquals(1f, right.originX, 0f)
+        assertEquals(2173f - top - 38f, right.room, 0.01f)
+    }
+
+    @Test fun menu_from_a_top_right_button_opens_down_on_the_right() {
+        val p = place(Rect(900f, 100f, 1040f, 220f))
+        assertTrue(p.down); assertFalse(p.fromLeft); assertEquals(1040f, p.x, 0.01f)
+    }
+
+    @Test fun unknown_or_odd_anchors_stay_on_screen() {
+        val none = place(Rect.Zero)
+        assertFalse(none.down); assertFalse(none.fromLeft); assertEquals(w - 38f, none.x, 0.01f)
+        // A button partly under the status bar: the card still starts below it.
+        val under = place(Rect(10f, -40f, 100f, 20f))
+        assertTrue(under.down); assertEquals(top + 38f, under.y, 0.01f); assertEquals(38f, under.x, 0.01f)
+        // A button below the screen (a bar sliding away): the card ends above the navigation bar.
+        val below = place(Rect(500f, 2390f, 580f, 2470f))
+        assertFalse(below.down); assertEquals(h - bottom - 38f, below.y, 0.01f)
+        for (r in listOf(Rect(0f, 0f, 1f, 1f), Rect(1079f, 2399f, 1080f, 2400f), Rect(0f, 1199f, 1080f, 1201f)))
+            assertTrue(place(r).room >= 0f)
+    }
+}

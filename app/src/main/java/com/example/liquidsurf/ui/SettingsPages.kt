@@ -501,8 +501,11 @@ internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
     GroupLabel("Gestures")
     Group {
         val onTop = st.barTop == 1
-        if (onTop) ToggleRow("Slide Up to Hide", "Drag the address bar up to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
-        else ToggleRow("Slide Down to Hide", "Drag the address bar down to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
+        // Docked bars slide away with the scroll instead: hiding by a slide isn't offered there.
+        val dockedLook = st.barLook == 1
+        val hideNote = if (dockedLook) "The docked toolbar slides away as you scroll" else null
+        if (onTop) ToggleRow("Slide Up to Hide", hideNote ?: "Drag the address bar up to hide the toolbar", st.barSwipeHide && !dockedLook, enabled = !dockedLook) { st.updateBarSwipeHide(it) }
+        else ToggleRow("Slide Down to Hide", hideNote ?: "Drag the address bar down to hide the toolbar", st.barSwipeHide && !dockedLook, enabled = !dockedLook) { st.updateBarSwipeHide(it) }
         RowDivider()
         ToggleRow("Swipe Address Bar to Switch Tabs", "Slide the address bar left or right", st.swipeAddressBar) { st.updateSwipeAddressBar(it) }
         RowDivider()

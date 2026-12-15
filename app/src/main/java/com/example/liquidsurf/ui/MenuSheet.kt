@@ -1,5 +1,6 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Star
@@ -195,26 +196,35 @@ internal fun MenuSheet(
                 onClick = onDismiss,
             ),
     ) {
-        // On the Start Page the menu comes out of the round ••• button on the left of its one-line bar; on web pages
-        // out of the toolbar's ••• on the right, as before.
-        val fromLeft = !hasPage
+        // The menu comes out of the ••• it was opened from: downward from a bar at the top, upward from one at the
+        // bottom, on that button's side.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val bars = WindowInsets.systemBars
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val place = with(density) {
+            PopPlacement.of(PopAnchors.menu, maxWidth.toPx(), maxHeight.toPx(), bars.getTop(this).toFloat(), bars.getBottom(this).toFloat(),
+                10.dp.toPx(), 14.dp.toPx())
+        }
+        val cardW = 252.dp
         Column(
             Modifier
-                .align(if (fromLeft) Alignment.BottomStart else Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(
-                    start = if (fromLeft) 14.dp else 0.dp, end = if (fromLeft) 0.dp else 16.dp,
-                    bottom = if (fromLeft) BarMargin + OneLineBarHeight + 12.dp else ExpandedBarHeight + 20.dp,
-                )
+                .offset {
+                    val wPx = cardW.roundToPx()
+                    androidx.compose.ui.unit.IntOffset(
+                        (if (place.fromLeft) place.x else place.x - wPx).toInt(),
+                        if (place.down) place.y.toInt() else 0,
+                    )
+                }
+                .then(if (place.down) Modifier else Modifier.align(Alignment.BottomStart).padding(bottom = with(density) { (constraints.maxHeight - place.y).coerceAtLeast(0f).toDp() }))
                 .graphicsLayer {
                     alpha = appear
                     val s = 0.85f + 0.15f * appear
                     scaleX = s
                     scaleY = s
-                    transformOrigin = TransformOrigin(if (fromLeft) 0f else 1f, 1f)
+                    transformOrigin = TransformOrigin(place.originX, place.originY)
                 }
-                .width(252.dp)
-                .heightIn(max = 540.dp)
+                .width(cardW)
+                .heightIn(max = with(density) { place.room.toDp() }.coerceAtMost(540.dp))
                 .clip(RoundedCornerShape(22.dp))
                 .liquidGlass(backdrop, chromeGlass(c.isDark).copy(blur = 16.dp), corner = 22.dp)
                 .verticalScroll(rememberScrollState())
@@ -386,6 +396,7 @@ internal fun MenuSheet(
             MenuRow("Close Tab", Icons.Rounded.Close, destructive = true) {
                 onDismiss(); tab?.let { model.closeTab(it) }
             }
+        }
         }
     }
 }

@@ -289,11 +289,11 @@ fun StartPage(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val topGap = 0.dp      // the open feed takes the whole screen
         val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val navDp = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Resting position: the feed's top (header + the first card's edge) shows just above the search bar.
         val peek = if (st.startNews) 64.dp else 0.dp
         // Resting just above the one-line bar (pill and round buttons) with a little air.
-        val travel = with(density) { (maxHeight - topGap - navDp - (BarMargin * 2 + OneLineBarHeight + 10.dp) - peek).toPx() }.coerceAtLeast(1f)
+        // (The room the bar leaves at the bottom: none with the bar on top, more with the tab bar.)
+        val travel = with(density) { (maxHeight - topGap - bottomInset + 6.dp - peek).toPx() }.coerceAtLeast(1f)
         // The feed comes after everything else: while more of the page is still below the screen, its header
         // is that much further down, and it arrives as you reach the end.
         val pageScroll = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -450,6 +450,7 @@ fun StartPage(
 
         // A neighbour records into its own backdrop: the bars' glass refracts only the page in front.
         val ownBackdrop = com.example.liquidsurf.ui.glass.rememberGlassBackdrop()
+        val pageHeight = maxHeight
         Box(Modifier.fillMaxSize().glassSource(if (preview) ownBackdrop else backdrop, c.background)) {
         // Soft, colourful wash behind everything — the page's "wallpaper".
         // Changing it crossfades from the old one to the new one (Motion.theme), never a hard switch.
@@ -640,9 +641,9 @@ fun StartPage(
                 }
             }
         }
-        }
 
         // ---- The news feed: its top is visible from the start; pull up (with resistance) to open it.
+        // Inside the glass source, so the bars refract the feed as they refract a web page.
         val open by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.5f } }
         if (st.startNews && open) {
             // Tapping the strip of Start Page left at the top lowers the feed.
@@ -654,9 +655,10 @@ fun StartPage(
             )
         }
         if (st.startNews) NewsSheet(
-            statusTop = statusTop,
+            // Opened, its header stops below the status bar and, with the address bar on top, below the bar too.
+            statusTop = statusTop + topInset.coerceAtLeast(0.dp),
             news = news,
-            height = maxHeight - topGap,
+            height = pageHeight - topGap,
             travel = travel,
             // Never below closed: a flick shut can make the spring dip under 0 for a moment.
             progress = { sheet.value.coerceAtLeast(0f) },
@@ -677,6 +679,7 @@ fun StartPage(
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        }
 
         draft?.let { d ->
             FavoriteDialog(

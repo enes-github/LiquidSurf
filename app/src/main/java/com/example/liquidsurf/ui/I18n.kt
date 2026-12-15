@@ -1222,6 +1222,7 @@ object I18n {
         e("Picture-in-picture is turned off for LiquidSurf", "LiquidSurf için resim içinde resim kapalı", "Bild-im-Bild ist für LiquidSurf ausgeschaltet", "La imagen en imagen está desactivada para LiquidSurf"),
         e("Turn it on in the system settings to keep videos playing in a small window when you leave the app.", "Uygulamadan çıkınca videoların küçük bir pencerede oynamaya devam etmesi için sistem ayarlarından açın.", "Schalte es in den Systemeinstellungen ein, damit Videos in einem kleinen Fenster weiterlaufen, wenn du die App verlässt.", "Actívala en los ajustes del sistema para que los vídeos sigan en una ventana pequeña al salir de la app."),
         e("Open Settings", "Ayarları Aç", "Einstellungen öffnen", "Abrir ajustes"),
+        e("The docked toolbar slides away as you scroll", "Yerleşik araç çubuğu kaydırdıkça kendiliğinden kayıp gider", "Die angedockte Leiste gleitet beim Scrollen weg", "La barra fija se desliza al desplazarte"),
         e("Tab Groups", "Sekme Grupları", "Tab-Gruppen", "Grupos de pestañas"),
         e("Search devices", "Cihazlarda ara", "Geräte durchsuchen", "Buscar en dispositivos"),
         e("Scroll sideways for more", "Daha fazlası için yana kaydırın", "Seitlich wischen für mehr", "Desliza de lado para ver más"),

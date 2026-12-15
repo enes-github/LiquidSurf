@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Whether a WebView belongs to a private tab (extensions are off there unless allowed). -->
+    <item name="ext_private" type="id" />
+</resources>

@@ -402,10 +402,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val homeMode = tab?.isBlank == true && !findOpen
     // Slide the address bar down to tuck the navbar away; a handle at the bottom brings it back.
     var chromeHidden by remember { mutableStateOf(false) }
-    val hideP = animateFloatAsState(if (chromeHidden && !homeMode) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 320f), label = "chromeHide")
+    // Really hidden only where hiding is possible: never on the Start Page, docked, on a locked tab or in Find.
+    val barIsHidden = barHidden(chromeHidden, BarPlan.of(store.settings.barLook, store.settings.barTop, store.settings.tabBar, store.settings.tabBarBelow).docked,
+        homeMode, model.locked, findOpen)
+    val hideP = animateFloatAsState(if (barIsHidden) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 320f), label = "chromeHide")
     val handleShown = remember { androidx.compose.runtime.derivedStateOf { hideP.value > 0.02f } }
-    LaunchedEffect(homeMode, tab?.id) { if (homeMode || findOpen) chromeHidden = false }
-    BackHandler(enabled = chromeHidden && !homeMode) { chromeHidden = false }
+    LaunchedEffect(homeMode, tab?.id, findOpen) { if (homeMode || findOpen) chromeHidden = false }
+    LaunchedEffect(barIsHidden) { if (!barIsHidden) chromeHidden = false }
+    BackHandler(enabled = barIsHidden) { chromeHidden = false }
     // How far the bar is in its Start Page form (0 = the address pill in the navbar, 1 = the page's search bar).
     // Outside a swipe it springs to the page in front. During a tab swipe it follows the swipe itself: half way to
     // a Start Page tab, the bar is half way through the morph; cancelling morphs it back. When a switch lands, the
@@ -1137,7 +1141,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onSwipeBegin = { withinGroup -> beginSwipe(withinGroup) },
                     onSwipeTab = { dir -> keepBarOnSwitch = true; landChrome(dir); model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
-                    onHide = { if (store.settings.barSwipeHide) chromeHidden = true },
+                    onHide = { if (canSlideHide(plan.docked, homeMode, model.locked, findOpen, store.settings.barSwipeHide)) chromeHidden = true },
                     modifier = partModifier,
                 )
                 // Slide to hide: each part leaves by its own screen edge.
@@ -1154,9 +1158,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 }
                 // Read through a derived state: the screen recomposes when the handle comes or goes, not on
                 // every frame of the hide spring (the bar's own movement is read in its graphics layer).
-                if (handleShown.value || chromeHidden) {
+                if (handleShown.value || barIsHidden) {
                     ChromeHandle(
-                        visible = chromeHidden,
+                        visible = barIsHidden,
                         backdrop = backdrop,
                         onShow = { chromeHidden = false },
                         modifier = Modifier.align(Alignment.BottomCenter),

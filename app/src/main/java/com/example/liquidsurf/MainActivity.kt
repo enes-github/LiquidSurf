@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
         com.example.liquidsurf.data.UpdateAlerts.init(this)
         com.example.liquidsurf.data.PageWatch.load(this)
         com.example.liquidsurf.data.PrivacyStats.init(this)
+        com.example.liquidsurf.web.Extensions.init(this)
         com.example.liquidsurf.data.PageWatch.schedule(this)
         com.example.liquidsurf.data.Usage.init(
             application,

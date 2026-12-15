@@ -157,3 +157,14 @@ fun dockSettle(offset: Float, lastDy: Float): Float = when {
     lastDy < 0f -> if (offset < 0.8f) 0f else 1f
     else -> if (offset >= 0.5f) 1f else 0f
 }
+
+/**
+ * Whether slide-to-hide can tuck the bar away here: only the floating look on a web page (docked bars slide with the
+ * scroll instead; the Start Page, a locked tab and Find keep their bar).
+ */
+fun canSlideHide(docked: Boolean, home: Boolean, locked: Boolean, find: Boolean, setting: Boolean): Boolean =
+    setting && !docked && !home && !locked && !find
+
+/** The bar is really hidden (and only then the handle pill shows): asked for, and hiding is possible on this page. */
+fun barHidden(requested: Boolean, docked: Boolean, home: Boolean, locked: Boolean, find: Boolean): Boolean =
+    requested && canSlideHide(docked, home, locked, find, setting = true)

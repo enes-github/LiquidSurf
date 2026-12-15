@@ -353,6 +353,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         applyPrefs()
         BlobDownload.prepare(webView)
         PageCleaner.prepare(webView)
+        Extensions.prepare(webView, incognito)
         // Highlights (never in private tabs): the page says what is selected and which highlight was tapped.
         if (!incognito) runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -446,6 +447,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                // An extension's own files (chrome.runtime.getURL), only those it lists as web accessible.
+                if (request.url.host == Extensions.FILES_HOST) return Extensions.serve(request.url) ?: android.webkit.WebResourceResponse("text/plain", null, 404, "Not Found", null, null)
                 if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) {
                     blocked.count(pageHost)
                     if (!incognito) com.example.liquidsurf.data.PrivacyStats.record(pageHost, request.url.host)
