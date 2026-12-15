@@ -42,7 +42,8 @@ val GestureTips = listOf(
     GestureTip(9, "Hold reload", "Press and hold the reload button to reload the page ignoring the cache — handy when a page looks stale."),
     GestureTip(10, "Swipe back", "Swipe in from the edge of the screen to go back. Screens shrink as you swipe so you can see what's behind, and let go early to cancel."),
     GestureTip(11, "Pull down to refresh", "At the very top of a page, pull down to reload it."),
-    GestureTip(13, "Swipe up for your tabs", "Slide the address bar up: the page shrinks into its card under your finger and your other tabs come in. Let go early and it springs back."),
+    GestureTip(13, "Swipe up for your tabs", "Slide the address bar up (down when it is at the top): the page shrinks into its card under your finger and your other tabs come in. Let go early and it springs back."),
+    GestureTip(14, "Move tabs in the tab bar", "With the tab bar on, swipe it sideways to see more tabs. Hold a tab and drag it along the row to move it; near either end the row scrolls with you."),
     GestureTip(12, "Slide the address bar down", "Drag the address bar downward to tuck the whole navbar away for a full-screen page. Tap or swipe up on the little handle at the bottom to bring it back."),
 )
 
@@ -228,6 +229,22 @@ private fun DrawScope.drawDemo(kind: Int, t: Float, accent: Color, ink: Color) {
             rr(faint.copy(alpha = 0.18f * loop), px(0.5f) - w / 2f, py(0.08f) + (1f - k) * sh * 0.5f, w, h)
             rr(glass.copy(alpha = 0.34f * loop * (1f - f)), px(0.06f), py(0.86f), sw2 * 0.88f, sh * 0.11f, 20.dp.toPx())
             finger(px(0.5f), py(0.9f) - (py(0.9f) - py(0.55f)) * f, t in 0.12f..0.62f)
+        }
+        14 -> { // the tab bar: hold a tab and drag it along the row; the others slide aside
+            val f = seg(t, 0.25f, 0.65f)
+            rr(faint.copy(alpha = 0.12f * loop), sl, st, sw2, sh * 0.7f)
+            rr(glass.copy(alpha = 0.34f * loop), px(0.05f), py(0.72f), sw2 * 0.9f, sh * 0.26f, 18.dp.toPx())
+            val cw = sw2 * 0.25f; val gap = sw2 * 0.03f; val y = py(0.75f); val ch = sh * 0.08f
+            // Chip 0 (accent) travels from slot 0 to slot 2; chips 1 and 2 slide one place back.
+            val x0 = px(0.08f)
+            for (i in 1..2) {
+                val back = if (i == 1) seg(f, 0.2f, 0.5f) else seg(f, 0.55f, 0.85f)
+                rr(faint.copy(alpha = 0.28f * loop), x0 + (i - back) * (cw + gap), y, cw, ch, 7.dp.toPx())
+            }
+            val dragX = x0 + f * 2f * (cw + gap)
+            rr(accent.copy(alpha = 0.55f * loop), dragX, y - 2.dp.toPx() * (if (t in 0.2f..0.7f) 1f else 0f), cw, ch, 7.dp.toPx())
+            rr(glass.copy(alpha = 0.5f * loop), px(0.08f), py(0.86f), sw2 * 0.84f, sh * 0.09f, 16.dp.toPx())
+            finger(dragX + cw / 2f, y + ch / 2f, t in 0.12f..0.7f)
         }
         else -> { // pull down to refresh
             val p = seg(t, 0.2f, 0.55f) * (1f - seg(t, 0.7f, 0.85f))

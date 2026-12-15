@@ -465,8 +465,9 @@ internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
     Group {
         ToggleRow("Collapse Toolbar When Scrolling", "Tuck the toolbar away as you read", st.hideBarOnScroll) { st.updateHideBarOnScroll(it) }
         RowDivider()
-        ToggleRow("Fold Automatically", "Shrink to one line after a moment", st.autoMinimize) { st.updateAutoMinimize(it) }
-        if (st.autoMinimize) {
+        val docked = st.barLook == 1
+        ToggleRow("Fold Automatically", if (docked) "Floating look only" else "Shrink to one line after a moment", st.autoMinimize && !docked, enabled = !docked) { st.updateAutoMinimize(it) }
+        if (st.autoMinimize && !docked) {
             RowDivider()
             PaddedRow { Text("Fold After", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f)) }
             Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
@@ -477,22 +478,28 @@ internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
     }
     GroupLabel("Look")
     Group {
-        ToggleRow("Compact Folded Bar", "A lower one-line bar on every page", st.barCompact) { st.updateBarCompact(it) }
+        // Folding into a one-line pill is the floating bar's; docked, the bar just slides away.
+        val docked = st.barLook == 1
+        val bottomFloating = !docked && st.barTop == 0
+        ToggleRow("Compact Folded Bar", if (docked) "Floating look only" else "A lower one-line bar on every page", st.barCompact && !docked, enabled = !docked) { st.updateBarCompact(it) }
         RowDivider()
-        ToggleRow("Fit Around Page Controls", "Keep video and app controls above a slim bar", st.barSlimOnPinned) { st.updateBarSlimOnPinned(it) }
+        ToggleRow("Fit Around Page Controls", if (!bottomFloating) "Floating bar at the bottom only" else "Keep video and app controls above a slim bar", st.barSlimOnPinned && bottomFloating, enabled = bottomFloating) { st.updateBarSlimOnPinned(it) }
         RowDivider()
-        ToggleRow("Floating Back Button", "Show Back beside the folded bar", st.barFloatingBack) { st.updateBarFloatingBack(it) }
+        ToggleRow("Floating Back Button", if (docked) "Floating look only" else "Show Back beside the folded bar", st.barFloatingBack && !docked, enabled = !docked) { st.updateBarFloatingBack(it) }
     }
     // Replaces the old "Middle Button" choice (carried into the middle slot).
     GroupLabel("Buttons")
     Group { NavRow(CatCustomize) { onOpenPage("customize") } }
     GroupLabel("Gestures")
     Group {
-        ToggleRow("Slide Down to Hide", "Drag the address bar down to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
+        val onTop = st.barTop == 1
+        if (onTop) ToggleRow("Slide Up to Hide", "Drag the address bar up to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
+        else ToggleRow("Slide Down to Hide", "Drag the address bar down to hide the toolbar", st.barSwipeHide) { st.updateBarSwipeHide(it) }
         RowDivider()
         ToggleRow("Swipe Address Bar to Switch Tabs", "Slide the address bar left or right", st.swipeAddressBar) { st.updateSwipeAddressBar(it) }
         RowDivider()
-        ToggleRow("Swipe Up for Tabs", "Slide the address bar up to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
+        if (onTop) ToggleRow("Swipe Down for Tabs", "Slide the address bar down to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
+        else ToggleRow("Swipe Up for Tabs", "Slide the address bar up to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
         RowDivider()
         ToggleRow("Pull Down to Refresh", "Reload by pulling from the top of a page", st.pullToRefresh) { st.updatePullToRefresh(it); syncWebPrefs(st) }
     }

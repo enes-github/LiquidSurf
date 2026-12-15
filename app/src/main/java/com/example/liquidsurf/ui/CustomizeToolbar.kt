@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -74,6 +75,48 @@ internal fun ColumnScope.CustomizeToolbarPage() {
         st.updateToolbarSlots(ToolbarConfig.place(slots, index, a))
         if (st.hapticFeedback) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
     }
+
+    // ---- The bar's look and place: both looks shown live with every other choice, the chosen one outlined.
+    val plan = BarPlan.of(st.barLook, st.barTop, st.tabBar, st.tabBarBelow)
+    GroupLabel("Look")
+    Group {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(0 to "Floating", 1 to "Docked").forEach { (look, name) ->
+                val chosen = st.barLook == look
+                val ring by animateColorAsState(if (chosen) c.accent else Color.Transparent, Motion.quick(), label = "lookRing")
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable {
+                        if (!chosen) { st.updateBarLook(look); if (st.hapticFeedback) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    BarSketch(plan.copy(docked = look == 1), Modifier.fillMaxWidth().border(2.dp, ring, RoundedCornerShape(16.dp)).padding(3.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(name, style = AppTheme.type.footnote.copy(fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal),
+                        color = if (chosen) c.accent else c.secondaryLabel)
+                }
+            }
+        }
+    }
+    GroupLabel("Address Bar")
+    Group {
+        Box(Modifier.padding(16.dp)) { SegmentedControl(listOf("Bottom", "Top"), st.barTop) { st.updateBarTop(it) } }
+    }
+    Note(if (st.barTop == 1) "The address bar and tab bar are at the top; the buttons stay at the bottom by your thumb. Swipe the address bar down for your tabs." else "Everything sits at the bottom, by your thumb.")
+    GroupLabel("Tab Bar")
+    Group {
+        ToggleRow("Show Tab Bar", "A row of your open tabs in the bar", st.tabBar) { st.updateTabBar(it) }
+        androidx.compose.animation.AnimatedVisibility(st.tabBar, enter = androidx.compose.animation.expandVertically(Motion.soft()) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically(Motion.soft()) + androidx.compose.animation.fadeOut()) {
+            Column {
+                RowDivider()
+                HoldRow("Position", listOf("Above the Address Bar", "Below the Address Bar"), st.tabBarBelow) { st.updateTabBarBelow(it) }
+                RowDivider()
+                HoldRow("Close Button on Tabs", listOf("Current Tab Only", "All Tabs"), st.tabBarClose) { st.updateTabBarClose(it) }
+            }
+        }
+    }
+    if (st.tabBar) Note("Tap a tab to switch, hold and drag it to move it, and swipe the row to see more.")
 
     GroupLabel("Your Toolbar · Drag to Change")
     Group {
@@ -220,6 +263,79 @@ private fun HoldRow(title: String, options: List<String>, selected: Int, onSelec
     Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
         SegmentedControl(options, selected.coerceIn(0, options.lastIndex), onSelect)
     }
+}
+
+/**
+ * A small live drawing of the bar on a page for [plan]: floating capsule or docked band, at the bottom or with the
+ * address bar on top, with or without the tab bar above or below the address bar. Every change glides into place.
+ */
+@Composable
+internal fun BarSketch(plan: BarPlan, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    val topF by animateFloatAsState(if (plan.top) 1f else 0f, Motion.soft(), label = "sketchTop")
+    val tabsF by animateFloatAsState(if (plan.tabBar) 1f else 0f, Motion.soft(), label = "sketchTabs")
+    val belowF by animateFloatAsState(if (plan.tabsBelow) 1f else 0f, Motion.soft(), label = "sketchBelow")
+    val dockF by animateFloatAsState(if (plan.docked) 1f else 0f, Motion.soft(), label = "sketchDock")
+    val accent = c.accent
+    val glass = if (c.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val pill = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.9f)
+    val ink = if (c.isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f)
+    androidx.compose.foundation.Canvas(
+        modifier.aspectRatio(0.62f).clip(RoundedCornerShape(13.dp)).background(if (c.isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)),
+    ) {
+        val w = size.width; val h = size.height
+        // The page's lines of text.
+        for (i in 0 until 9) drawRoundRect(ink, Offset(w * 0.1f, h * (0.12f + i * 0.075f)), androidx.compose.ui.geometry.Size(w * (if (i % 3 == 2) 0.5f else 0.8f), h * 0.022f),
+            androidx.compose.ui.geometry.CornerRadius(h * 0.011f))
+        val s = sketchParts(w, h, topF, tabsF, belowF, dockF)
+        fun unit(r: Rect, rad: Float) = drawRoundRect(glass, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(rad))
+        unit(s.addressPart, s.corner)
+        if (s.buttonPart.height > 0.5f) unit(s.buttonPart, s.corner)
+        drawRoundRect(pill, s.pill.topLeft, s.pill.size, androidx.compose.ui.geometry.CornerRadius(s.pill.height / 2f))
+        if (tabsF > 0.01f) {
+            val cw = (s.tabs.width - 2 * s.gap) / 3f
+            for (i in 0 until 3) drawRoundRect(
+                (if (i == 0) accent.copy(alpha = 0.55f) else pill).copy(alpha = (if (i == 0) 0.55f else pill.alpha) * tabsF),
+                Offset(s.tabs.left + i * (cw + s.gap), s.tabs.top), androidx.compose.ui.geometry.Size(cw, s.tabs.height),
+                androidx.compose.ui.geometry.CornerRadius(s.tabs.height * 0.35f),
+            )
+        }
+        for (i in 0 until 5) drawCircle(accent, s.buttons.height * 0.16f, Offset(s.buttons.left + s.buttons.width * (i + 0.5f) / 5f, s.buttons.center.y))
+    }
+}
+
+/** Where the sketch's pieces are, as fractions eased between layouts (see [BarSketch]). */
+internal data class SketchParts(val addressPart: Rect, val buttonPart: Rect, val pill: Rect, val tabs: Rect, val buttons: Rect, val corner: Float, val gap: Float)
+
+internal fun sketchParts(w: Float, h: Float, topF: Float, tabsF: Float, belowF: Float, dockF: Float): SketchParts {
+    fun l(a: Float, b: Float, t: Float) = a + (b - a) * t
+    val margin = l(w * 0.05f, 0f, dockF)
+    val pad = h * 0.014f
+    val gap = h * 0.012f
+    val ph = h * 0.07f; val bh = h * 0.07f; val th = h * 0.05f * tabsF
+    val corner = l(h * 0.05f, 0f, dockF)
+    val left = margin; val right = w - margin
+    // Address part: tabs and pill (and, at the bottom, the buttons below them).
+    val coreH = ph + (if (th > 0f) th + gap * tabsF else 0f)
+    val bottomUnitH = pad * 2 + coreH + gap + bh
+    val topUnitH = pad * 2 + coreH
+    val addrH = l(bottomUnitH, topUnitH, topF)
+    val addrTop = l(h - margin - bottomUnitH, margin, topF)
+    val address = Rect(left, addrTop, right, addrTop + addrH)
+    val btnUnitH = (pad * 2 + bh) * topF
+    val buttonPart = Rect(left, h - margin - btnUnitH, right, h - margin)
+    val inner = Rect(left + pad * 1.5f, address.top + pad, right - pad * 1.5f, address.top + pad + coreH)
+    val tabsAboveTop = inner.top
+    val tabsBelowTop = inner.top + ph + gap * tabsF
+    val tabsTop = l(tabsAboveTop, tabsBelowTop, belowF)
+    val pillTop = l(inner.top + th + gap * tabsF, inner.top, belowF)
+    val pill = Rect(inner.left, pillTop, inner.right, pillTop + ph)
+    val tabs = Rect(inner.left, tabsTop, inner.right, tabsTop + th)
+    val btnTopInAddr = inner.bottom + gap
+    val btnTopInPart = buttonPart.top + pad
+    val btnTop = l(btnTopInAddr, btnTopInPart, topF)
+    val buttons = Rect(inner.left, btnTop, inner.right, btnTop + bh)
+    return SketchParts(address, buttonPart, pill, tabs, buttons, corner, gap)
 }
 
 /** The address shown in the toolbar preview (not a word to translate). */
