@@ -865,7 +865,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Copy the page area of the screen (above the floating bar) — exact pixels, async, no hitch.
     // Never while the page flies to its card: the copy would hold the tab view and the flying picture itself.
     val blockSnaps = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || model.switcherOpen || reveal.active)
-    fun takeShot(full: Boolean) {
+    fun takeShot(full: Boolean, force: Boolean = false) {
         val t = model.current
         val window = view.context.findActivityWindow()
         val w = view.width
@@ -892,7 +892,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         // lines up with it exactly and nothing jumps when the live page takes over.
         val fullH = rootH - top
         val key = t.shotKeyNow(w, fullH)
-        if (t.pageShot != null && t.shotKey == key) return        // nothing changed since the last full picture
+        if (!force && t.pageShot != null && t.shotKey == key) return        // nothing changed since the last full picture
         val upper = Bitmap.createBitmap(w, bottom - top, Bitmap.Config.ARGB_8888)
         runCatching {
             android.view.PixelCopy.request(window, android.graphics.Rect(0, top, w, bottom), upper, { r ->
@@ -906,6 +906,19 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
     snapper[0] = { takeShot(full = false) }
     fullSnapper[0] = { takeShot(full = true) }
+    // A page that keeps drawing in place (video sites, feeds, pages that render late) changes without its address or
+    // scroll changing: its picture is refreshed every few seconds while it rests, so a back swipe or the tab view
+    // shows it as it last looked, not half-drawn.
+    LaunchedEffect(tab?.id) {
+        while (true) {
+            kotlinx.coroutines.delay(2500)
+            val t = model.current ?: continue
+            val resting = !t.isBlank && !t.loading && !swipe.active && !navSwipe.active && !reveal.active && !model.switcherOpen &&
+                !overlayActive && SystemClock.uptimeMillis() - lastActive[0] > 1200 &&
+                lifeOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            if (resting) takeShot(full = true, force = true)
+        }
+    }
     // The page's picture is taken as the flight starts (before anything else is drawn), and the tab view takes over
     // at full the moment the picture reaches the card.
     // The picture that flies: the whole screen below the status bar exactly as it is (the bar, the Start Page's
@@ -1679,6 +1692,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     androidx.compose.runtime.withFrameNanos { }
                 }
             }
+            // A moment more: pages coming back from the cache often redraw a logo or header right after.
+            kotlinx.coroutines.delay(150)
         },
         arrived = { target ->
             val t = model.current
