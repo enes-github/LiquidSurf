@@ -926,7 +926,7 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
 
 /** A tab as persisted between launches (just enough to reopen it). */
 data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false, val shareId: String? = null, val leftGroup: String? = null, val used: Long = 0L)
-data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean, val shareId: String? = null)
+data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean, val shareId: String? = null, val open: Boolean = true)
 
 /** Remembers the open tabs and which one was in front, so a cold start reopens them. */
 class Session(private val prefs: SharedPreferences) {
@@ -946,13 +946,13 @@ class Session(private val prefs: SharedPreferences) {
         val arr = JSONArray(prefs.getString("session_groups", "[]"))
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            SavedGroup(o.getLong("i"), o.optString("n"), o.optInt("c"), o.optBoolean("p"), o.optString("s").ifEmpty { null })
+            SavedGroup(o.getLong("i"), o.optString("n"), o.optInt("c"), o.optBoolean("p"), o.optString("s").ifEmpty { null }, o.optBoolean("o", true))
         }
     }.getOrDefault(emptyList())
 
     fun saveGroups(groups: List<SavedGroup>) {
         val arr = JSONArray()
-        groups.forEach { arr.put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.colorIndex).put("p", it.pinned).put("s", it.shareId)) }
+        groups.forEach { arr.put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.colorIndex).put("p", it.pinned).put("s", it.shareId).put("o", it.open)) }
         prefs.edit().putString("session_groups", arr.toString()).apply()
     }
 

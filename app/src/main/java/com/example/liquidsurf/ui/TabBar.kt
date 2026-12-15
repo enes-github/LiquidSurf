@@ -1,5 +1,7 @@
 package com.example.liquidsurf.ui
 
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -114,10 +116,11 @@ internal fun TabBarRow(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Only the tabs of the mode you are in (private or not).
     val mode = front.incognito
-    var open by remember { mutableStateOf(emptySet<Long>()) }
-    // The group of the tab in front is open, so its chip is always there to see.
+    // Which groups are expanded: each group's own saved choice (tapping its chip toggles it). A group being dragged
+    // travels collapsed. The tab in front may be inside a collapsed group: its chip is then marked instead.
+    var travelling by remember { mutableStateOf<Long?>(null) }
     val frontGroup = front.groupId
-    val openNow = if (frontGroup != null && model.groups.any { it.id == frontGroup }) open + frontGroup else open
+    val openNow = model.groups.filter { it.barOpen && it.id != travelling }.map { it.id }.toSet()
     // Start Page tabs aren't chips: ＋ stands for them (and lights up while one is in front).
     val modeTabs = model.tabs.filter { it.incognito == mode && !it.isBlank }
     val slots = tabSlots(modeTabs, { it.groupId }, { id -> model.groups.firstOrNull { it.id == id } }, { it.pinned }, { it.pinned })
@@ -133,6 +136,10 @@ internal fun TabBarRow(
     var rowWidth by remember { mutableFloatStateOf(0f) }
     var target by remember { mutableStateOf<Int?>(null) }
     var moved by remember { mutableStateOf(false) }
+    // A tab held over a collapsed group's chip joins it when let go (the chip bumps).
+    var joinGroup by remember { mutableStateOf<Long?>(null) }
+    val bump = remember { androidx.compose.animation.core.Animatable(1f) }
+    var bumpId by remember { mutableStateOf<Long?>(null) }
 
     fun keyOf(i: BarItem<BrowserTab, TabGroup>): Any = when (i) {
         is BarItem.Tab -> i.tab.id
@@ -150,6 +157,15 @@ internal fun TabBarRow(
     }
     fun computeTarget() {
         val key = dragKey ?: return
+        // A loose tab over the middle of a collapsed group's chip: it would join that group (no reordering then).
+        val draggedItem = itemsNow.firstOrNull { keyOf(it) == key }
+        joinGroup = if (draggedItem is BarItem.Tab && draggedItem.inGroup == null) {
+            state.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                val g = itemsNow.firstOrNull { keyOf(it) == info.key } as? BarItem.Group
+                g != null && !g.open && fingerX in (info.offset + info.size * 0.2f)..(info.offset + info.size * 0.8f)
+            }?.let { info -> (itemsNow.first { keyOf(it) == info.key } as BarItem.Group).id }
+        } else null
+        if (joinGroup != null) { target = null; return }
         val (keys, group) = places(key)
         val from = keys.indexOf(key)
         if (from < 0) { target = null; return }
@@ -201,7 +217,9 @@ internal fun TabBarRow(
     }
     // The tab in front is kept in view (after a switch, a swipe on the address bar, a new tab).
     LaunchedEffect(front.id, items.size) {
-        val i = items.indexOfFirst { it is BarItem.Tab && it.tab === front }
+        // The tab in front, or the chip of the collapsed group it is in.
+        val i = items.indexOfFirst { it is BarItem.Tab && it.tab === front }.takeIf { it >= 0 }
+            ?: items.indexOfFirst { it is BarItem.Group && it.id == frontGroup }
         if (i < 0 || dragKey != null) return@LaunchedEffect
         val seen = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
         val vpEnd = state.layoutInfo.viewportEndOffset
@@ -233,7 +251,13 @@ internal fun TabBarRow(
             val dragging = dragKey == key
             val lift by animateFloatAsState(if (dragging) 1.06f else 1f, Motion.quick(), label = "chipLift")
             Box(
-                (if (dragging) Modifier else Modifier.animateItem())
+                // Chips appear and go with a fade while the others slide to make room (a group expanding or collapsing,
+                // a tab joining or leaving).
+                (if (dragging) Modifier else Modifier.animateItem(
+                    fadeInSpec = androidx.compose.animation.core.tween(200),
+                    placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f),
+                    fadeOutSpec = androidx.compose.animation.core.tween(150),
+                ))
                     .zIndex(if (dragging) 3f else 0f)
                     .graphicsLayer {
                         if (dragging) {
@@ -249,8 +273,8 @@ internal fun TabBarRow(
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
                                     val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-                                    // A group's chip moves as one: closed while it travels.
-                                    if (item is BarItem.Group) open = open - item.id
+                                    // A group's chip moves as one: collapsed while it travels (its saved choice is kept).
+                                    if (item is BarItem.Group) travelling = item.id
                                     dragKey = key; moved = false
                                     fingerX = (now?.offset ?: 0) + at.x
                                     haptic(HapticFeedbackType.LongPress)
@@ -258,13 +282,21 @@ internal fun TabBarRow(
                                 onDrag = { change, amount -> change.consume(); fingerX += amount.x; computeTarget() },
                                 onDragEnd = {
                                     dragEndedAt[0] = SystemClockNow()
-                                    if (moved) { model.saveOrder(); haptic(HapticFeedbackType.LongPress) }
-                                    dragKey = null; target = null; moved = false
+                                    val join = joinGroup
+                                    val tab = (item as? BarItem.Tab)?.tab
+                                    if (join != null && tab != null) {
+                                        // Into the collapsed group: its count goes up and its chip bumps.
+                                        model.addToGroup(tab, join)
+                                        haptic(HapticFeedbackType.LongPress)
+                                        bumpId = join
+                                        scope.launch { bump.snapTo(1.12f); bump.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 420f)) }
+                                    } else if (moved) { model.saveOrder(); haptic(HapticFeedbackType.LongPress) }
+                                    dragKey = null; target = null; moved = false; joinGroup = null; travelling = null
                                 },
                                 onDragCancel = {
                                     dragEndedAt[0] = SystemClockNow()
                                     if (moved) model.saveOrder()
-                                    dragKey = null; target = null; moved = false
+                                    dragKey = null; target = null; moved = false; joinGroup = null; travelling = null
                                 },
                             )
                         },
@@ -279,8 +311,14 @@ internal fun TabBarRow(
                         onClick = { if (dragKey == null && SystemClockNow() - dragEndedAt[0] > 250 && item.tab !== front) model.selectTab(item.tab) },
                         onClose = { model.closeTab(item.tab) },
                     )
-                    is BarItem.Group -> GroupChip(item.group, model.tabsInGroup(item.id).count { it.incognito == mode }, item.open, shape) {
-                        open = if (item.id in open) open - item.id else open + item.id
+                    is BarItem.Group -> GroupChip(
+                        item.group, model.tabsInGroup(item.id).count { it.incognito == mode && !it.isBlank }, item.open, shape,
+                        active = groupChipActive(frontGroup, item.id, item.open),
+                        target = joinGroup == item.id,
+                        scale = if (bumpId == item.id) bump.value else 1f,
+                    ) {
+                        // Expand or collapse: never a switch of tab or a reload (and not right after a drag).
+                        if (dragKey == null && SystemClockNow() - dragEndedAt[0] > 250) model.setGroupBarOpen(item.id, !item.open)
                     }
                     BarItem.New -> Box(
                         Modifier.size(CHIP_H.dp + 6.dp, CHIP_H.dp).clip(shape)
@@ -329,21 +367,39 @@ private fun TabChip(
 }
 
 @Composable
-private fun GroupChip(group: TabGroup, count: Int, open: Boolean, shape: RoundedCornerShape, onClick: () -> Unit) {
+private fun GroupChip(
+    group: TabGroup, count: Int, open: Boolean, shape: RoundedCornerShape,
+    /** The tab in front is inside this collapsed group: the chip is marked like the tab in front. */
+    active: Boolean = false,
+    /** A held tab would join this group if let go here. */
+    target: Boolean = false,
+    scale: Float = 1f,
+    onClick: () -> Unit,
+) {
     val c = AppTheme.colors
     val col = groupColor(group.colorIndex)
+    val edge by animateColorAsState(if (active || target) c.accent.copy(alpha = 0.85f) else Color.Transparent, Motion.quick(), label = "groupEdge")
     Row(
-        Modifier.height(CHIP_H.dp).clip(shape).background(col.copy(alpha = if (open) 0.30f else 0.20f)).clickable(onClick = onClick)
+        Modifier.height(CHIP_H.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape).background(col.copy(alpha = if (open || active) 0.30f else 0.20f)).border(1.dp, edge, shape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(9.dp).clip(CircleShape).background(col))
         Spacer(Modifier.width(7.dp))
-        androidx.compose.material3.Text(group.name, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp))
-        androidx.compose.material3.Text("$count", style = AppTheme.type.caption, color = c.secondaryLabel)
+        // Collapsed, the name carries its count: "Work (4)".
+        androidx.compose.material3.Text(groupChipLabel(group.name, count, open), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
+            color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** A group's chip text: its name, and while collapsed its tab count in parentheses ("Work (4)"). */
+fun groupChipLabel(name: String, count: Int, open: Boolean): String = if (open) name else "$name (${count.coerceAtLeast(0)})"
+
+/** Whether a group's chip is marked as where you are: the tab in front is in it and its tabs are hidden. */
+fun groupChipActive(frontGroup: Long?, groupId: Long, open: Boolean): Boolean = !open && frontGroup == groupId
 
 /** A tab's name on its chip: its title, else its site, else "Start Page" (in the app's language). */
 internal fun tabLabel(tab: BrowserTab, lang: String): String =

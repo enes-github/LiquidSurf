@@ -1169,6 +1169,8 @@ class TabGroup(val id: Long, name: String, colorIndex: Int, var shareId: String 
     var name by mutableStateOf(name)
     var colorIndex by mutableStateOf(colorIndex)
     var pinned by mutableStateOf(false)
+    /** Expanded in the tab bar (its tabs shown after its chip), or collapsed into its chip. Kept on this phone. */
+    var barOpen by mutableStateOf(true)
 }
 
 /** Owns every open tab and which one is in front. */
@@ -1331,6 +1333,14 @@ class BrowserModel(
 
     fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; if (tab.pinned) com.example.liquidsurf.data.Usage.feature("pin"); persist() }
 
+    /** Expands or collapses a group in the tab bar. Only that: the tab in front and its page stay as they are. */
+    fun setGroupBarOpen(groupId: Long, open: Boolean) {
+        val g = groups.firstOrNull { it.id == groupId } ?: return
+        if (g.barOpen == open) return
+        g.barOpen = open
+        persist()
+    }
+
     fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex; persist() }
 
     /** Close every tab in a group and remove the group. */
@@ -1448,7 +1458,7 @@ class BrowserModel(
         @Suppress("NAME_SHADOWING") val restoredIndex = restored.indexOfFirst { it === front }.coerceAtLeast(0)
         if (restored.isNotEmpty()) {
             restoredGroups.forEach { g ->
-                groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned; g.shareId?.let { id -> it.shareId = id } })
+                groups.add(TabGroup(g.id, g.name, g.colorIndex).also { it.pinned = g.pinned; it.barOpen = g.open; g.shareId?.let { id -> it.shareId = id } })
                 if (g.id > groupIds.get()) groupIds.set(g.id)
             }
             restored.forEach { saved ->
@@ -1843,7 +1853,7 @@ class BrowserModel(
         endPrivateSession()
         val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
             .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId, it.leftGroup, it.used) }
-        onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId) })
+        onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId, it.barOpen) })
         // With a private or blank tab in front, the normal page you were on last is the one to reopen.
         val savedTabs = tabs.filter { !it.incognito && it.url.isNotBlank() }
         current?.takeIf { it in savedTabs }?.let { lastSavedFront = it }
