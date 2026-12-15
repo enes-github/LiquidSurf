@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -129,6 +130,24 @@ fun SitePanel(
                         Spacer(Modifier.width(4.dp))
                         Text(if (secure) "Secure connection" else "Not secure", style = AppTheme.type.caption, color = c.secondaryLabel)
                     }
+                }
+            }
+            // Play in LiquidTube, when LiquidTube can play this page.
+            tab.media?.let { m ->
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill)
+                        .clickable { onDismiss(); playInLiquidTube(ctx, tab, m) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LiquidTubeRed), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    androidx.compose.material3.Text(
+                        I18n.tr("Play in LiquidTube", lang) + (m.title?.let { " · $it" } ?: ""),
+                        style = AppTheme.type.callout.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             // Ads and trackers blocked here, with the switch for this site.

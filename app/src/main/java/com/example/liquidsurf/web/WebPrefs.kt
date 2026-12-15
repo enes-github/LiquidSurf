@@ -75,6 +75,7 @@ fun syncWebPrefs(settings: com.example.liquidsurf.data.AppSettings) {
     WebPrefs.safeBrowsing = settings.safeBrowsing
     WebPrefs.doNotTrack = settings.doNotTrack
     WebPrefs.adBlock = settings.adBlock
+    MediaLookup.enabled = settings.playInLiquidTube
     if (PageCleaner.blockBanners != settings.blockCookieBanners) { PageCleaner.blockBanners = settings.blockCookieBanners; PageCleaner.refresh() }
     WebPrefs.stripTracking = settings.stripTracking
     WebPrefs.httpsOnly = settings.httpsOnly

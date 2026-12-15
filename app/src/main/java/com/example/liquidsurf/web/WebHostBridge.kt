@@ -27,6 +27,9 @@ object WebHostBridge {
     /** Pause every playing <audio>/<video> in all tabs (the media notification's Pause button). */
     var pauseMedia: (() -> Unit)? = null
 
+    /** Opens an address in a new tab in front (Play in LiquidTube without the app: its web player). */
+    var openInNewTab: ((String) -> Unit)? = null
+
     /** Save the tabs' previews (called as the app leaves the screen). */
     var savePreviews: (() -> Unit)? = null
 

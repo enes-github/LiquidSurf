@@ -277,6 +277,21 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
     }
     val tab = model.current
+    // Play in LiquidTube: looked up once a page has loaded (YouTube addresses on the server, station websites on the
+    // phone; never private tabs), kept on the tab while its address stays.
+    val mediaContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.example.liquidsurf.web.WebHostBridge.openInNewTab = { u -> model.newTab(url = u, select = true) } }
+    LaunchedEffect(tab?.id, tab?.url) { tab?.media = null }
+    LaunchedEffect(tab?.id, tab?.url, tab?.loading, store.settings.playInLiquidTube) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.loading || t.isBlank || t.incognito || !store.settings.playInLiquidTube) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        val url = t.url
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.liquidsurf.web.MediaLookup.find(mediaContext.applicationContext, url, t.incognito)
+        }
+        if (t.url == url) t.media = found
+    }
     val linkUrl = tab?.longPressedUrl
     // On the Start Page the address pill leaves the navbar and sits at the bottom of the page itself.
     val homeMode = tab?.isBlank == true && !findOpen

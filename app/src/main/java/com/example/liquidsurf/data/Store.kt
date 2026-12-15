@@ -91,6 +91,7 @@ private val SYNCED = setOf(
     "globalPrivacyControl",
     "blockCookieBanners",
     "autoCloseTabs",
+    "playInLiquidTube",
     "saveHistory",
     "desktopByDefault",
     "openInBackground",
@@ -231,6 +232,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var autoCloseTabs by mutableStateOf(prefs.getInt("autoCloseTabs", 0)); private set
     /** The tab view sorted into one section per site (its ••• menu). Kept on this device. */
     var tabsBySite by mutableStateOf(prefs.getBoolean("tabsBySite", false)); private set
+    /** The Play in LiquidTube button (and the lookups and station list behind it). */
+    var playInLiquidTube by mutableStateOf(prefs.getBoolean("playInLiquidTube", true)); private set
     var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
     /** Set tabs aside after this many days unused; 0 never. */
     var oldTabsDays by mutableStateOf(prefs.getInt("oldTabsDays", 0)); private set
@@ -381,6 +384,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         blockCookieBanners = prefs.getBoolean("blockCookieBanners", true)
         autoCloseTabs = prefs.getInt("autoCloseTabs", 0).coerceIn(0, 3)
         tabsBySite = prefs.getBoolean("tabsBySite", false)
+        playInLiquidTube = prefs.getBoolean("playInLiquidTube", true)
         saveHistory = prefs.getBoolean("saveHistory", true)
         desktopByDefault = prefs.getBoolean("desktopByDefault", false)
         openInBackground = prefs.getBoolean("openInBackground", false)
@@ -524,6 +528,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateBlockCookieBanners(v: Boolean) { blockCookieBanners = v; putBool("blockCookieBanners", v) }
     fun updateAutoCloseTabs(v: Int) { autoCloseTabs = v.coerceIn(0, 3); putInt("autoCloseTabs", autoCloseTabs) }
     fun updateTabsBySite(v: Boolean) { tabsBySite = v; putBool("tabsBySite", v) }
+    fun updatePlayInLiquidTube(v: Boolean) { playInLiquidTube = v; putBool("playInLiquidTube", v) }
     fun updateSaveHistory(v: Boolean) { saveHistory = v; putBool("saveHistory", v) }
     fun updateDesktopByDefault(v: Boolean) { desktopByDefault = v; putBool("desktopByDefault", v) }
     fun updateOpenInBackground(v: Boolean) { openInBackground = v; putBool("openInBackground", v) }

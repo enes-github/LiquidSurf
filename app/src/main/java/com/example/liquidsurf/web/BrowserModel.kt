@@ -64,6 +64,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         internal set
     /** Snapshot of the page for the tab switcher. */
     var thumbnail by mutableStateOf<Bitmap?>(null)
+    /** What LiquidTube can play on this page (Play in LiquidTube), or null. */
+    var media by mutableStateOf<MediaMatch?>(null)
     /** Last low-res copy of what the glass chrome saw over this page, so it can be shown instantly on return. */
     var glassShot: Bitmap? = null
         internal set

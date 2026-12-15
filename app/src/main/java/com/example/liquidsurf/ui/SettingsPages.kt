@@ -229,6 +229,11 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
         RowDivider()
         ToggleRow("Block Cookie Banners", "Reject cookie pop-ups for you where the site allows, or hide them", st.blockCookieBanners) { st.updateBlockCookieBanners(it); apply() }
     }
+    GroupLabel("LiquidTube")
+    Group {
+        ToggleRow("Play in LiquidTube", "A button on songs, podcasts and radio station pages", st.playInLiquidTube) { st.updatePlayInLiquidTube(it); apply() }
+    }
+    Note("Only YouTube and YouTube Music addresses are asked about on LiquidTube's server, never from private tabs. Radio station websites are recognised on your phone from a list it downloads about once a day, so other addresses never leave it. Turning this off stops both.")
     GroupLabel("Usage")
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("liquidsurf", android.content.Context.MODE_PRIVATE) }

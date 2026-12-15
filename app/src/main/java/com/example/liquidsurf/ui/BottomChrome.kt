@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Translate
@@ -1119,6 +1120,22 @@ internal fun AddressPill(
                 contentAlignment = Alignment.Center,
             ) { SiteIcon(tab.url, Modifier.size(22.dp), corner = 6.dp, fetch = true, iconPadding = 2.dp) }
         }
+        // Play in LiquidTube: a small round red button beside reload, only when LiquidTube can play this page.
+        val media = tab.media
+        androidx.compose.animation.AnimatedVisibility(
+            visible = media != null && !tab.isBlank && !swipe.active,
+            enter = androidx.compose.animation.fadeIn(Motion.quick()) + androidx.compose.animation.scaleIn(Motion.soft(), initialScale = 0.6f),
+            exit = androidx.compose.animation.fadeOut(Motion.quick()) + androidx.compose.animation.scaleOut(Motion.quick(), targetScale = 0.6f),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = if (LocalStore.current.settings.barReload) 42.dp else 6.dp),
+        ) {
+            val shown = latestNonNull(media)
+            val ctx = LocalContext.current
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(LiquidTubeRed)
+                    .bounceClick(pressedScale = 0.86f) { shown?.let { playInLiquidTube(ctx, tab, it) } },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.PlayArrow, "Play in LiquidTube", tint = Color.White, modifier = Modifier.size(20.dp)) }
+        }
         // Reload / stop on the trailing edge. During a swipe between a web page and the Start Page (which has none)
         // it fades with the bar's morph instead of popping in or out when the swipe lands.
         val reloadShown = LocalStore.current.settings.barReload &&
@@ -1285,7 +1302,7 @@ private fun PillLabel(tab: BrowserTab, modifier: Modifier) {
             // Room on both sides for the reload button, so a long address ends before it.
             // Room for the reload button on web pages; the Start Page's placeholder uses the whole pill (the reload
             // button is gone before its words slide in under it, see reloadAlpha).
-            .padding(start = if (!tab.isBlank) 44.dp else 16.dp, end = if (!tab.isBlank && LocalStore.current.settings.barReload) 44.dp else 16.dp),
+            .padding(start = if (!tab.isBlank) 44.dp else 16.dp, end = mediaRoom(tab)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -1409,3 +1426,32 @@ internal fun revealProgress(up: Float, distance: Float): Float = (up / distance.
 internal fun revealOpens(up: Float, velocityUp: Float, distance: Float, fling: Float): Boolean =
     up > distance * 0.35f || (velocityUp > fling && up > 24f)
 
+/** LiquidTube's red, for its button. */
+internal val LiquidTubeRed = Color(0xFFFF2D55)
+
+/** Room at the end of the address for reload and, when shown, the LiquidTube button. */
+@Composable
+private fun mediaRoom(tab: BrowserTab): androidx.compose.ui.unit.Dp {
+    val reload = !tab.isBlank && LocalStore.current.settings.barReload
+    val base = if (reload) 44.dp else 16.dp
+    val extra = if (tab.media != null && !tab.isBlank) (if (reload) 34.dp else 40.dp) else 0.dp
+    return androidx.compose.animation.core.animateDpAsState(base + extra, Motion.soft(), label = "mediaRoom").value
+}
+
+/**
+ * Opens what LiquidTube can play here: the page's own sound stops first; the /play link goes to the LiquidTube app
+ * when it is installed, otherwise to a new tab (its web player).
+ */
+internal fun playInLiquidTube(context: android.content.Context, tab: BrowserTab, m: com.example.liquidsurf.web.MediaMatch, newTab: ((String) -> Unit)? = null) {
+    runCatching { tab.webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) }
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(m.open))
+        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    val app = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+        context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)); true
+    }.getOrDefault(false) else runCatching {
+        val other = context.packageManager.queryIntentActivities(intent, 0).firstOrNull { it.activityInfo.packageName.startsWith("com.enes.liquidtube") }
+        if (other != null) { context.startActivity(intent.setPackage(other.activityInfo.packageName)); true } else false
+    }.getOrDefault(false)
+    if (!app) (newTab ?: com.example.liquidsurf.web.WebHostBridge.openInNewTab)?.invoke(m.open)
+}
