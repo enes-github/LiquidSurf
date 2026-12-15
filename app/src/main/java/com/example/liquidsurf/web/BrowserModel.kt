@@ -1282,14 +1282,25 @@ class BrowserModel(
      * what changed, so the cards slide rather than being rebuilt, and saves the order for the next start.
      */
     fun arrange(order: List<BrowserTab>, save: Boolean = true) {
-        val want = order.filter { it in tabs }.distinct() + tabs.filter { it !in order }
-        if (want.size != tabs.size) return
+        // The tab in front is kept by identity, not by place: reordering (a drag in the tab bar or the tab view) must
+        // never make a different tab current, which would open, reload or switch to the tabs dragged past.
+        val front = current
+        val (want, _) = com.example.liquidsurf.ui.arrangeKeepingFront(tabs.toList(), order, front)
+        if (want.size != tabs.size || want == tabs.toList()) return
         for (k in want.indices) {
             if (tabs[k] === want[k]) continue
             val at = tabs.indexOf(want[k])
             if (at > k) { val t = tabs.removeAt(at); tabs.add(k, t) }
         }
+        keepFront(front)
         if (save) persist()
+    }
+
+    /** After the list changed order: the same tab stays current. */
+    private fun keepFront(front: BrowserTab?) {
+        if (front == null) return
+        val i = tabs.indexOf(front)
+        if (i >= 0 && i != currentIndex) currentIndex = i
     }
 
     /** Saves the tab order (after a drag that moved tabs without saving each step). */
@@ -1340,7 +1351,9 @@ class BrowserModel(
     fun duplicateTab(tab: BrowserTab): BrowserTab {
         val t = BrowserTab(ids.incrementAndGet(), appContext, tab.incognito)
         wire(t)
+        val front = current
         tabs.add((tabs.indexOf(tab) + 1).coerceAtLeast(0), t)
+        keepFront(front)
         t.groupId = tab.groupId
         if (tab.url.isNotBlank()) t.load(tab.url)
         persist()

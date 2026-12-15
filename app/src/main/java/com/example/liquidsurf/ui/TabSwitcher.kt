@@ -269,45 +269,6 @@ fun TabSwitcher(
     }
     // Dwell timer: once the hovered target holds steady for 0.5s, confirm it (show the preview).
     val haptic = rememberHaptics()
-    /**
-     * The card is let go ([cancel]: put back). The one change happens now (a group, or a move to the marked place),
-     * then the card sets down gradually into its place, the others sliding to theirs.
-     */
-    fun finishDrag(cancel: Boolean) {
-        val src = model.tabs.firstOrNull { it.id == dragId }
-        val list = shownEntries
-        val from = src?.let { s -> list.indexOfFirst { it is Entry.Single && it.tab.id == s.id } } ?: -1
-        val action = if (cancel) DropAction.Cancel else dropAction(from, reorderTo, confirmTab, confirmGroup)
-        val ct = (action as? DropAction.GroupWithTab)?.tabId
-        val cg = (action as? DropAction.GroupInto)?.groupId
-        if (action is DropAction.Move) model.arrange(movedEntries(list.map { entryTabs(it) }, action.from, action.to), save = true)
-        if (src != null && action != DropAction.Cancel) haptic(HapticFeedbackType.LongPress)
-        val into = ct?.let { tabBounds[it] } ?: cg?.let { groupBounds[it] }
-        val to = (into ?: src?.let { tabBounds[it.id] })?.center
-        if (src != null && to != null) {
-            landingId = src.id
-            landFrom = dragPoint
-            landTo = to
-            landInto = into != null
-            landLifted = if (ct != null || cg != null) 1.14f else 1.06f
-            val id = src.id
-            landScope.launch {
-                // A move: wait for the grid to lay out the new order, then aim at the card's new place.
-                if (action is DropAction.Move) { withFrameNanos { }; withFrameNanos { }; tabBounds[id]?.center?.let { landTo = it } }
-                land.snapTo(0f)
-                land.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f, visibilityThreshold = 0.002f))
-                if (landingId == id) {
-                    if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
-                    else if (cg != null) model.addToGroup(src, cg)
-                    landingId = null
-                }
-            }
-        } else if (src != null) {
-            if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
-            else if (cg != null) model.addToGroup(src, cg)
-        }
-        clearDrag()
-    }
     var query by remember { mutableStateOf("") }
     // The tabs just closed by "Close Tabs Older Than a Week", while their Undo shows.
     var undoBatch by remember { mutableStateOf<List<com.example.liquidsurf.web.BrowserModel.ClosedForUndo>?>(null) }
@@ -351,9 +312,22 @@ fun TabSwitcher(
         confirmGroup = dropGroup
         haptic(HapticFeedbackType.LongPress)         // firm tick: "release to group"
     }
-    // While dragging, nothing moves: the place it would go is only marked (a light tick when it changes). The order
-    // changes once, when the card is let go.
-    LaunchedEffect(reorderTo) { if (reorderTo != null && dragId != null) haptic(HapticFeedbackType.TextHandleMove) }
+    // The held card moves to its new place once the finger has been over it a moment; the others slide aside.
+    LaunchedEffect(reorderTo) {
+        val to = reorderTo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(110)
+        val id = dragId ?: return@LaunchedEffect
+        val list = shownEntries
+        val from = list.indexOfFirst { it is Entry.Single && it.tab.id == id }
+        if (from < 0 || to !in list.indices) return@LaunchedEffect
+        model.arrange(movedEntries(list.map { entryTabs(it) }, from, to), save = false)
+        reordered = true
+        haptic(HapticFeedbackType.TextHandleMove)
+        reorderTo = null
+        // Look again once the grid has laid out the new order (the finger may already be over a further place).
+        withFrameNanos { }; withFrameNanos { }
+        updateDrops()
+    }
     // The floating card tilts with sideways motion and settles when the finger pauses.
     LaunchedEffect(dragPoint) {
         kotlinx.coroutines.delay(90)
@@ -543,8 +517,6 @@ fun TabSwitcher(
                                 selected = tab === model.current,
                                 dimmed = dragId == tab.id || (landingId == tab.id && landInto),
                                 dropHighlight = dropTab == tab.id,
-                                // The place the held card would go if let go now: marked, nothing moves yet.
-                                moveHint = reorderTo != null && dragId != null && dragId != tab.id && shownEntries.getOrNull(reorderTo!!) === entry,
                                 dropProgress = if (dropTab == tab.id && confirmTab != tab.id) dwell.value else 0f,
                                 confirmHighlight = confirmTab == tab.id,
                                 pinned = tab.pinned,
@@ -564,8 +536,41 @@ fun TabSwitcher(
                                     dragPoint += amount
                                     updateDrops()
                                 },
-                                onGroupEnd = { finishDrag(cancel = false) },
-                                onGroupCancel = { finishDrag(cancel = true) },
+                                onGroupEnd = {
+                                    // Only group if the finger dwelled long enough to confirm a target.
+                                    val src = model.tabs.firstOrNull { it.id == dragId }
+                                    val ct = confirmTab
+                                    val cg = confirmGroup
+                                    // A drag that moved the card saves the new order; either way a tick says it is down.
+                                    if (reordered) model.saveOrder()
+                                    if (src != null && (reordered || ct != null || cg != null)) haptic(HapticFeedbackType.LongPress)
+                                    // The card sets down gradually: from under the finger to its own place (or into
+                                    // the group it joins), easing its lift away; the grouping happens as it lands.
+                                    val into = ct?.let { tabBounds[it] } ?: cg?.let { groupBounds[it] }
+                                    val home = src?.let { tabBounds[it.id] }
+                                    val to = (into ?: home)?.center
+                                    if (src != null && to != null) {
+                                        landingId = src.id
+                                        landFrom = dragPoint
+                                        landTo = to
+                                        landInto = into != null
+                                        landLifted = if (confirmTab != null || confirmGroup != null) 1.14f else 1.06f
+                                        val id = src.id
+                                        landScope.launch {
+                                            land.snapTo(0f)
+                                            land.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f, visibilityThreshold = 0.002f))
+                                            if (landingId == id) {
+                                                if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
+                                                else if (cg != null) model.addToGroup(src, cg)
+                                                landingId = null
+                                            }
+                                        }
+                                    } else if (src != null) {
+                                        if (ct != null) model.tabs.firstOrNull { it.id == ct }?.let { model.createGroup(src, it) }
+                                        else if (cg != null) model.addToGroup(src, cg)
+                                    }
+                                    clearDrag()
+                                },
                                 onClick = { model.selectTab(tab); onDone() },
                                 onClose = { model.closeTab(tab) },
                             )
@@ -952,30 +957,19 @@ private fun GroupDetail(
         // No groups inside a group: the whole card is a place to move to.
         return reorderIndex(dragPoint, rects, from, reorderSection(list.map { it.pinned }, from), groups = false)
     }
-    // Nothing moves while dragging: the place is marked, and the order changes once, on release.
-    LaunchedEffect(reorderTo) { if (reorderTo != null && dragId != null) haptic(HapticFeedbackType.TextHandleMove) }
-    fun finishDrag(cancel: Boolean) {
-        val id = dragId
+    LaunchedEffect(reorderTo) {
+        val to = reorderTo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(110)
+        val id = dragId ?: return@LaunchedEffect
         val list = model.tabsInGroup(groupId)
-        val from = id?.let { i -> list.indexOfFirst { it.id == i } } ?: -1
-        val action = if (cancel) DropAction.Cancel else dropAction(from, reorderTo, null, null)
-        if (action is DropAction.Move) {
-            model.arrange(reorderedWithin(model.tabs.toList(), moved(list, action.from, action.to)) { it.groupId == groupId }, save = true)
-            haptic(HapticFeedbackType.LongPress)
-        }
-        val home = id?.let { cardBounds[it] }?.center
-        if (id != null && home != null) {
-            // The card sets down from under the finger onto its (new) place, once the grid has laid it out.
-            landingId = id
-            val from0 = dragPoint
-            scope.launch {
-                landAt.snapTo(from0)
-                if (action is DropAction.Move) { withFrameNanos { }; withFrameNanos { } }
-                landAt.animateTo(cardBounds[id]?.center ?: home, spring(dampingRatio = 0.82f, stiffness = 380f))
-                if (landingId == id) landingId = null
-            }
-        }
-        dragId = null; reorderTo = null; reordered = false
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0 || to !in list.indices) return@LaunchedEffect
+        model.arrange(reorderedWithin(model.tabs.toList(), moved(list, from, to)) { it.groupId == groupId }, save = false)
+        reordered = true
+        haptic(HapticFeedbackType.TextHandleMove)
+        reorderTo = null
+        withFrameNanos { }; withFrameNanos { }
+        reorderTo = target()
     }
     LaunchedEffect(dragId) {
         if (dragId == null) return@LaunchedEffect
@@ -1039,7 +1033,6 @@ private fun GroupDetail(
                 }
             }
             items(members, key = { it.id }) { tab ->
-                // The held card's item stays composed while dragged (auto-scroll may carry it off screen).
                 val pinnable = androidx.compose.ui.layout.LocalPinnableContainer.current
                 androidx.compose.runtime.DisposableEffect(dragId == tab.id) {
                     val handle = if (dragId == tab.id) pinnable?.pin() else null
@@ -1054,9 +1047,22 @@ private fun GroupDetail(
                     modifier = Modifier.animateItem(fadeOutSpec = null).onGloballyPositioned { cardBounds[tab.id] = it.boundsInRoot() },
                     onGroupStart = { root -> dragId = tab.id; dragPoint = root; reordered = false },
                     onGroupDrag = { amount -> dragPoint += amount; reorderTo = target() },
-                    onGroupEnd = { finishDrag(cancel = false) },
-                    onGroupCancel = { finishDrag(cancel = true) },
-                    moveHint = reorderTo != null && dragId != null && dragId != tab.id && model.tabsInGroup(groupId).getOrNull(reorderTo!!)?.id == tab.id,
+                    onGroupEnd = {
+                        val id = dragId
+                        if (reordered) { model.saveOrder(); haptic(HapticFeedbackType.LongPress) }
+                        val home = id?.let { cardBounds[it] }?.center
+                        if (id != null && home != null) {
+                            // The card sets down from under the finger onto its (new) place.
+                            landingId = id
+                            val from = dragPoint
+                            scope.launch {
+                                landAt.snapTo(from)
+                                landAt.animateTo(cardBounds[id]?.center ?: home, spring(dampingRatio = 0.82f, stiffness = 380f))
+                                if (landingId == id) landingId = null
+                            }
+                        }
+                        dragId = null; reorderTo = null; reordered = false
+                    },
                     onClick = { model.selectTab(tab); onDone() },
                     onClose = { model.closeTab(tab) },
                 )
@@ -1324,10 +1330,6 @@ private fun TabCard(
     onGroupStart: ((Offset) -> Unit)? = null,
     onGroupDrag: (Offset) -> Unit = {},
     onGroupEnd: () -> Unit = {},
-    /** The held card would go to this card's place: a light ring (nothing moves while dragging). */
-    moveHint: Boolean = false,
-    /** The drag was cut off (a second finger, the card scrolled away): back to where it was, nothing changes. */
-    onGroupCancel: (() -> Unit)? = null,
     /** Items for the ⋮ / press-and-release menu (Chrome-style tab actions). */
     onMenu: ((Rect) -> Unit)? = null,
     /** Where the card's picture is laid out (for the page flying to or from it). */
@@ -1413,7 +1415,6 @@ private fun TabCard(
                         confirmHighlight -> Modifier.border(3.dp, c.accent, shape)
                         dropHighlight -> Modifier.border((1.5f + 1.5f * dropProgress).dp, c.accent.copy(alpha = 0.6f + 0.4f * dropProgress), shape)
                         hold.value > 0.02f -> Modifier.border((1f + 2f * hold.value).dp, c.accent.copy(alpha = 0.9f * hold.value), shape)
-                        moveHint -> Modifier.border(2.dp, c.accent.copy(alpha = 0.55f), shape)
                         // While its page flies in or out, the ring is drawn on the flying picture instead (fading
                         // with it): the card's own ring under a picture that settles with a spring would blink.
                         selected && hidePicture -> Modifier
@@ -1439,8 +1440,7 @@ private fun TabCard(
                 .pointerInput(tab.id, onGroupStart != null, onMenu != null, pinned) {
                     val touchSlop = viewConfiguration.touchSlop
                     val liftSlop = 20.dp.toPx()
-                    // A comfortable hold: long enough not to lift a card by accident, short enough not to feel slow.
-                    val holdMs = 350L
+                    val holdMs = 300L
                     val maxTapMs = viewConfiguration.longPressTimeoutMillis
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -1515,7 +1515,7 @@ private fun TabCard(
                                 var aborted = false
                                 while (true) {
                                     val e = awaitPointerEvent()
-                                    // A second finger puts the card back (no change): a drag is one finger's.
+                                    // A second finger ends the drag where it is: a drag is one finger's.
                                     if (e.changes.any { it.id != down.id && it.pressed }) { aborted = true; break }
                                     val ch = e.changes.firstOrNull { it.id == down.id }
                                     if (ch == null) { aborted = true; break }
@@ -1528,7 +1528,7 @@ private fun TabCard(
                                     if (onGroupStart != null) onGroupDrag(move)
                                 }
                                 ended = true
-                                if (onGroupStart != null) { if (aborted) (onGroupCancel ?: onGroupEnd)() else onGroupEnd() }
+                                if (onGroupStart != null) onGroupEnd()
                                 // Hold and release without dragging = the tab's options menu.
                                 if (!aborted && moved < liftSlop * 1.5f && onMenu != null) onMenu(menuAnchor)
                             }
@@ -1569,9 +1569,9 @@ private fun TabCard(
                         }
                         } finally {
                             // However the gesture ends (even cancelled), the hold ring must go back to rest, and a drag
-                            // that was cut off (the card scrolled away, the view closed) puts the card back.
+                            // that was cut off (the card scrolled away, the view closed) still ends.
                             scope.launch { hold.animateTo(0f, tween(140)) }
-                            if (phase == 1 && !ended && onGroupStart != null) (onGroupCancel ?: onGroupEnd)()
+                            if (phase == 1 && !ended && onGroupStart != null) onGroupEnd()
                         }
                     }
                 },

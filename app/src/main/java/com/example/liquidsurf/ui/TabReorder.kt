@@ -169,22 +169,12 @@ fun <T> sitesOf(tabs: List<T>, siteOf: (T) -> String): List<Pair<String, List<T>
 fun isCleanTap(travel: Float, cardMoved: Float, slop: Float, pressMs: Long, maxTapMs: Long, extraPointer: Boolean, cancelled: Boolean): Boolean =
     !cancelled && !extraPointer && travel <= slop && cardMoved <= slop && pressMs in 0..maxTapMs
 
-/** What a dragged tab does when it is let go (nothing changes before then). */
-sealed class DropAction {
-    /** Back to where it was: no change. */
-    object Cancel : DropAction()
-    /** To place [to] in the list (from [from]). */
-    data class Move(val from: Int, val to: Int) : DropAction()
-    /** Into a new group with the tab it was held over. */
-    data class GroupWithTab(val tabId: Long) : DropAction()
-    /** Into the group it was held over. */
-    data class GroupInto(val groupId: Long) : DropAction()
-}
-
-/** The one change a drop makes: a confirmed group target first, else a move to another place, else nothing. */
-fun dropAction(from: Int, to: Int?, confirmTab: Long?, confirmGroup: Long?): DropAction = when {
-    confirmTab != null -> DropAction.GroupWithTab(confirmTab)
-    confirmGroup != null -> DropAction.GroupInto(confirmGroup)
-    to != null && from >= 0 && to >= 0 && to != from -> DropAction.Move(from, to)
-    else -> DropAction.Cancel
+/**
+ * The list in [order] (tabs not named keep their place at the end), and where the tab that was in front ([front])
+ * is now: reordering never changes which tab is current, it only moves it. -1 when there was none.
+ */
+fun <T> arrangeKeepingFront(tabs: List<T>, order: List<T>, front: T?): Pair<List<T>, Int> {
+    val want = order.filter { it in tabs }.distinct() + tabs.filter { it !in order }
+    if (want.size != tabs.size) return tabs to (front?.let { tabs.indexOf(it) } ?: -1)
+    return want to (front?.let { want.indexOf(it) } ?: -1)
 }
