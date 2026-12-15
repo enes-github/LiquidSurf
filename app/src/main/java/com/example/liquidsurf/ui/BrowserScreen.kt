@@ -1611,7 +1611,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // redirects and link hops always count); then return to the tab it was opened from; only
     // then leave the app (to the background, like Chrome) — never silently skip history.
     val hostActivity = LocalContext.current.findActivity()
-    BackHandler(enabled = !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen) {
+    // When Back would only leave the app, this steps aside: Android then plays its own back-to-home preview (the app
+    // shrinking away as you drag) and moves the app to the background, as moveTaskToBack did.
+    val backLeavesApp = tab == null || (!tab.canGoBack && !(tab.openerId != null && model.tabs.any { it.id == tab.openerId }) && !(tab.cameFromHome && !tab.isBlank))
+    BackHandler(enabled = !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen && !backLeavesApp) {
         val t = tab
         when {
             t == null -> hostActivity?.moveTaskToBack(true)
