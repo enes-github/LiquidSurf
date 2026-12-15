@@ -31,7 +31,15 @@ object MediaInfos {
      * Put into every page before its own scripts: remembers the site's mediaSession action handlers (and still
      * passes them on), so the notification's buttons can call them.
      */
-    const val HOOK = "(function(){try{var ms=navigator.mediaSession;if(!ms||ms.__lsHooked)return;" +
+    const val HOOK = "(function(){try{" +
+        // WebView has no Media Session API: pages that use it would fail on their first line. A small stand-in
+        // keeps them working and lets the notification show their title, artist, artwork and buttons.
+        "if(!('MediaMetadata' in window)){window.MediaMetadata=function(o){o=o||{};this.title=o.title||'';this.artist=o.artist||'';" +
+        "this.album=o.album||'';this.artwork=(o.artwork||[]).slice();};}" +
+        "if(!navigator.mediaSession){var ms0={metadata:null,playbackState:'none',setActionHandler:function(){},setPositionState:function(){}," +
+        "setMicrophoneActive:function(){},setCameraActive:function(){}};" +
+        "try{Object.defineProperty(Navigator.prototype,'mediaSession',{configurable:true,get:function(){return ms0;}});}catch(e){}}" +
+        "var ms=navigator.mediaSession;if(!ms||ms.__lsHooked)return;" +
         "var H={};Object.defineProperty(window,'__lsMsH',{value:H,enumerable:false});" +
         "var orig=ms.setActionHandler.bind(ms);" +
         "ms.setActionHandler=function(a,f){try{if(f)H[a]=f;else delete H[a];}catch(e){}return orig(a,f);};" +

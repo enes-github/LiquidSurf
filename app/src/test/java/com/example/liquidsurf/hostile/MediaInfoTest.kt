@@ -84,3 +84,16 @@ class MediaInfoTest {
         assertFalse(evil.contains("alert(1)")); assertTrue(evil.contains("H['playalert']"))
     }
 }
+
+class MediaHookTest {
+    @org.junit.Test fun hook_stands_in_for_the_missing_api() {
+        val h = com.example.liquidsurf.web.MediaInfos.HOOK
+        // WebView has no navigator.mediaSession / MediaMetadata: both are provided, then the handlers are remembered.
+        org.junit.Assert.assertTrue(h.contains("window.MediaMetadata=function"))
+        org.junit.Assert.assertTrue(h.contains("Navigator.prototype,'mediaSession'"))
+        org.junit.Assert.assertTrue(h.indexOf("Navigator.prototype") < h.indexOf("var ms=navigator.mediaSession"))
+        org.junit.Assert.assertTrue(h.contains("H[a]=f"))
+        // Never twice in one page.
+        org.junit.Assert.assertTrue(h.contains("ms.__lsHooked)return"))
+    }
+}

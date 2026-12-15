@@ -165,6 +165,8 @@ class MediaKeepAliveService : Service() {
         private fun loadArt(url: String): android.graphics.Bitmap? = runCatching {
             val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             c.connectTimeout = 10_000; c.readTimeout = 15_000; c.instanceFollowRedirects = true
+            // Some image hosts refuse the plain Java client.
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Mobile LiquidSurf")
             val bytes = try { if (c.responseCode == 200) c.inputStream.use { it.readNBytes(4_000_000) } else null } finally { c.disconnect() }
             bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }?.let { b ->
                 val k = 512f / maxOf(b.width, b.height)
