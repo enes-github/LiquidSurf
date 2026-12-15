@@ -281,6 +281,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // phone; never private tabs), kept on the tab while its address stays.
     val mediaContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { com.example.liquidsurf.web.WebHostBridge.openInNewTab = { u -> model.newTab(url = u, select = true) } }
+    // Extensions: installing from an opened address, GM_openInTab, and the Extensions page from the panel or menu.
+    val extScope = rememberCoroutineScope()
+    val extContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        com.example.liquidsurf.web.WebHostBridge.offerInstall = { u -> extScope.launch { ExtInstall.fromAddress(extContext, u) } }
+        com.example.liquidsurf.web.Extensions.openTab = { u, bg -> model.newTab(url = u, select = !bg, incognito = model.current?.incognito == true, opener = model.current) }
+        ExtInstall.openPage = { settingsPage = "extensions"; settingsOpen = true }
+        // Daily: newer versions of installed scripts (their @updateURL), keeping your switches.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.example.liquidsurf.web.Extensions.checkUpdatesDue() } }
+    }
     LaunchedEffect(tab?.id, tab?.url) { tab?.media = null; tab?.pageMedia = null; tab?.keepPlaying = false }
     // Video controls: the page in front is asked what it plays (once a second), and gets the speed kept for its site.
     var mediaOpen by remember { mutableStateOf(false) }
@@ -1294,6 +1304,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         }
         androidx.activity.compose.BackHandler(enabled = sitePanelOpen) { sitePanelOpen = false }
+
+        // Installing a script or extension: what it is, where it runs, what it may do; or why it can't be.
+        ExtInstallDialog(backdrop)
 
         // ••• menu sheet. The scrim fades uniformly; the card itself scales from the ••• corner.
         AnimatedVisibility(menuOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(130))) {

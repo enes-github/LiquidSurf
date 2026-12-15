@@ -40,6 +40,8 @@ object WebHostBridge {
     var resumeMedia: (() -> Unit)? = null
     /** A media button (notification, lock screen, headset): the site's own handler, else the fallback. */
     var mediaAction: ((String, Float) -> Unit)? = null
+    /** A user script address (.user.js) or an extension package was opened: offer to install it (never just load it). */
+    var offerInstall: ((String) -> Unit)? = null
     /** A page wants its media kept playing when the app is left, and its title for the notification. */
     var keepPlayingTitle: (() -> String?)? = null
 

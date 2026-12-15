@@ -3,6 +3,7 @@ package com.example.liquidsurf.ui
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.ContentCopy
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Close
@@ -138,11 +139,13 @@ internal val CatCustomize = Cat("customize", "Customize Toolbar", "Buttons, hold
 internal val CatWatched = Cat("watched", "Watched Pages", "Told when a page changes", Icons.Rounded.Notifications, Color(0xFFFF9500))
 internal val CatReport = Cat("report", "Privacy Report", "What was blocked this week", Icons.Rounded.Shield, Color(0xFF30D158))
 internal val CatBangs = Cat("bangs", "Search Shortcuts", "!w, !yt, !m and your own", Icons.Rounded.Search, Color(0xFF5E5CE6))
+internal val CatExtensions = Cat("extensions", "Extensions", "User scripts and simple Chrome extensions", Icons.Rounded.Extension, Color(0xFF5E5CE6))
+internal val CatExtension = Cat("extension", "Extension", "", Icons.Rounded.Extension, Color(0xFF5E5CE6))
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs, CatExtensions, CatExtension).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
@@ -153,6 +156,7 @@ fun settingsParent(p: String?): String? = when (p) {
     "watched" -> "tabs"
     "report" -> "privacy"
     "bangs" -> "search"
+    "extension" -> "extensions"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -203,6 +207,8 @@ fun SettingsScreen(
                         "access" -> AccessibilityPage(model)
                         "search" -> SearchPage(model, onOpenPage = onPage)
                         "bangs" -> SearchShortcutsPage()
+                        "extensions" -> ExtensionsPage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
+                        "extension" -> ExtensionDetailPage(onBack = { onPage("extensions") })
                         "home" -> HomePage(model)
                         "startpage" -> StartPageSettings(onOpenPage = onPage)
                         "newsfeed" -> NewsFeedPage()
@@ -295,7 +301,7 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         }
         NavGroup(listOf(CatAutofill, CatSafety), onOpen)
         Spacer(Modifier.height(18.dp))
-        NavGroup(listOf(CatPrivacy, CatSites, CatDownloads), onOpen)
+        NavGroup(listOf(CatPrivacy, CatSites, CatExtensions, CatDownloads), onOpen)
         Spacer(Modifier.height(18.dp))
         NavGroup(listOf(CatAppearance, CatToolbar, CatAccess), onOpen)
         Spacer(Modifier.height(18.dp))

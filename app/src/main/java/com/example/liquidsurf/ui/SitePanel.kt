@@ -257,6 +257,12 @@ fun SitePanel(
                     }
                 }
             }
+            // The extensions that run here, each with its own switch for this site.
+            if (com.example.liquidsurf.web.Extensions.matching(tab.url).isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill).padding(vertical = 6.dp)) {
+                    SiteExtensions(tab.url, tab.incognito) { onDismiss(); ExtInstall.openPage?.invoke() }
+                }
+            }
             // Permissions, pop-ups, stored data: the site's settings.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill)) {
                 val location = when (SitePrefs.get(host, SitePrefs.LOCATION)) { SitePrefs.ALLOW -> "Allowed"; SitePrefs.BLOCK -> "Blocked"; else -> "Ask" }

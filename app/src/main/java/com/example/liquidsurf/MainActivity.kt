@@ -407,7 +407,7 @@ class MainActivity : ComponentActivity() {
                                 t.webView.post { t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaControls.TOGGLE_PLAY, null) }
                             }
                         }
-                        WebHostBridge.keepPlayingTitle = { model.tabs.firstOrNull { it.keepPlaying }?.let { it.title.ifBlank { it.url } } }
+                        WebHostBridge.keepPlayingTitle = { model.tabs.firstOrNull { it.keepPlaying }?.let { if (it.incognito) getString(R.string.media_private) else it.title.ifBlank { it.url } } }
                         WebHostBridge.mediaAction = { action, seek ->
                             (model.tabs.firstOrNull { it.keepPlaying } ?: model.current)?.let { t ->
                                 t.webView.post { t.webView.evaluateJavascript(com.example.liquidsurf.web.MediaInfos.actionJs(action, seek), null) }

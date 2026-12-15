@@ -152,3 +152,20 @@ object ChromeExtensions {
         return resources.any { r -> ExtPatterns.test("^" + r.trimStart('/').split('*').joinToString(".*") { Regex.escape(it) } + "$", p) }
     }
 }
+
+/** Chrome Web Store links: the extension's id, and where its package is downloaded from. */
+object WebStore {
+    private val ID = Regex("^[a-p]{32}$")
+
+    /** The id in a Chrome Web Store address (old and new store), or null. */
+    fun idOf(url: String): String? {
+        val u = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return null
+        val host = u.host?.lowercase() ?: return null
+        if (u.scheme != "https" || (host != "chromewebstore.google.com" && host != "chrome.google.com")) return null
+        if (host == "chrome.google.com" && u.path?.startsWith("/webstore/") != true) return null
+        return u.path.orEmpty().split('/').lastOrNull { ID.matches(it) }
+    }
+
+    fun packageUrl(id: String): String =
+        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0&acceptformat=crx2,crx3&x=id%3D$id%26uc"
+}

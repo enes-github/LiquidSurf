@@ -72,7 +72,7 @@ class MediaKeepAliveService : Service() {
             ms.isActive = true
             session = ms
         }
-        val title = i?.title?.takeIf { it.isNotBlank() } ?: Companion.title ?: getString(R.string.media_playing)
+        val title = if (i?.private == true) getString(R.string.media_private) else i?.title?.takeIf { it.isNotBlank() } ?: Companion.title ?: getString(R.string.media_playing)
         val artist = i?.artist.orEmpty()
         val art = if (i == null || i.private) null else artBitmap
         s.setMetadata(MediaMetadata.Builder()

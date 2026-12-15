@@ -12,4 +12,5 @@
     <string name="media_tap">Tippen, um zu LiquidSurf zurückzukehren</string>
     <string name="widget_favorites_empty">Füge auf der Startseite Favoriten hinzu, um sie hier zu sehen.</string>
     <string name="widget_description">Suchleiste. Zieh sie höher für deine Lieblingsseiten.</string>
+    <string name="media_private">Privater Tab</string>
 </resources>

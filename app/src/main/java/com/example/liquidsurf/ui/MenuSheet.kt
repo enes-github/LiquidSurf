@@ -1,6 +1,7 @@
 package com.example.liquidsurf.ui
 
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Star
@@ -385,6 +386,7 @@ internal fun MenuSheet(
                 onDownloads()
             }
             MenuRow("Recently Closed Tabs", Icons.Rounded.History, enabled = model.recentlyClosed.isNotEmpty()) { onRecent() }
+            MenuRow("Extensions", Icons.Rounded.Extension) { onDismiss(); ExtInstall.openPage?.invoke() }
             MenuRow("Settings", Icons.Rounded.Settings) {
                 onSettings()
             }

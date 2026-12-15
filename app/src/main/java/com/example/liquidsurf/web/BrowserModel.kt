@@ -392,6 +392,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 if (request.isForMainFrame) {
                     val target = request.url.toString()
                     if (judgePopup?.invoke(target) == true) return true
+                    // A user script: offered for installing (its name, what it may do), not opened as text.
+                    if (UserScripts.isScriptUrl(target) && WebHostBridge.offerInstall != null) { WebHostBridge.offerInstall?.invoke(target); return true }
                     // An ad network trying to take over the page: stay where we are.
                     if ((scheme == "http" || scheme == "https") && url.isNotBlank() && AdBlock.enabledFor(pageHost) &&
                         AdBlock.isListed(request.url.host) && request.url.host != pageHost
@@ -637,6 +639,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         }
 
         webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+            // A Chrome extension package: offered for installing, with what of it works here.
+            if ((mimeType == "application/x-chrome-extension" || downloadUrl.substringBefore('?').endsWith(".crx", true)) && WebHostBridge.offerInstall != null) {
+                WebHostBridge.offerInstall?.invoke(downloadUrl); return@setDownloadListener
+            }
             com.example.liquidsurf.data.Usage.feature("download")
             startDownload(downloadUrl, userAgent, contentDisposition, mimeType)
         }
@@ -874,6 +880,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         restoredShot = null; restoring = false
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
+        if (UserScripts.isScriptUrl(target) && WebHostBridge.offerInstall != null) { WebHostBridge.offerInstall?.invoke(target); return }
         if (!isWebUrl(target) && !target.startsWith("about:")) {
             // mailto:, tel: … go to the app that handles them, as a tapped link would (never while locked here).
             if (WebPrefs.externalApps && !lockedHere) openExternally(webView.context, target)

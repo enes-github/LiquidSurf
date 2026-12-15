@@ -74,14 +74,19 @@ object Extensions {
         s
     }
 
-    fun saveScript(s: UserScript) {
+    /** The lists and the pages' loaders change on the main thread only (installs and updates run in the background). */
+    private fun onMain(f: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) f() else android.os.Handler(android.os.Looper.getMainLooper()).post(f)
+    }
+
+    fun saveScript(s: UserScript) = onMain {
         val i = scripts.indexOfFirst { it.id == s.id }
         if (i >= 0) scripts[i] = s else scripts += s
         dir?.let { java.io.File(it, "${s.id}.script.json").writeText(UserScripts.toJson(s).toString()) }
         refresh()
     }
 
-    fun remove(id: String) {
+    fun remove(id: String) = onMain {
         scripts.removeAll { it.id == id }
         chrome.removeAll { it.id == id }
         dir?.let { d ->
@@ -108,6 +113,71 @@ object Extensions {
     fun checkUpdatesDue(now: Long = System.currentTimeMillis()) {
         scripts.toList().filter { now - it.checkedAt > 24 * 3600 * 1000L }.forEach { runCatching { checkUpdate(it) } }
     }
+
+    // ---- one view of both kinds, for the screens ----
+
+    /** A script or extension as the Extensions page and the site panel show it. */
+    data class Item(
+        val id: String, val name: String, val version: String, val script: Boolean, val enabled: Boolean,
+        val allowPrivate: Boolean, val offSites: Set<String>, val description: String, val sourceUrl: String,
+        /** Where it runs (its patterns, as written). */
+        val runs: List<String>, val notOn: List<String>,
+        val permissions: List<String>, val connects: List<String>, val requires: List<String>, val unsupported: List<String>,
+        /** Parts of a Chrome extension that don't work here. */
+        val broken: List<String>,
+    )
+
+    fun items(): List<Item> = scripts.map { s ->
+        Item(s.id, s.meta.name, s.meta.version, true, s.enabled, s.allowPrivate, s.offSites, s.meta.description, s.sourceUrl,
+            (s.meta.matches + s.meta.includes).ifEmpty { listOf("*") }, s.meta.excludes + s.meta.excludeMatches,
+            s.meta.supportedGrants.filter { it != "none" }, s.meta.connects, s.requires.keys.toList(), s.meta.unsupportedGrants, emptyList())
+    } + chrome.map { e ->
+        Item(e.id, e.name, e.version, false, e.enabled, e.allowPrivate, e.offSites, e.description, e.sourceUrl,
+            e.scripts.flatMap { it.matches }.distinct(), e.scripts.flatMap { it.excludeMatches }.distinct(),
+            emptyList(), emptyList(), emptyList(), emptyList(), brokenOf(e))
+    }
+
+    private fun brokenOf(e: ChromeExtension): List<String> = runCatching {
+        ChromeExtensions.assess(JSONObject(String(e.files["manifest.json"] ?: return emptyList()))).broken
+    }.getOrDefault(emptyList())
+
+    fun item(id: String): Item? = items().firstOrNull { it.id == id }
+
+    /** The site key extensions are turned off by (the host without www.). */
+    fun siteOf(url: String): String = runCatching { java.net.URI(url).host?.lowercase()?.removePrefix("www.") }.getOrNull().orEmpty()
+
+    /** Extensions whose rules fit [url] (on or off here), for the site panel. */
+    fun matching(url: String): List<Item> {
+        if (!ExtPatterns.injectable(url)) return emptyList()
+        return items().filter { i ->
+            scripts.firstOrNull { it.id == i.id }?.meta?.rules?.runsOn(url)
+                ?: chrome.firstOrNull { it.id == i.id }?.scripts?.any { it.rules.runsOn(url) } ?: false
+        }
+    }
+
+    fun setEnabled(id: String, on: Boolean) = change(id, { it.copy(enabled = on) }, { it.copy(enabled = on) })
+    fun setAllowPrivate(id: String, on: Boolean) = change(id, { it.copy(allowPrivate = on) }, { it.copy(allowPrivate = on) })
+    fun setOffOn(id: String, site: String, off: Boolean) = change(id,
+        { it.copy(offSites = if (off) it.offSites + site else it.offSites - site) },
+        { it.copy(offSites = if (off) it.offSites + site else it.offSites - site) })
+
+    private fun change(id: String, s: (UserScript) -> UserScript, e: (ChromeExtension) -> ChromeExtension) {
+        scripts.firstOrNull { it.id == id }?.let { saveScript(s(it)); return }
+        chrome.firstOrNull { it.id == id }?.let { saveExtensionState(e(it)) }
+    }
+
+    /** Check now (Check for Updates): true when a newer version was installed. */
+    fun checkNow(id: String): Boolean = scripts.firstOrNull { it.id == id }?.let { runCatching { checkUpdate(it) }.getOrDefault(false) } ?: false
+
+    /** Fetches an address as text (a .user.js), off the main thread. */
+    fun fetchText(url: String): String? = get(url)
+
+    /** Fetches a package (.crx / .zip) as bytes, at most the package limit. */
+    fun fetchBytes(url: String): ByteArray? = runCatching {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15_000; c.readTimeout = 60_000; c.instanceFollowRedirects = true
+        try { if (c.responseCode == 200) c.inputStream.use { it.readNBytes(ChromeExtensions.MAX_PACKAGE + 1) }.takeIf { it.size <= ChromeExtensions.MAX_PACKAGE } else null } finally { c.disconnect() }
+    }.getOrNull()
 
     // ---- Chrome extensions ----
 
@@ -199,7 +269,7 @@ object Extensions {
     }
 
     /** After any change: every page gets the new loader for its next load. */
-    fun refresh() {
+    fun refresh() = onMain {
         synchronized(views) {
             for (v in views.keys.toList()) {
                 views[v]?.forEach { runCatching { it.remove() } }
