@@ -376,6 +376,8 @@ fun TabSwitcher(
             },
             label = "groupOpen",
         ) { shownGroup ->
+        // Its own box, so the views' bottom controls keep their places (align needs this box, not the one outside).
+        Box(Modifier.fillMaxSize()) {
         if (shownGroup != null) {
             GroupDetail(
                 model = model,
@@ -946,6 +948,7 @@ fun TabSwitcher(
             }
         }
     }
+        }
 }
 
 @Composable

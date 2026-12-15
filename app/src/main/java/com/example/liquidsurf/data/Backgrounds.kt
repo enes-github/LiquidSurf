@@ -130,3 +130,43 @@ object Backgrounds {
         drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, grain)
     }
 }
+
+/** The Start Page's containers tinted by its wallpaper (cards and pills; the bars stay as they are). */
+data class StartTint(val fill: Color, val group: Color, val edge: Color)
+
+object StartTints {
+    /** One colour for a wash: its own tint, else the average of its layers' colours weighted by their opacity. */
+    fun colorOf(wash: Wash?): Color? {
+        if (wash == null) return null
+        wash.tint?.let { return it }
+        var r = 0f; var g = 0f; var b = 0f; var w = 0f
+        for (layer in wash.layers) for ((_, hex, alpha) in layer.stops) {
+            val c = runCatching { android.graphics.Color.parseColor(hex) }.getOrNull() ?: continue
+            val a = alpha.coerceIn(0f, 1f) * (android.graphics.Color.alpha(c) / 255f)
+            if (a <= 0f) continue
+            r += android.graphics.Color.red(c) * a; g += android.graphics.Color.green(c) * a; b += android.graphics.Color.blue(c) * a; w += a
+        }
+        if (w <= 0f) return null
+        return Color((r / w) / 255f, (g / w) / 255f, (b / w) / 255f)
+    }
+
+    /**
+     * Card colours from [base] (null: no wallpaper, the plain grey cards): its hue, gently saturated, made dark for the
+     * dark theme and light for the light one, so text keeps its contrast; a soft lighter (or darker) edge.
+     */
+    fun of(base: Color?, dark: Boolean): StartTint? {
+        if (base == null) return null
+        val hsl = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(android.graphics.Color.rgb((base.red * 255).toInt(), (base.green * 255).toInt(), (base.blue * 255).toInt()), hsl)
+        val h = hsl[0]; val s = hsl[1]
+        fun c(sat: Float, light: Float, alpha: Float): Color {
+            val argb = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, sat, light))
+            return Color(argb).copy(alpha = alpha)
+        }
+        return if (dark) StartTint(
+            fill = c(minOf(s, 0.35f), 0.17f, 0.78f), group = c(minOf(s, 0.30f), 0.12f, 0.94f), edge = c(minOf(s, 0.35f), 0.62f, 0.18f),
+        ) else StartTint(
+            fill = c(minOf(s, 0.30f), 0.95f, 0.84f), group = c(minOf(s, 0.25f), 0.975f, 1f), edge = c(minOf(s, 0.30f), 0.35f, 0.09f),
+        )
+    }
+}

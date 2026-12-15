@@ -285,6 +285,13 @@ fun StartPage(
         LaunchedEffect(feed.closeRequest) { if (feed.closeRequest > 0) sheet.animateTo(0f, androidx.compose.animation.core.spring(0.9f, 300f)) }
     } else LaunchedEffect(Unit) { sheet.snapTo(0f) }   // a neighbour shows its page at rest (feed lowered)
 
+    // The cards and pills take a tint from the wallpaper (none: the plain greys), changing smoothly with it and the theme.
+    val washNow = if (st.startWash) com.example.liquidsurf.data.Backgrounds.list.getOrNull(st.startWashStyle) else null
+    val tintNow = com.example.liquidsurf.data.StartTints.of(com.example.liquidsurf.data.StartTints.colorOf(washNow), c.isDark)
+    val tFill by androidx.compose.animation.animateColorAsState(tintNow?.fill ?: com.example.liquidsurf.ui.theme.softFill(c.isDark), Motion.theme(), label = "startFill")
+    val tGroup by androidx.compose.animation.animateColorAsState(tintNow?.group ?: com.example.liquidsurf.ui.theme.groupFill(c.isDark), Motion.theme(), label = "startGroup")
+    val tEdge by androidx.compose.animation.animateColorAsState(tintNow?.edge ?: com.example.liquidsurf.ui.theme.softEdge(c.isDark), Motion.theme(), label = "startEdge")
+    androidx.compose.runtime.CompositionLocalProvider(LocalStartTint provides com.example.liquidsurf.data.StartTint(tFill, tGroup, tEdge)) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(c.background)) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val topGap = 0.dp      // the open feed takes the whole screen
@@ -503,7 +510,7 @@ fun StartPage(
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(CircleShape)
-                            .background(softFill(c.isDark))
+                            .background(startFill())
                             .border(0.75.dp, softEdge(c.isDark), CircleShape)
                             .clickable { store.sync.hideContinuation(last); onOpen(last.page.url) }
                             .padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
@@ -529,7 +536,7 @@ fun StartPage(
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(CircleShape)
-                            .background(softFill(c.isDark))
+                            .background(startFill())
                             .border(0.75.dp, softEdge(c.isDark), CircleShape)
                             .padding(start = 22.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -604,7 +611,7 @@ fun StartPage(
                 fullSpan { Box(Modifier.padding(top = 10.dp)) { SectionHeader("Most Visited", trailing = null) {} } }
                 if (frequent.isEmpty()) {
                     fullSpan {
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(groupFill(c.isDark)).padding(18.dp)) {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(startGroup()).padding(18.dp)) {
                             Text("Sites you visit often will appear here.", style = AppTheme.type.callout, color = c.secondaryLabel)
                         }
                     }
@@ -696,6 +703,7 @@ fun StartPage(
                 onMove = { delta -> favorites.move(d.index, delta); draft = null },
             )
         }
+    }
     }
 }
 
@@ -797,7 +805,7 @@ private fun NewsCard(
     }
 
     Box(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(groupFill(c.isDark))
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(startGroup())
             .bounceClick(pressedScale = 0.99f) { onOpen(item.link) },
     ) {
         if (!last) androidx.compose.material3.HorizontalDivider(
@@ -920,7 +928,7 @@ private class FrequentSite(val host: String, val title: String, val url: String)
 private fun PillChip(onClick: () -> Unit, content: @Composable () -> Unit) {
     val dark = AppTheme.colors.isDark
     Box(
-        Modifier.height(36.dp).clip(CircleShape).background(softFill(dark)).border(0.75.dp, softEdge(dark), CircleShape)
+        Modifier.height(36.dp).clip(CircleShape).background(startFill()).border(0.75.dp, startEdge(), CircleShape)
             .clickable(onClick = onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -945,7 +953,7 @@ private fun SectionHeader(title: String, trailing: String?, onTrailing: () -> Un
 
 @Composable
 private fun ListCard(card: Color, edge: Color, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(groupFill(AppTheme.colors.isDark))) { content() }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(startGroup())) { content() }
 }
 
 @Composable
@@ -1010,7 +1018,7 @@ private fun FrequentCard(site: FrequentSite, onClick: () -> Unit) {
     val c = AppTheme.colors
     Row(
         Modifier.fillMaxWidth().height(56.dp).clip(CircleShape)
-            .background(softFill(c.isDark))
+            .background(startFill())
             .border(0.75.dp, softEdge(c.isDark), CircleShape)
             .bounceClick(pressedScale = 0.96f, onClick = onClick)
             .padding(start = 8.dp, end = 14.dp),
@@ -1297,3 +1305,14 @@ internal class Stagger {
     }
 }
 
+
+
+/** The Start Page's container colours, tinted by its wallpaper (see StartTints); the plain greys without one. */
+internal val LocalStartTint = androidx.compose.runtime.compositionLocalOf<com.example.liquidsurf.data.StartTint?> { null }
+
+@Composable
+internal fun startFill(): Color = LocalStartTint.current?.fill ?: com.example.liquidsurf.ui.theme.softFill(AppTheme.colors.isDark)
+@Composable
+internal fun startEdge(): Color = LocalStartTint.current?.edge ?: com.example.liquidsurf.ui.theme.softEdge(AppTheme.colors.isDark)
+@Composable
+internal fun startGroup(): Color = LocalStartTint.current?.group ?: com.example.liquidsurf.ui.theme.groupFill(AppTheme.colors.isDark)
