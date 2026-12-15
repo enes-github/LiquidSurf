@@ -112,6 +112,7 @@ fun LibrarySheet(
                     modifier = Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+            Spacer(Modifier.height(8.dp))
             // Segmented.
             Row(
                 Modifier

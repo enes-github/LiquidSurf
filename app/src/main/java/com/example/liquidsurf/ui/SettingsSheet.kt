@@ -305,7 +305,7 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
             Text("Done", style = AppTheme.type.headline, color = c.accent,
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(18.dp))
         Group { AccountCard(onClick = { onOpen("sync") }) }
         Spacer(Modifier.height(18.dp))
         if (com.example.liquidsurf.web.PrivateProfile.supported) {
@@ -415,6 +415,9 @@ internal fun SettingsPage(title: String, onBack: () -> Unit, onDone: () -> Unit,
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+            // Clear room under the title row before the first card (more than between sections); it scrolls with the
+            // page, and the title only shrinks in its graphics layer, so nothing jumps.
+            Spacer(Modifier.height(22.dp))
             content()
             Spacer(Modifier.navigationBarsPadding().height(48.dp))
         }

@@ -77,6 +77,7 @@ fun DownloadsSheet(onDismiss: () -> Unit) {
                     modifier = Modifier.clip(CircleShape).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+            Spacer(Modifier.height(8.dp))
             if (items.isNotEmpty()) SearchField(query) { query = it }
             if (items.isNotEmpty() && shown.isEmpty()) {
                 Text("No matching downloads", style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = Gutter + 4.dp, vertical = 20.dp))

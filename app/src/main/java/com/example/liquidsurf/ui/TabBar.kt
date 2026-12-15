@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -223,7 +224,13 @@ internal fun TabBarRow(
         if (i < 0 || dragKey != null) return@LaunchedEffect
         val seen = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
         val vpEnd = state.layoutInfo.viewportEndOffset
-        if (seen == null || seen.offset < 0 || seen.offset + seen.size > vpEnd) state.animateScrollToItem(i, -with(density) { 24.dp.roundToPx() })
+        // Just far enough that the chip sits whole at the strip's edge: no sliver of the chip before it (which,
+        // its text faded by the edge fade, looked like an empty slot). The fade itself says there is more.
+        when {
+            seen == null -> state.animateScrollToItem(i)
+            seen.offset < 0 -> state.animateScrollBy(seen.offset.toFloat())
+            seen.offset + seen.size > vpEnd -> state.animateScrollBy((seen.offset + seen.size - vpEnd).toFloat())
+        }
     }
 
     val outer = with(density) { tabOuterRadius(corner.toPx(), pad.toPx(), CHIP_H.dp.toPx(), plan.docked).toDp() }
@@ -236,6 +243,8 @@ internal fun TabBarRow(
     LazyRow(
         state = state,
         userScrollEnabled = dragKey == null,
+        // It comes to rest with a whole chip at its left edge, never a sliver of one (an "empty slot").
+        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
         modifier = modifier.fillMaxWidth().height(CHIP_H.dp).clip(window).edgeFade(state, 22.dp)
             .onGloballyPositioned { rowWidth = it.size.width.toFloat() },
         horizontalArrangement = Arrangement.spacedBy(GAP.dp),

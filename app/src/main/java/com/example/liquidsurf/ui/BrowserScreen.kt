@@ -625,10 +625,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val scrollGate = remember(density) { ScrollGate(threshold = with(density) { 12.dp.toPx() }, jitter = with(density) { 6.dp.toPx() }) }
     // The page's recent speed (px/ms, positive = down) and when it last moved: docked bars settle the way a quick scroll went.
     val scrollSpeed = remember { floatArrayOf(0f, 0f) }
+    val liftSpeed = remember { floatArrayOf(0f) }
     /** Docked bars go to an end, smoothly: the way a quick scroll went, else the nearer one (see dockSettleBy). */
     suspend fun settleDock() {
-        val recent = SystemClock.uptimeMillis() - scrollSpeed[1] < 220f
-        val target = dockSettleBy(dock.value, if (recent) scrollSpeed[0] else 0f, fling = with(density) { 0.25.dp.toPx() })
+        // The finger's speed as it lifted (0 if it had stopped): a fling's slow end says nothing about where it went.
+        val target = dockSettleBy(dock.value, liftSpeed[0], fling = with(density) { 0.1.dp.toPx() })
         dock.animateTo(target, spring(dampingRatio = 1f, stiffness = 320f))
         dockSettled = target
         minimized = target >= 1f
@@ -639,8 +640,9 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     androidx.compose.runtime.DisposableEffect(touchTab) {
         val wv = touchTab?.webView as? com.example.liquidsurf.web.KeepAliveWebView
         wv?.onTouchState = { down ->
-            if (down) { scrollGate.reset(); if (plan.docked) dockSettleJob?.cancel() }
+            if (down) { scrollGate.reset(); liftSpeed[0] = 0f; if (plan.docked) dockSettleJob?.cancel() }
             else if (plan.docked && !homeMode) {
+                liftSpeed[0] = if (SystemClock.uptimeMillis() - scrollSpeed[1] < 120f) scrollSpeed[0] else 0f
                 dockSettleJob?.cancel()
                 dockSettleJob = dockScope.launch { kotlinx.coroutines.delay(140); settleDock() }
             }

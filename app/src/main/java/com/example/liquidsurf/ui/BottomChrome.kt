@@ -265,6 +265,8 @@ internal fun BottomChrome(
     val atTop = part == BarPart.ADDRESS
     val rows = if (part == BarPart.BUTTONS) plan.buttonPart else plan.addressPart
     val capsuleCorner = if (docked) 0.dp else corner
+    // The buttons on their own (address bar on top): a slim full pill, 50dp of buttons and 4dp above and below.
+    val partCorner = if (part == BarPart.BUTTONS) 29.dp else corner
     // Rows fold with the bar's form; docked, nothing folds: the whole bar slides off screen instead (but it stays
     // on the Start Page), and the buttons on their own (address bar on top) slide away when the bar folds.
     val expand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded } }
@@ -287,9 +289,10 @@ internal fun BottomChrome(
     @Composable
     fun buttonRow() {
         Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp).height(50.dp).padding(horizontal = 12.dp),
+            // Under the address row a small gap; on its own (address bar on top) centred in its pill. Equal slots
+            // across the width, each button in the middle of its own.
+            Modifier.fillMaxWidth().padding(top = if (part == BarPart.BUTTONS) 0.dp else 6.dp).height(50.dp).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             // The four customisable slots (Customize Toolbar), then Menu, which always stays.
             val library = LocalStore.current.library
@@ -302,7 +305,7 @@ internal fun BottomChrome(
                     com.example.liquidsurf.data.BarAction.FORWARD -> if (holdHistory) ({ onHold("forward") }) else null
                     else -> null
                 }
-                ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
                     when (a) {
                         com.example.liquidsurf.data.BarAction.BACK -> tab.goBackOrHome()
                         com.example.liquidsurf.data.BarAction.FORWARD -> tab.goForwardSmart()
@@ -312,16 +315,20 @@ internal fun BottomChrome(
                         com.example.liquidsurf.data.BarAction.SHARE -> shareUrl(tab)
                         else -> onAction(a)
                     }
-                }
+                } }
             }
             val menuAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
-            Box(Modifier.anchorBounds(menuAt)) { ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { PopAnchors.menu = anchorOf(menuAt[0]); onMenu() } }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.anchorBounds(menuAt)) { ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { PopAnchors.menu = anchorOf(menuAt[0]); onMenu() } }
+            }
             // Docked, Tabs is a button in this row (no round glass button beside the bar).
-            if (plan.tabsInButtonRow) TabsCountButton(model.tabs.size, tab.incognito, onClick = onOpenTabs, onLongClick = when (prefs.holdTabs) {
-                0 -> onNewTab
-                1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
-                else -> null
-            })
+            if (plan.tabsInButtonRow) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                TabsCountButton(model.tabs.size, tab.incognito, onClick = onOpenTabs, onLongClick = when (prefs.holdTabs) {
+                    0 -> onNewTab
+                    1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
+                    else -> null
+                })
+            }
         }
     }
 
@@ -412,14 +419,14 @@ internal fun BottomChrome(
                         else Modifier
                             .graphicsLayer {
                                 shadowElevation = 22.dp.toPx()
-                                shape = RoundedCornerShape(corner)
+                                shape = RoundedCornerShape(partCorner)
                                 clip = false
                                 ambientShadowColor = Color.Black.copy(alpha = 0.3f)
                                 spotShadowColor = Color.Black.copy(alpha = 0.35f)
                             }
-                            .clip(RoundedCornerShape(corner))
-                            .liquidGlass(backdrop, style, corner = corner, flat = flat)
-                            .padding(horizontal = innerPad, vertical = capsulePad),
+                            .clip(RoundedCornerShape(partCorner))
+                            .liquidGlass(backdrop, style, corner = partCorner, flat = flat)
+                            .padding(horizontal = innerPad, vertical = if (part == BarPart.BUTTONS) 4.dp else capsulePad),
                     ),
             ) {
                 val addressAt = rows.indexOf(BarRow.ADDRESS)
@@ -521,7 +528,7 @@ private fun FoldRow(expand: State<Float>, above: Boolean, content: @Composable (
 private fun TabsCountButton(count: Int, private: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     val c = AppTheme.colors
     val said = I18n.tr("Tabs", LocalLang.current)
-    Box(Modifier.size(44.dp).bounceClick(pressedScale = 0.84f, onLongClick = onLongClick, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).bounceClick(pressedScale = 0.84f, onLongClick = onLongClick, onClick = onClick), contentAlignment = Alignment.Center) {
         if (private) Icon(Icons.Rounded.VisibilityOff, "Tabs", tint = c.accent, modifier = Modifier.size(22.dp))
         else Box(
             Modifier.size(22.dp).border(2.dp, c.accent, RoundedCornerShape(6.dp)).semantics { contentDescription = said },
@@ -1365,7 +1372,7 @@ internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = 
     val c = AppTheme.colors
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .bounceClick(pressedScale = 0.84f, enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -36,6 +36,8 @@ class ScrollGateTest {
         assertEquals(1f, dockSettleBy(0.2f, 2f, 1f), 0f)     // quick scroll down: hides
         assertEquals(0f, dockSettleBy(0.9f, -2f, 1f), 0f)    // quick scroll up: shows
         assertEquals(1f, dockSettleBy(0.5f, 0.5f, 1f), 0f)
+        // A quick but tiny swipe (bar moved 3%): back where it was, no jump to the other end.
+        assertEquals(0f, dockSettleBy(0.03f, 9f, 1f), 0f); assertEquals(1f, dockSettleBy(0.97f, -9f, 1f), 0f)
         assertEquals(0f, dockSettleBy(-0.1f, 5f, 1f), 0f); assertEquals(1f, dockSettleBy(1.2f, -5f, 1f), 0f)
         // Same inputs, same answer: nothing remembered that could make it swing back and forth.
         repeat(5) { assertEquals(1f, dockSettleBy(0.51f, 0f, 1f), 0f) }

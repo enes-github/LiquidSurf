@@ -77,7 +77,7 @@ data class BarPlan(
     fun bottomRoom(home: Boolean): Float {
         val tabs = if (tabBar) 40f else 0f
         return when {
-            top -> if (docked) 68f else if (home) 0f else 90f
+            top -> if (docked) 62f else if (home) 0f else 68f   // the slim buttons pill (58) and its margin
             docked -> 112f + tabs
             home -> 78f             // floating: no tab row on the Start Page
             else -> 126f + tabs
@@ -230,12 +230,15 @@ class ScrollGate(private val threshold: Float, private val jitter: Float) {
 
 /**
  * Where docked bars settle once the finger is up and the page has stopped: the way a quick scroll was going (faster
- * than [fling] px/ms, positive = down, hiding), else whichever end is nearer. No dependence on the past, so it can't
+ * than [fling] px/ms, positive = down, hiding) once the bar has really started to move, else whichever end is nearer. No dependence on the past, so it can't
  * swing back and forth near the middle.
  */
 fun dockSettleBy(offset: Float, velocity: Float, fling: Float): Float = when {
     offset <= 0f -> 0f
     offset >= 1f -> 1f
+    // Barely moved (a tiny swipe that only just left the dead zone): back to the end it came from, however quick.
+    offset < 0.1f -> 0f
+    offset > 0.9f -> 1f
     velocity > fling -> 1f
     velocity < -fling -> 0f
     else -> if (offset >= 0.5f) 1f else 0f
