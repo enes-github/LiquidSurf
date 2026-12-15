@@ -618,6 +618,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
     // Scroll direction with hysteresis, so the bar doesn't jitter between states.
     val scrollAcc = remember { floatArrayOf(0f) }
+    // The back / forward swipe (NavSwipe).
+    val navSwipe = remember { NavSwipeState() }
 
     // Start a tab-switch slide. The CURRENT page stays live (crisp, translated by a layer only
     // for the brief swipe — the page is static then, so no scroll-flicker); only the incoming
@@ -944,6 +946,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             // (glassSourceLive) — the bottom bar refracts a throttled snapshot, not a per-frame
             // recording of the live WebView, which is what made pages flicker.
             Box(Modifier.fillMaxSize().glassSourceLive(backdrop, c.background)) {
+                // Under the page: the picture of the page a back swipe goes to.
+                NavSwipeUnder(navSwipe, pageTop, c.background)
                 // The live page — never wrapped in a graphics layer/offset, so the WebView
                 // renders natively and doesn't flicker. The swipe gesture lives here, but the
                 // visible sliding is drawn by the snapshot pager below, not by moving this.
@@ -955,6 +959,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             // Only moved, side by side with its neighbours (live pages beside it in the strip,
                             // pictures for the rest): no scale and no fade, which would need an offscreen buffer.
                             if (swipe.active) Modifier.graphicsLayer { translationX = swipe.x } else Modifier,
+                        )
+                        // A back swipe moves the page with the finger (a soft shadow on its edge); forward, a little aside.
+                        .then(
+                            if (navSwipe.active) Modifier.graphicsLayer {
+                                translationX = navSwipe.pageShift(size.width)
+                                if (!navSwipe.forward && navSwipe.progress.value > 0.001f) { shadowElevation = 24.dp.toPx(); shape = androidx.compose.ui.graphics.RectangleShape }
+                            } else Modifier,
                         )
                         // Docked bar on top sliding with the scroll: the page moves up with it (its room is only
                         // changed once the bar settles, so the page isn't laid out again on every frame).
@@ -1072,6 +1083,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     }
                 }
 
+                // Over the page: the page ahead coming in, and the picture over a page that has just landed.
+                NavSwipeOver(navSwipe, pageTop, c.background)
                 // The sliding pager covers the live page only while a swipe is in progress.
                 if (swipe.active) {
                     Box(Modifier.padding(top = pageTop)) { PageSwipePager(state = swipe, background = c.background) }
@@ -1614,21 +1627,35 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // When Back would only leave the app, this steps aside: Android then plays its own back-to-home preview (the app
     // shrinking away as you drag) and moves the app to the background, as moveTaskToBack did.
     val backLeavesApp = tab == null || (!tab.canGoBack && !(tab.openerId != null && model.tabs.any { it.id == tab.openerId }) && !(tab.cameFromHome && !tab.isBlank))
-    BackHandler(enabled = !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen && !backLeavesApp) {
-        val t = tab
-        when {
-            t == null -> hostActivity?.moveTaskToBack(true)
-            t.goBackSmart() -> Unit
-            t.openerId != null && model.tabs.any { it.id == t.openerId } -> {
-                val opener = model.tabs.first { it.id == t.openerId }
-                model.closeTab(t)
-                model.selectTab(opener)
+    // Back and forward as a swipe: the page slides over a picture of the page it goes to (see NavSwipe). When Back
+    // would only leave the app (and there is no page ahead), it steps aside so Android plays its own back-to-home.
+    NavSwipeHandler(
+        state = navSwipe,
+        enabled = !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen && !model.locked &&
+            (!backLeavesApp || tab?.canGoForward == true),
+        plan = { fromRight ->
+            val t = model.current
+            if (t == null) com.example.liquidsurf.web.NavTarget.Leave
+            else t.navTarget(fromRight, t.openerId?.takeIf { id -> model.tabs.any { it.id == id } })
+        },
+        shotOf = { target -> model.current?.shotFor(target)?.asImageBitmap()
+            ?: (target as? com.example.liquidsurf.web.NavTarget.Opener)?.let { o -> model.tabs.firstOrNull { it.id == o.tabId }?.pageShot?.asImageBitmap() } },
+        perform = { target ->
+            val t = model.current
+            when (target) {
+                is com.example.liquidsurf.web.NavTarget.Page -> if (t != null && !t.jumpTo(target.index, target.url)) {
+                    if (target.forward) t.webView.goForward() else t.goBackSmart()
+                }
+                is com.example.liquidsurf.web.NavTarget.Opener -> {
+                    val opener = model.tabs.firstOrNull { it.id == target.tabId }
+                    if (t != null && opener != null) { model.closeTab(t); model.selectTab(opener) }
+                }
+                com.example.liquidsurf.web.NavTarget.Home -> t?.showStartPage()
+                com.example.liquidsurf.web.NavTarget.Leave -> hostActivity?.moveTaskToBack(true)
             }
-            // Opened from the Start Page (e.g. a news story): Back returns to the Start Page.
-            t.cameFromHome && !t.isBlank -> t.showStartPage()
-            else -> hostActivity?.moveTaskToBack(true)
-        }
-    }
+        },
+        awaitDrawn = { swipe.awaitDrawn() },
+    )
     // A page opened from Settings (help, accounts, issues…): Back from its first page returns to Settings.
     var openedFromSettings by remember { mutableStateOf<Pair<Long, String?>?>(null) }
     var tabsInSettings by remember { mutableStateOf(emptySet<Long>()) }

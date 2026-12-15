@@ -177,6 +177,31 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
      * Back, stepping over pages that only redirect and over ad pages. Returns false when there is nothing
      * real to go back to (so the caller can close the tab or return to where it came from).
      */
+    /** Where a back or forward swipe from [fromRight] would go (see NavPlan). */
+    fun navTarget(fromRight: Boolean, openerAlive: Long?): NavTarget {
+        val list = runCatching { webView.copyBackForwardList() }.getOrNull()
+        val urls = (0 until (list?.size ?: 0)).map { list!!.getItemAtIndex(it).url.orEmpty() }
+        return NavPlan.target(urls, list?.currentIndex ?: -1, fromRight,
+            { u -> u in bouncers || (AdBlock.enabledFor(null) && AdBlock.isListed(Uri.parse(u).host)) },
+            openerAlive, cameFromHome, isBlank)
+    }
+
+    /** The picture kept for [t], if there is one (the Start Page's: this tab's, else the last one taken anywhere). */
+    fun shotFor(t: NavTarget): Bitmap? = when (t) {
+        is NavTarget.Page -> HistoryShots.get(HistoryShots.key(id, t.index, t.url))
+        NavTarget.Home -> HistoryShots.get(HistoryShots.homeKey(id)) ?: TabPreviews.startShot
+        else -> null
+    }
+
+    /** Goes to history entry [index] (a swipe's target), if it is still the page it was. */
+    fun jumpTo(index: Int, url: String): Boolean {
+        val list = runCatching { webView.copyBackForwardList() }.getOrNull() ?: return false
+        if (index !in 0 until list.size || list.getItemAtIndex(index).url != url || index == list.currentIndex) return false
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        webView.goBackOrForward(index - list.currentIndex)
+        return true
+    }
+
     fun goBackSmart(): Boolean {
         if (!webView.canGoBack()) return false
         val list = webView.copyBackForwardList()
@@ -501,6 +526,16 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 }
                 canGoBack = view.canGoBack(); canGoForward = view.canGoForward()
                 if (u != null && u != "about:blank" && !isReload) url = u
+                // Leaving a page: keep its picture for the back and forward swipe (in memory only).
+                if (u != null && !isReload) runCatching {
+                    val idx = view.copyBackForwardList().currentIndex
+                    val left = histUrl
+                    if (left != null && (left != u || histIndex != idx)) {
+                        val shot = pageShot
+                        if (shot != null && shotUrl == left) HistoryShots.keep(HistoryShots.key(id, histIndex, left), shot)
+                    }
+                    histIndex = idx; histUrl = u
+                }
             }
 
             override fun onPageFinished(view: WebView, u: String?) {
@@ -879,7 +914,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         // You asked for this one (address bar, bookmark…): the page you were on is not a redirect.
         touchedAt = android.os.SystemClock.uptimeMillis()
         restoredShot = null; restoring = false
-        if (url.isBlank()) cameFromHome = true
+        if (url.isBlank()) {
+            cameFromHome = true
+            // The Start Page it leaves: shown under the finger when Back returns to it.
+            pageShot?.takeIf { shotUrl == "" }?.let { HistoryShots.keep(HistoryShots.homeKey(id), it) }
+        }
         val target = normalizeToUrl(raw)
         if (UserScripts.isScriptUrl(target)) {
             WebHostBridge.offerInstall?.invoke(target) ?: run { WebHostBridge.pendingInstall = target }
@@ -977,6 +1016,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
      * when the stored picture is only partly real. A quick copy for a gesture is skipped when this still matches.
      */
     var shotKey: String? = null
+    /** The page [pageShot] shows ("" for the Start Page). */
+    var shotUrl: String? = null
+    /** The history entry the tab was last on, for keeping its picture when it leaves (see HistoryShots). */
+    private var histIndex = -1
+    private var histUrl: String? = null
 
     /** The key [shotKey] would have now, for a picture [w] x [h] pixels. */
     fun shotKeyNow(w: Int, h: Int): String = "$url|${webView.scrollX},${webView.scrollY}|$w x $h"
@@ -1003,6 +1047,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun adoptScreenShot(bmp: Bitmap, fullKey: String? = null) {
         shotKey = fullKey
+        shotUrl = if (isBlank) "" else url
         pageShot = bmp
         shotEdge = edgeColour(bmp)
         // Sent to the GPU now, off the main thread, not on the first frame that shows it (a swipe, the tab grid).
@@ -1058,6 +1103,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun destroy() {
         destroyed = true
+        HistoryShots.forget(id)
         runCatching {
             (refreshLayout.parent as? ViewGroup)?.removeView(refreshLayout)
             refreshLayout.removeView(webView)
