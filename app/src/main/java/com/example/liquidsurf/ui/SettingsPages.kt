@@ -198,9 +198,10 @@ internal fun ColumnScope.SafetyPage() {
 }
 
 @Composable
-internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
+internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit, onOpenPage: (String) -> Unit = {}) {
     val st = LocalStore.current.settings
     fun apply() = applyAll(model, st)
+    Group { NavRow(CatReport) { onOpenPage("report") } }
     GroupLabel("Security")
     Group {
         ToggleRow("Safe Browsing", "Warn about dangerous sites", st.safeBrowsing) { st.updateSafeBrowsing(it); apply() }

@@ -1076,6 +1076,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onDismiss = { sitePanelOpen = false },
                     onHideItems = { hidingOn = true },
                     onMediaControls = { mediaOpen = true },
+                    onReport = { settingsPage = "report"; settingsOpen = true },
                 )
             }
         }

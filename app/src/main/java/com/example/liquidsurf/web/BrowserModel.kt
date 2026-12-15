@@ -423,7 +423,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
-                if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) { blocked.count(pageHost); return AdBlock.blockedResponse() }
+                if (AdBlock.enabledFor(pageHost) && AdBlock.shouldBlock(request.url.host)) {
+                    blocked.count(pageHost)
+                    if (!incognito) com.example.liquidsurf.data.PrivacyStats.record(pageHost, request.url.host)
+                    return AdBlock.blockedResponse()
+                }
                 return null
             }
 

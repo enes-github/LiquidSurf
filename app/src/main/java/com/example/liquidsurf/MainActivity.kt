@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         WebHostBridge.savePreviews?.invoke()
+        com.example.liquidsurf.data.PrivacyStats.save()
         com.example.liquidsurf.web.PrivateLock.unlocked = false      // private tabs lock again when you leave
     }
 
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
         running = true
         com.example.liquidsurf.data.UpdateAlerts.init(this)
         com.example.liquidsurf.data.PageWatch.load(this)
+        com.example.liquidsurf.data.PrivacyStats.init(this)
         com.example.liquidsurf.data.PageWatch.schedule(this)
         com.example.liquidsurf.data.Usage.init(
             application,

@@ -85,6 +85,8 @@ fun SitePanel(
     onHideItems: () -> Unit = {},
     /** The video controls, when the page plays video or audio. */
     onMediaControls: () -> Unit = {},
+    /** Settings → Privacy Report. */
+    onReport: () -> Unit = {},
 ) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
@@ -164,6 +166,8 @@ fun SitePanel(
                     androidx.compose.material3.Text(I18n.fmt("{n} ads and trackers blocked here", lang, "n" to blocked),
                         style = AppTheme.type.callout.copy(fontWeight = FontWeight.SemiBold), color = c.label)
                     Text("Ad blocking for this site", style = AppTheme.type.caption, color = c.secondaryLabel)
+                    Text("Privacy Report ›", style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
+                        modifier = Modifier.padding(top = 2.dp).clickable { onDismiss(); onReport() })
                 }
                 Switch(
                     checked = adsOn,
