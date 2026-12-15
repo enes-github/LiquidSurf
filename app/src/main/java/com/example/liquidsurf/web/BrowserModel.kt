@@ -509,6 +509,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             }
 
             override fun onPageCommitVisible(view: WebView, u: String?) {
+                commits++
                 // Not when offline: then the remembered page stays up (the error screen is covered by it).
                 if (loadError == null) { restoring = false; dropRestoredShotWhenDrawn(view) }
                 if (u != "about:blank") pageShown(true)
@@ -532,9 +533,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     val left = histUrl
                     if (left != null && (left != u || histIndex != idx)) {
                         val shot = pageShot
-                        if (shot != null && shotUrl == left) HistoryShots.keep(HistoryShots.key(id, histIndex, left), shot)
+                        if (shot != null && shotUrl == left) HistoryShots.keep(HistoryShots.key(id, histIndex, left), id, histIndex, shot)
                     }
                     histIndex = idx; histUrl = u
+                    HistoryShots.at(id, idx)
                 }
             }
 
@@ -917,7 +919,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         if (url.isBlank()) {
             cameFromHome = true
             // The Start Page it leaves: shown under the finger when Back returns to it.
-            pageShot?.takeIf { shotUrl == "" }?.let { HistoryShots.keep(HistoryShots.homeKey(id), it) }
+            pageShot?.takeIf { shotUrl == "" }?.let { HistoryShots.keep(HistoryShots.homeKey(id), id, HistoryShots.HOME, it) }
         }
         val target = normalizeToUrl(raw)
         if (UserScripts.isScriptUrl(target)) {
@@ -1016,6 +1018,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
      * when the stored picture is only partly real. A quick copy for a gesture is skipped when this still matches.
      */
     var shotKey: String? = null
+    /** How many times a page has become visible in this tab (the back swipe waits for the next one). */
+    @Volatile var commits = 0
     /** The page [pageShot] shows ("" for the Start Page). */
     var shotUrl: String? = null
     /** The history entry the tab was last on, for keeping its picture when it leaves (see HistoryShots). */

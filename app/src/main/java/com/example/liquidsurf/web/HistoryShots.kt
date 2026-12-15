@@ -18,34 +18,89 @@ class BoundedLru<K, V>(private val max: Int) {
     val size: Int @Synchronized get() = map.size
 }
 
+/** One kept picture, as the budget sees it. */
+data class ShotInfo(val key: String, val tabId: Long, val index: Int, val bytes: Long, val full: Boolean, val usedAt: Long)
+
+/** What to do to stay within the budget: pictures to keep only small, and pictures to drop. */
+data class ShotPlan(val shrink: Set<String>, val drop: Set<String>)
+
 /**
  * Pictures of pages a tab has left, for the back and forward swipe: the page you go to is shown under your finger
- * before it is loaded again. Downscaled, in memory only (never written anywhere, private tabs included), and only
- * the most recent few for all tabs together.
+ * before it is loaded again. In memory only (never written anywhere, private tabs included). The pages a swipe can
+ * show now (each tab's page just behind and just ahead, and its Start Page) keep their full screen-sized picture, so
+ * it lines up 1:1 with the live page; older ones are kept small, and the oldest go, within [BUDGET] bytes in all.
  */
 object HistoryShots {
-    const val MAX = 12
-    const val WIDTH = 540
+    const val BUDGET = 64L * 1024 * 1024
+    const val SMALL_WIDTH = 540
+    /** The index of a tab's Start Page picture (always one a swipe may show). */
+    const val HOME = -1
 
-    private val shots = BoundedLru<String, Bitmap>(MAX)
+    private class Entry(val bmp: Bitmap, val tabId: Long, val index: Int, val full: Boolean, var usedAt: Long)
+    private val shots = LinkedHashMap<String, Entry>()
+    private val current = HashMap<Long, Int>()
+    private var clock = 0L
 
     fun key(tabId: Long, index: Int, url: String): String = "$tabId|$index|$url"
     fun homeKey(tabId: Long): String = "$tabId|home"
 
-    /** Keeps a downscaled copy of [page] (the tab's picture of the page it is leaving). */
-    fun keep(key: String, page: Bitmap) {
-        runCatching {
-            val k = (WIDTH.toFloat() / page.width).coerceAtMost(1f)
-            val w = (page.width * k).toInt().coerceAtLeast(1); val h = (page.height * k).toInt().coerceAtLeast(1)
-            val small = Bitmap.createScaledBitmap(page, w, h, true).copy(Bitmap.Config.RGB_565, false)
-            shots.put(key, small.also { it.prepareToDraw() })
+    /** Keeps [page] (the tab's full screen-sized picture of the page it is leaving) as it is: no copy, no scaling. */
+    @Synchronized fun keep(key: String, tabId: Long, index: Int, page: Bitmap) {
+        if (page.isRecycled || page.width <= 0) return
+        shots[key] = Entry(page, tabId, index, true, ++clock)
+        // The tab reports where it went next (at()), which settles what stays full; a Start Page picture settles now.
+        if (index == HOME) rebalance()
+    }
+
+    /** The tab is now on history entry [index]: its neighbours keep full pictures, the rest become small. */
+    @Synchronized fun at(tabId: Long, index: Int) { current[tabId] = index; rebalance() }
+
+    @Synchronized fun get(key: String): Bitmap? = shots[key]?.also { it.usedAt = ++clock }?.bmp
+
+    /** A closed tab's pictures go with it. */
+    @Synchronized fun forget(tabId: Long) { shots.keys.filter { it.startsWith("$tabId|") }.forEach { shots.remove(it) }; current.remove(tabId) }
+
+    /** Bytes kept now (for tests and the budget). */
+    @Synchronized fun bytes(): Long = shots.values.sumOf { it.bmp.allocationByteCount.toLong() }
+
+    private fun rebalance() {
+        val infos = shots.map { (k, e) -> ShotInfo(k, e.tabId, e.index, e.bmp.allocationByteCount.toLong(), e.full, e.usedAt) }
+        val plan = plan(infos, current, BUDGET)
+        plan.drop.forEach { shots.remove(it) }
+        plan.shrink.forEach { k ->
+            val e = shots[k] ?: return@forEach
+            runCatching {
+                val r = (SMALL_WIDTH.toFloat() / e.bmp.width).coerceAtMost(1f)
+                val small = Bitmap.createScaledBitmap(e.bmp, (e.bmp.width * r).toInt().coerceAtLeast(1), (e.bmp.height * r).toInt().coerceAtLeast(1), true)
+                    .copy(Bitmap.Config.RGB_565, false).also { it.prepareToDraw() }
+                shots[k] = Entry(small, e.tabId, e.index, false, e.usedAt)
+            }.onFailure { shots.remove(k) }
         }
     }
 
-    fun get(key: String): Bitmap? = shots[key]
+    /** Whether a picture is one a swipe on its tab can show now (just behind, just ahead, or the Start Page). */
+    fun near(info: ShotInfo, current: Map<Long, Int>): Boolean {
+        if (info.index == HOME) return true
+        val at = current[info.tabId] ?: return false
+        return info.index == at - 1 || info.index == at + 1
+    }
 
-    /** A closed tab's pictures go with it. */
-    fun forget(tabId: Long) = shots.removeIf { it.startsWith("$tabId|") }
+    /**
+     * Full pictures that are no longer near become small (a small one is about [SMALL_WIDTH]/width squared of the size
+     * at half the bytes per pixel). Then, while over [budget], the least recently used go: small ones first, then full.
+     */
+    fun plan(infos: List<ShotInfo>, current: Map<Long, Int>, budget: Long): ShotPlan {
+        val shrink = infos.filter { it.full && !near(it, current) }.map { it.key }.toSet()
+        fun sizeAfter(i: ShotInfo): Long = if (i.key in shrink) maxOf(1L, i.bytes / 2 / 4) else i.bytes
+        var total = infos.sumOf { sizeAfter(it) }
+        val drop = LinkedHashSet<String>()
+        val order = infos.sortedWith(compareBy<ShotInfo>({ !(it.key in shrink || !it.full) }, { it.usedAt }))
+        for (i in order) {
+            if (total <= budget) break
+            drop += i.key; total -= sizeAfter(i)
+        }
+        return ShotPlan(shrink - drop, drop)
+    }
 }
 
 /** Where a back (or forward) swipe goes, decided when the swipe starts. */

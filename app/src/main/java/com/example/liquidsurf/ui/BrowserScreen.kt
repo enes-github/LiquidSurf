@@ -623,6 +623,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val scrollAcc = remember { floatArrayOf(0f) }
     // The back / forward swipe (NavSwipe).
     val navSwipe = remember { NavSwipeState() }
+    // The tab's page count and the time when a swipe landed (its picture waits for the next page to show).
+    val navCommitBase = remember { longArrayOf(0L, 0L) }
 
     // Start a tab-switch slide. The CURRENT page stays live (crisp, translated by a layer only
     // for the brief swipe — the page is static then, so no scroll-flicker); only the incoming
@@ -1651,6 +1653,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             ?: (target as? com.example.liquidsurf.web.NavTarget.Opener)?.let { o -> model.tabs.firstOrNull { it.id == o.tabId }?.pageShot?.asImageBitmap() } },
         perform = { target ->
             val t = model.current
+            navCommitBase[0] = (t?.commits ?: 0).toLong(); navCommitBase[1] = SystemClock.uptimeMillis()
             when (target) {
                 is com.example.liquidsurf.web.NavTarget.Page -> if (t != null && !t.jumpTo(target.index, target.url)) {
                     if (target.forward) t.webView.goForward() else t.goBackSmart()
@@ -1664,10 +1667,25 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
         },
         awaitDrawn = { swipe.awaitDrawn() },
+        settle = {
+            // Two frames, then until the page's height holds for two frames running (it is laid out).
+            androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }
+            var last = -1; var steady = 0
+            kotlinx.coroutines.withTimeoutOrNull(300) {
+                while (steady < 2) {
+                    val h = model.current?.webView?.contentHeight ?: 0
+                    steady = if (h == last && h > 0) steady + 1 else 0
+                    last = h
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+            }
+        },
         arrived = { target ->
             val t = model.current
             when (target) {
-                is com.example.liquidsurf.web.NavTarget.Page -> t != null && t.url == target.url
+                // The page has become visible again (or, restored from the back-forward cache without that, is loaded).
+                is com.example.liquidsurf.web.NavTarget.Page -> t != null && t.url == target.url &&
+                    (t.commits > navCommitBase[0] || (t.webView.progress >= 100 && SystemClock.uptimeMillis() - navCommitBase[1] > 250))
                 is com.example.liquidsurf.web.NavTarget.Opener -> t?.id == target.tabId
                 com.example.liquidsurf.web.NavTarget.Home -> t?.isBlank == true
                 com.example.liquidsurf.web.NavTarget.Leave -> true

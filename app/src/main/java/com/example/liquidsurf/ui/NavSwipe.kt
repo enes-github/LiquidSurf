@@ -80,6 +80,8 @@ fun NavSwipeHandler(
     awaitDrawn: suspend () -> Unit,
     /** Whether the tab is really on [NavTarget] yet (the picture stays until it is, and then until it has drawn). */
     arrived: (NavTarget) -> Boolean = { true },
+    /** After the first paint: until the page holds still (a couple of frames, its height no longer changing). */
+    settle: suspend () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val planNow = rememberUpdatedState(plan)
@@ -87,6 +89,7 @@ fun NavSwipeHandler(
     val doIt = rememberUpdatedState(perform)
     val drawn = rememberUpdatedState(awaitDrawn)
     val there = rememberUpdatedState(arrived)
+    val still = rememberUpdatedState(settle)
     val landing = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     PredictiveBackHandler(enabled = enabled) { events ->
         // A new swipe while the last one is still landing: that one is finished at once.
@@ -119,11 +122,13 @@ fun NavSwipeHandler(
             landing[0] = scope.launch {
                 try {
                     // At most a moment: a page that never reports itself drawn doesn't keep the picture up.
-                    kotlinx.coroutines.withTimeoutOrNull(2000) {
+                    // Never more than 1.5 s, whatever the page does (a slow site, a redirect, a page from the cache).
+                    kotlinx.coroutines.withTimeoutOrNull(1500) {
                         while (!there.value(t)) kotlinx.coroutines.delay(16)
                         drawn.value()
+                        still.value()
                     }
-                    state.cover.animateTo(0f, tween(220))
+                    state.cover.animateTo(0f, tween(180))
                 } finally {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { state.cover.snapTo(0f) }
                     state.active = false
@@ -178,6 +183,7 @@ fun NavSwipeOver(state: NavSwipeState, top: Dp, background: Color) {
 @Composable
 private fun NavShot(shot: ImageBitmap?, top: Dp, modifier: Modifier) {
     if (shot == null) return
-    Image(shot, null, contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter,
+    // Its own pixel size when it was taken at this width (1:1); otherwise scaled by width, never stretched, cut at the bottom.
+    Image(shot, null, contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter, filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         modifier = modifier.fillMaxSize().padding(top = top))
 }

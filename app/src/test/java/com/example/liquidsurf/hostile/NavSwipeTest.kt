@@ -61,18 +61,47 @@ class NavSwipeTest {
         lru.removeIf { it > 2 }; assertEquals(listOf(1), lru.keys())
     }
 
-    @Test fun pictures_are_small_and_per_tab() {
+    @Test fun pictures_full_near_small_far_within_budget() {
         val big = android.graphics.Bitmap.createBitmap(1080, 2000, android.graphics.Bitmap.Config.ARGB_8888)
-        repeat(HistoryShots.MAX + 5) { HistoryShots.keep(HistoryShots.key(1L, it, "https://p$it.test/"), big) }
-        assertNull(HistoryShots.get(HistoryShots.key(1L, 0, "https://p0.test/")))                // oldest dropped
-        val last = HistoryShots.get(HistoryShots.key(1L, HistoryShots.MAX + 4, "https://p${HistoryShots.MAX + 4}.test/"))!!
-        assertEquals(HistoryShots.WIDTH, last.width); assertEquals(android.graphics.Bitmap.Config.RGB_565, last.config)
-        // A different page at the same place in the history is not confused with it.
-        assertNull(HistoryShots.get(HistoryShots.key(1L, HistoryShots.MAX + 4, "https://other.test/")))
-        HistoryShots.keep(HistoryShots.homeKey(2L), big)
         HistoryShots.forget(1L)
-        assertNull(HistoryShots.get(HistoryShots.key(1L, HistoryShots.MAX + 4, "https://p${HistoryShots.MAX + 4}.test/")))
+        // On entry 5: the page just behind (4) keeps its full picture, untouched; an older one (2) becomes small.
+        HistoryShots.keep(HistoryShots.key(1L, 2, "https://a.test/"), 1L, 2, big)
+        HistoryShots.keep(HistoryShots.key(1L, 4, "https://b.test/"), 1L, 4, big)
+        HistoryShots.at(1L, 5)
+        val near = HistoryShots.get(HistoryShots.key(1L, 4, "https://b.test/"))!!
+        assertTrue(near === big)                                                     // the very same picture: 1:1, sharp
+        val far = HistoryShots.get(HistoryShots.key(1L, 2, "https://a.test/"))!!
+        assertEquals(HistoryShots.SMALL_WIDTH, far.width); assertEquals(android.graphics.Bitmap.Config.RGB_565, far.config)
+        // Going back to 3: entry 2 is near again, but its picture stays as kept (small); 4 is still near.
+        HistoryShots.at(1L, 3)
+        assertTrue(HistoryShots.get(HistoryShots.key(1L, 4, "https://b.test/")) === big)
+        // A different page at the same place in the history is not confused with it.
+        assertNull(HistoryShots.get(HistoryShots.key(1L, 4, "https://other.test/")))
+        HistoryShots.keep(HistoryShots.homeKey(2L), 2L, HistoryShots.HOME, big)
+        HistoryShots.forget(1L)
+        assertNull(HistoryShots.get(HistoryShots.key(1L, 4, "https://b.test/")))
         assertTrue(HistoryShots.get(HistoryShots.homeKey(2L)) != null)
+        HistoryShots.forget(2L)
+    }
+
+    @Test fun budget_plan() {
+        val mb = 1024L * 1024
+        fun s(k: String, tab: Long, idx: Int, mbs: Long, full: Boolean, t: Long) = com.example.liquidsurf.web.ShotInfo(k, tab, idx, mbs * mb, full, t)
+        val cur = mapOf(1L to 5, 2L to 1)
+        val infos = listOf(
+            s("a", 1, 4, 9, true, 10), s("b", 1, 6, 9, true, 11), s("c", 1, 2, 9, true, 1),
+            s("d", 2, 0, 9, true, 2), s("e", 2, -1, 9, true, 3), s("f", 2, 7, 1, false, 0),
+        )
+        val p = HistoryShots.plan(infos, cur, 64 * mb)
+        assertEquals(setOf("c"), p.shrink)                      // only the far full one shrinks
+        assertTrue(p.drop.isEmpty())
+        // Tight budget: the least recently used go, small ones first, then full ones.
+        val tight = HistoryShots.plan(infos, cur, 30 * mb)
+        assertEquals("f", tight.drop.first())
+        assertTrue(infos.filter { it.key !in tight.drop }.sumOf { if (it.key in tight.shrink) it.bytes / 8 else it.bytes } <= 30 * mb)
+        assertTrue(HistoryShots.near(s("x", 9, -1, 1, true, 0), emptyMap()))     // a Start Page picture is always near
+        assertTrue(!HistoryShots.near(s("y", 9, 3, 1, true, 0), emptyMap()))     // unknown tab position: not near
+        assertTrue(HistoryShots.plan(emptyList(), cur, 0).drop.isEmpty())
     }
 }
 
