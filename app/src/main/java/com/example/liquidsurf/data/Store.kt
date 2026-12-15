@@ -80,6 +80,11 @@ private val SYNCED = setOf(
     "holdTabs",
     "holdAddress",
     "swipeUpTabs",
+    "barLook",
+    "barTop",
+    "tabBar",
+    "tabBarClose",
+    "tabBarBelow",
     "httpsOnly",
     "externalApps",
     "globalPrivacyControl",
@@ -129,7 +134,7 @@ private val SYNCED = setOf(
  */
 private val SYNCED_INTS = mapOf(
     "themeMode" to 0..2, "accentIndex" to 0..63, "searchEngine" to 0..16, "textZoom" to 50..200, "glassClarity" to 0..2,
-    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "newTabMode" to 0..1, "startFavRows" to 0..16,
+    "autoMinimizeSeconds" to 0..600, "barMiddleButton" to 0..16, "holdHistory" to 0..1, "holdTabs" to 0..2, "holdAddress" to 0..2, "barLook" to 0..1, "barTop" to 0..1, "tabBarClose" to 0..1, "tabBarBelow" to 0..1, "newTabMode" to 0..1, "startFavRows" to 0..16,
     "startFrequentCount" to 0..64, "startReadingCount" to 0..64, "startBookmarkCount" to 0..64, "startTileShape" to 0..2,
     "appLanguage" to 0..4, "newsLanguage" to 0..4, "newsCount" to 1..200, "startWashStyle" to 0..10_000,
 )
@@ -201,6 +206,16 @@ class AppSettings(private val prefs: SharedPreferences) {
     var holdAddress by mutableStateOf(prefs.getInt("holdAddress", 0)); private set
     /** Swipe up on the address bar opens the tabs. */
     var swipeUpTabs by mutableStateOf(prefs.getBoolean("swipeUpTabs", true)); private set
+    /** The bar's look: 0 floating (a glass capsule above the page), 1 docked (edge to edge, square to the screen). */
+    var barLook by mutableStateOf(prefs.getInt("barLook", 0)); private set
+    /** Where the address bar is: 0 at the bottom, 1 at the top (the buttons stay at the bottom). */
+    var barTop by mutableStateOf(prefs.getInt("barTop", 0)); private set
+    /** A row of the open tabs in the bar. */
+    var tabBar by mutableStateOf(prefs.getBoolean("tabBar", false)); private set
+    /** Close buttons on the tab bar's tabs: 0 the current tab only, 1 every tab. */
+    var tabBarClose by mutableStateOf(prefs.getInt("tabBarClose", 0)); private set
+    /** The tab bar: 0 above the address bar, 1 below it. */
+    var tabBarBelow by mutableStateOf(prefs.getInt("tabBarBelow", 0)); private set
     /** The bottom row as buttons: what was customised, or today's row with the old middle-button choice. */
     val barSlots: List<BarAction> get() = ToolbarConfig.slots(toolbarSlots, barMiddleButton)
     val quickRow: List<QuickAction> get() = ToolbarConfig.quick(menuQuickRow)
@@ -346,6 +361,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         holdTabs = prefs.getInt("holdTabs", 0)
         holdAddress = prefs.getInt("holdAddress", 0)
         swipeUpTabs = prefs.getBoolean("swipeUpTabs", true)
+        barLook = prefs.getInt("barLook", 0).coerceIn(0, 1)
+        barTop = prefs.getInt("barTop", 0).coerceIn(0, 1)
+        tabBar = prefs.getBoolean("tabBar", false)
+        tabBarClose = prefs.getInt("tabBarClose", 0).coerceIn(0, 1)
+        tabBarBelow = prefs.getInt("tabBarBelow", 0).coerceIn(0, 1)
         httpsOnly = prefs.getBoolean("httpsOnly", false)
         externalApps = prefs.getBoolean("externalApps", true)
         globalPrivacyControl = prefs.getBoolean("globalPrivacyControl", false)
@@ -473,11 +493,18 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateHoldTabs(v: Int) { holdTabs = v; putInt("holdTabs", v) }
     fun updateHoldAddress(v: Int) { holdAddress = v; putInt("holdAddress", v) }
     fun updateSwipeUpTabs(v: Boolean) { swipeUpTabs = v; putBool("swipeUpTabs", v) }
+    fun updateBarLook(v: Int) { barLook = v.coerceIn(0, 1); putInt("barLook", barLook) }
+    fun updateBarTop(v: Int) { barTop = v.coerceIn(0, 1); putInt("barTop", barTop) }
+    fun updateTabBar(v: Boolean) { tabBar = v; putBool("tabBar", v) }
+    fun updateTabBarClose(v: Int) { tabBarClose = v.coerceIn(0, 1); putInt("tabBarClose", tabBarClose) }
+    fun updateTabBarBelow(v: Int) { tabBarBelow = v.coerceIn(0, 1); putInt("tabBarBelow", tabBarBelow) }
     /** Customize Toolbar → Reset: today's row, holds and quick row again. */
     fun resetToolbar() {
         toolbarSlots = ""; menuQuickRow = ""; holdHistory = 0; holdTabs = 0; holdAddress = 0; barMiddleButton = 0
+        barLook = 0; barTop = 0; tabBar = false; tabBarClose = 0; tabBarBelow = 0
         prefs.edit().putString("toolbarSlots", "").putString("menuQuickRow", "").putInt("holdHistory", 0).putInt("holdTabs", 0)
-            .putInt("holdAddress", 0).putInt("barMiddleButton", 0).apply()
+            .putInt("holdAddress", 0).putInt("barMiddleButton", 0)
+            .putInt("barLook", 0).putInt("barTop", 0).putBoolean("tabBar", false).putInt("tabBarClose", 0).putInt("tabBarBelow", 0).apply()
     }
     fun updateHttpsOnly(v: Boolean) { httpsOnly = v; putBool("httpsOnly", v) }
     fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }

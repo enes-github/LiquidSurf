@@ -120,6 +120,8 @@ private class FavDraft(val index: Int, name: String, url: String) {
 @Composable
 fun StartPage(
     bottomInset: androidx.compose.ui.unit.Dp,
+    /** Room for the address bar when it is at the top of the screen (below the status bar). */
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
     bookmarks: List<Bookmark>,
     onOpen: (String) -> Unit,
     onSearch: () -> Unit,
@@ -482,7 +484,7 @@ fun StartPage(
         ) {
             // ---- Favorites
             fullSpan {
-                Column(Modifier.statusBarsPadding().padding(top = 26.dp)) {
+                Column(Modifier.statusBarsPadding().padding(top = 26.dp + topInset.coerceAtLeast(0.dp))) {
                     val now = remember { java.util.Calendar.getInstance() }
                     val greeting = when (now.get(java.util.Calendar.HOUR_OF_DAY)) {
                         in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; in 18..22 -> "Good evening"; else -> "Good night"

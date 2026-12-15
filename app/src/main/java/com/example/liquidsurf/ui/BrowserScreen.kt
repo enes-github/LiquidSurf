@@ -133,6 +133,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -331,12 +332,18 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val density = LocalDensity.current
     var rootH by remember { mutableIntStateOf(0) }
+    // The bar's look and place (Customize Toolbar), and where its parts are on screen (measured as laid out).
+    val plan = BarPlan.of(store.settings.barLook, store.settings.barTop, store.settings.tabBar, store.settings.tabBarBelow)
+    // The slim bar around a page's own bottom controls belongs to the floating bar at the bottom.
+    val slimOnPinned = store.settings.barSlimOnPinned && !plan.docked && !plan.top
+    var chromeTopPx by remember { mutableIntStateOf(0) }
+    var chromeBottomTopPx by remember { mutableIntStateOf(0) }
     val lastActive = remember { longArrayOf(0L) }
     // While a menu / sheet is up, freeze the glass on the last clean copy: the window now contains
     // the menu itself, and sampling it would feed the glass back into itself.
     val frozen = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || reveal.active)
     LaunchedEffect(minimized, tab?.id, tab?.canGoBack) { lastActive[0] = SystemClock.uptimeMillis() }
-    LaunchedEffect(view, rootH, model.switcherOpen, tab?.id, tab?.isBlank) {
+    LaunchedEffect(view, rootH, model.switcherOpen, tab?.id, tab?.isBlank, plan.top, chromeTopPx) {
         // The Start Page is plain Compose content: the glass refracts it live from its own recorded
         // layer (including what's right under the bars), so no window copy — and no mirrored strip.
         if (model.current?.isBlank == true) {
@@ -346,7 +353,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
         val window = view.context.findActivityWindow()
         val w = view.width
-        val srcH = rootH - with(density) { (navInset + BarMargin * 2 + 112.dp).roundToPx() }
+        val srcBottom = rootH - with(density) { (navInset + BarMargin * 2 + 112.dp).roundToPx() }
+        // With the address bar on top the copy starts below it: copying the bar would feed its glass into itself.
+        val srcTop = if (plan.top) chromeTopPx.coerceAtLeast(0) else 0
+        val srcH = srcBottom - srcTop
         if (window == null || w <= 0 || srcH <= 0 || model.switcherOpen) return@LaunchedEffect
         val scale = 0.25f
         val bw = (w * scale).toInt().coerceAtLeast(1)
@@ -389,7 +399,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             // (and would only catch the pages mid-slide). The glass keeps the picture it had; copying resumes on release.
             if (swipe.active && !swipe.settling) { kotlinx.coroutines.delay(16); continue }
             val busy = model.current?.loading == true || swipe.active || SystemClock.uptimeMillis() - lastActive[0] < 700
-            if (pixelCopy(window, android.graphics.Rect(0, 0, w, srcH), bufs[i])) {
+            if (pixelCopy(window, android.graphics.Rect(0, srcTop, w, srcBottom), bufs[i])) {
                 backdrop.snapshotHeight = srcH.toFloat()
                 backdrop.snapshot = bufs[i].asImageBitmap()
                 // Remember it for this tab (when the page is at rest) for instant display later.
@@ -466,7 +476,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         if (!swipe.active && model.current?.isBlank == true) { backdrop.snapshot = null; backdrop.snapshotHeight = 0f }
     }
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottomInset = navInset + BarMargin + ExpandedBarHeight + 14.dp
+    val bottomInset = navInset + plan.bottomRoom(home = false).dp + 14.dp
 
     // Tell the engine how much room the floating bar needs below each page's last line.
     LaunchedEffect(bottomInset) {
@@ -476,12 +486,13 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
     // The bar folds into a single line a second after it opens (longer when you opened it yourself).
     var openedByTap by remember { mutableStateOf(false) }
-    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, swipe.active) {
+    LaunchedEffect(minimized, tab?.id, homeMode, overlayActive, model.switcherOpen, store.settings.autoMinimize, store.settings.autoMinimizeSeconds, swipe.active, reveal.active, plan.docked) {
         if (minimized) { openedByTap = false; return@LaunchedEffect }
         // Not during a tab swipe: the bar is morphing towards the next tab then, and folding it underneath would
         // jump. The wait starts again once the swipe is over.
         if (swipe.active) return@LaunchedEffect
-        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.autoMinimize) return@LaunchedEffect
+        // Nor while the page flies to its card (nothing under it may move), nor docked (that bar would slide away).
+        if (homeMode || overlayActive || model.switcherOpen || tab == null || !store.settings.autoMinimize || reveal.active || plan.docked) return@LaunchedEffect
         val wait = store.settings.autoMinimizeSeconds * 1000L
         kotlinx.coroutines.delay(if (openedByTap) maxOf(3500L, wait) else wait)
         minimized = true
@@ -535,14 +546,14 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             kotlinx.coroutines.delay(800L)
         }
     }
-    val slim = pinnedBottom && !homeMode && store.settings.barSlimOnPinned
+    val slim = pinnedBottom && !homeMode && slimOnPinned
     // Read by the scroll callback, which can outlive this pass.
     val slimNow = androidx.compose.runtime.rememberUpdatedState(slim)
     val pageBottom = if (slim && !chromeHidden) navInset + BarMargin + 48.dp else 0.dp
     val slimBottomPx = with(density) { (navInset + BarMargin + 48.dp).roundToPx() }
     val pageBottomPx = if (pageBottom > 0.dp) slimBottomPx else 0
     /** Whether a tab not in front would have the slim bar (and its room below the page) once it is. */
-    fun slimBarFor(t: BrowserTab) = t.pinnedBottom == true && store.settings.barSlimOnPinned && !chromeHidden && !t.isBlank
+    fun slimBarFor(t: BrowserTab) = t.pinnedBottom == true && slimOnPinned && !chromeHidden && !t.isBlank
     // The neighbours a tab swipe reaches (the same ones the gesture uses): kept running beside the page in front.
     val stripGroup = tab?.groupId != null
     val stripPrev = tab?.let { model.neighbor(-1, stripGroup) }
@@ -554,10 +565,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         if (t == null) return null
         // In front: the bar as it is. Beside it: the bar that tab had last time (or this one's, if never shown).
         // A tab never shown in front: a page with pinned controls arrives slim (as a switch to it would), others as the bar is.
-        val folded = if (front) minimized else (t.barFolded ?: (minimized || (t.pinnedBottom == true && store.settings.barSlimOnPinned)))
+        val folded = if (front) minimized else (t.barFolded ?: (minimized || (t.pinnedBottom == true && slimOnPinned)))
         val pinned = if (front) pinnedBottom else t.pinnedBottom == true
-        return tabBarForm(t.isBlank && !findOpen, folded, pinned, store.settings.barSlimOnPinned, store.settings.barCompact,
-            t.canGoBack, store.settings.barFloatingBack)
+        return tabBarForm(t.isBlank && !findOpen, folded, pinned, slimOnPinned, store.settings.barCompact && !plan.docked,
+            t.canGoBack, store.settings.barFloatingBack && !plan.docked)
     }
     val formTarget = formOf(tab, front = true) ?: BarForm(0f, 0f, 0f, 0f)
     val formRest = remember { mutableStateOf(formTarget) }
@@ -587,6 +598,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             if (active && !settling) swipeForm(x, swipe.widthPx, rest, prev, next) else rest
         }
     }
+    // With the address bar on top the page starts below it (a site's own fixed header sits under the bar, not behind
+    // it), following the bar as it folds, slides away or is hidden.
+    val topBarShown = plan.top && tab != null && !findOpen
+    val topGone = if (!topBarShown) 1f else maxOf(hideP.value, if (plan.docked) barForm.value.let { (it.folded * (1f - it.home)).coerceIn(0f, 1f) } else 0f)
+    val pageTop = if (!topBarShown || chromeTopPx == 0) statusInset
+        else maxOf(statusInset, with(density) { (chromeTopPx * (1f - topGone)).toDp() })
     /** A swipe switched tabs: the bar rests where the swipe took it (the new tab's form). */
     fun landChrome(dir: Int) {
         val t = model.neighbor(dir, model.current?.groupId != null) ?: return
@@ -594,7 +611,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         formOf(t, front = false)?.let { formRest.value = it.copy(home = detachRest.floatValue) }
         // The tab arrives with exactly the bar the swipe morphed into: its own fold and pinned state, set now (the
         // same frame), not recomputed after landing.
-        if (!t.isBlank) landedBar(t.barFolded ?: (if (t.pinnedBottom == true && store.settings.barSlimOnPinned) true else null), t.pinnedBottom, minimized)
+        if (!t.isBlank) landedBar(t.barFolded ?: (if (t.pinnedBottom == true && slimOnPinned) true else null), t.pinnedBottom, minimized)
             .let { (f, p) -> minimized = f; pinnedBottom = p }
         lastSwitch[0] = SystemClock.uptimeMillis()
     }
@@ -617,7 +634,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         // Each tab comes back with the bar it had (a swipe already set it as it landed); one never shown yet: a tab
         // that needs the slim bar arrives slim, the others open the bar as before.
         if (!keepBarOnSwitch) {
-            minimized = model.current?.barFolded ?: (store.settings.barSlimOnPinned && model.current?.pinnedBottom == true)
+            minimized = model.current?.barFolded ?: (slimOnPinned && model.current?.pinnedBottom == true)
             lastSwitch[0] = SystemClock.uptimeMillis()
         }
         keepBarOnSwitch = false
@@ -632,10 +649,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         val t = model.current
         val window = view.context.findActivityWindow()
         val w = view.width
-        val top = with(density) { statusInset.roundToPx() }
-        // The copy of the screen stops above the floating bar (the bar would be in it otherwise); on the Start Page
-        // the search bar sits higher.
-        val bottom = rootH - with(density) { (navInset + BarMargin * 2 + (if (t?.isBlank == true) 160.dp else 112.dp)).roundToPx() }
+        val top = with(density) { pageTop.roundToPx() }
+        // The copy of the screen stops above the bar (the bar would be in it otherwise); on the Start Page the bar
+        // sits higher. Wherever the bar's bottom part really begins, if that is higher still (a tab bar, docked).
+        val legacy = rootH - with(density) { (navInset + BarMargin * 2 + (if (t?.isBlank == true) 160.dp else 112.dp)).roundToPx() }
+        val bottom = when {
+            chromeBottomTopPx <= 0 -> legacy
+            plan.top -> chromeBottomTopPx
+            else -> minOf(legacy, chromeBottomTopPx)
+        }
         if (t == null || blockSnaps.value || window == null || w <= 0 || bottom - top < 80) return
         if (t.isBlank) {
             val bmp = Bitmap.createBitmap(w, bottom - top, Bitmap.Config.ARGB_8888)
@@ -674,7 +696,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         flightShot = null; flightReady = false; flightFull = true
         val window = view.context.findActivityWindow()
         val w = view.width
-        val top = with(density) { statusInset.roundToPx() }
+        val top = with(density) { pageTop.roundToPx() }
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { flightGate = it }
         if (window != null && w > 0 && rootH - top > 80) {
             val bmp = Bitmap.createBitmap(w, rootH - top, Bitmap.Config.ARGB_8888)
@@ -736,7 +758,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             },
                             // Start below the status bar so the top of a page is never hidden under it. The room for
                             // a pinned bar is each page's own, so the page coming in keeps its size.
-                            modifier = Modifier.fillMaxSize().padding(top = statusInset),
+                            modifier = Modifier.fillMaxSize().padding(top = pageTop),
                             prev = stripPrev,
                             next = stripNext,
                             bottomOf = { t -> if (t === tab) pageBottomPx else if (slimBarFor(t)) slimBottomPx else 0 },
@@ -747,12 +769,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             if (restored != null) androidx.compose.foundation.Image(
                                 remember(restored) { restored.asImageBitmap() }, null,
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
-                                modifier = Modifier.fillMaxSize().padding(top = statusInset),
+                                modifier = Modifier.fillMaxSize().padding(top = pageTop),
                             )
                         }
                         // Offline with a remembered page: keep showing it, with a way to retry.
                         if (tab.restoredShot != null && tab.loadError != null) {
-                            Box(Modifier.fillMaxSize().padding(top = statusInset + 10.dp), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.fillMaxSize().padding(top = pageTop + 10.dp), contentAlignment = Alignment.TopCenter) {
                                 Text(
                                     "Offline · Try Again", style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
                                     modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f))
@@ -762,7 +784,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                         }
                         val failure = tab.loadError?.takeIf { tab.restoredShot == null }
                         if (failure != null && !tab.isBlank) {
-                            ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = statusInset),
+                            ErrorPage(tab.url, failure, onRetry = { tab.loadError = null; tab.webView.reload() }, modifier = Modifier.padding(top = pageTop),
                                 onInsecure = if (tab.insecureUrl != null) ({ tab.openInsecure() }) else null)
                         }
                         tab.authPrompt?.let { AuthDialog(it) { tab.authPrompt = null } }
@@ -787,7 +809,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 Box(Modifier.fillMaxSize().graphicsLayer { translationX = side * size.width }) {
                                     StartPage(
                                         // Room for the one-line bar (its pill and the round buttons) and a little air above it.
-                                bottomInset = navInset + BarMargin * 2 + OneLineBarHeight + 16.dp,
+                                bottomInset = navInset + plan.bottomRoom(home = true).dp + 16.dp,
+                                        topInset = pageTop - statusInset,
                                         bookmarks = store.library.bookmarks,
                                         onOpen = { t.load(it) },
                                         onSearch = { omniOpen = true },
@@ -807,7 +830,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
                 // The sliding pager covers the live page only while a swipe is in progress.
                 if (swipe.active) {
-                    Box(Modifier.padding(top = statusInset)) { PageSwipePager(state = swipe, background = c.background) }
+                    Box(Modifier.padding(top = pageTop)) { PageSwipePager(state = swipe, background = c.background) }
                 }
             }
 
@@ -831,7 +854,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
 
             // Bottom Safari-style chrome (hidden while the find bar is up).
             if (tab != null && !findOpen) {
-                BottomChrome(
+                // The bar as one piece at the bottom, or (address bar on top) a top part and the buttons at the bottom.
+                @Composable
+                fun chromePart(part: BarPart, partModifier: Modifier) = BottomChrome(
+                    plan = plan,
+                    part = part,
                     tab = tab,
                     model = model,
                     // Always the live glass; over a page with pinned controls its page colour is laid over it by the
@@ -883,12 +910,20 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onSwipeTab = { dir -> keepBarOnSwitch = true; landChrome(dir); model.switchRelative(dir, withinGroup = model.current?.groupId != null) },
                     onMenu = { menuOpen = true },
                     onHide = { if (store.settings.barSwipeHide) chromeHidden = true },
-                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                        val h = hideP.value
-                        translationY = h * (size.height + 40.dp.toPx())
-                        alpha = (1f - h * 1.2f).coerceIn(0f, 1f)
-                    },
+                    modifier = partModifier,
                 )
+                // Slide to hide: each part leaves by its own screen edge.
+                fun hideMod(up: Boolean) = Modifier.graphicsLayer {
+                    val h = hideP.value
+                    translationY = h * (size.height + 40.dp.toPx()) * (if (up) -1f else 1f)
+                    alpha = (1f - h * 1.2f).coerceIn(0f, 1f)
+                }
+                if (plan.top) {
+                    chromePart(BarPart.ADDRESS, Modifier.align(Alignment.TopCenter).onGloballyPositioned { chromeTopPx = it.size.height }.then(hideMod(true)))
+                    chromePart(BarPart.BUTTONS, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt() }.then(hideMod(false)))
+                } else {
+                    chromePart(BarPart.ALL, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { chromeBottomTopPx = it.positionInRoot().y.roundToInt() }.then(hideMod(false)))
+                }
                 // Read through a derived state: the screen recomposes when the handle comes or goes, not on
                 // every frame of the hide spring (the bar's own movement is read in its graphics layer).
                 if (handleShown.value || chromeHidden) {
@@ -1148,9 +1183,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 val img = remember(bmp) { bmp?.asImageBitmap() }
                 val wPx = view.width.toFloat()
                 val hPx = rootH.toFloat()
-                val topPx = with(density) { statusInset.toPx() }
+                val topPx = with(density) { pageTop.toPx() }
                 // The whole screen below the status bar for the picture of it; else the page area above the bar.
-                val barTop = if (whole != null) hPx else hPx - with(density) { (navInset + BarMargin * 2 + (if (flying.isBlank) 160.dp else 112.dp)).toPx() }
+                val barTop = if (whole != null) hPx
+                    else if (chromeBottomTopPx > 0) chromeBottomTopPx.toFloat()
+                    else hPx - with(density) { (navInset + BarMargin * 2 + (if (flying.isBlank) 160.dp else 112.dp)).toPx() }
                 val from = pageRect(wPx, topPx, barTop)
                 val k = switcherScale(p)
                 val centre = androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)

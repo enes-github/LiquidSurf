@@ -124,3 +124,29 @@ fun edgeScrollSpeed(y: Float, top: Float, bottom: Float, edge: Float): Float = w
     y > bottom - edge -> (1f - ((bottom - y) / edge)).coerceIn(0f, 1f)
     else -> 0f
 }
+
+/** One place in the tab view or the tab bar: a single tab, or a whole group shown as one card or chip. */
+sealed interface TabSlot<out T, out G> {
+    data class One<T>(val tab: T) : TabSlot<T, Nothing>
+    data class Many<G>(val group: G) : TabSlot<Nothing, G>
+}
+
+/**
+ * The one order both the tab view and the tab bar show: tabs in their order, each group once (where its first tab
+ * is), a tab whose group is gone on its own; then pinned ones moved to the front, keeping their order.
+ */
+fun <T, G> tabSlots(
+    tabs: List<T>, groupOf: (T) -> Long?, group: (Long) -> G?, tabPinned: (T) -> Boolean, groupPinned: (G) -> Boolean,
+): List<TabSlot<T, G>> {
+    val seen = HashSet<Long>()
+    val out = ArrayList<TabSlot<T, G>>()
+    for (t in tabs) {
+        val gid = groupOf(t)
+        if (gid == null) out += TabSlot.One(t)
+        else if (seen.add(gid)) {
+            val g = group(gid)
+            out += if (g != null) TabSlot.Many(g) else TabSlot.One(t)
+        } else if (group(gid) == null) out += TabSlot.One(t)
+    }
+    return out.sortedByDescending { s -> when (s) { is TabSlot.One -> tabPinned(s.tab); is TabSlot.Many -> groupPinned(s.group) } }
+}

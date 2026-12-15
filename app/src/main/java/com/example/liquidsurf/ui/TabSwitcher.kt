@@ -185,6 +185,11 @@ private sealed interface Entry {
     data class Group(val group: TabGroup) : Entry
 }
 
+/** The tab view's cards in the one shared order (see [tabSlots]); the tab bar shows the same. */
+private fun switcherEntries(model: BrowserModel): List<Entry> =
+    tabSlots(model.tabs, { it.groupId }, { id -> model.groups.firstOrNull { it.id == id } }, { it.pinned }, { it.pinned })
+        .map { if (it is TabSlot.One) Entry.Single(it.tab) else Entry.Group((it as TabSlot.Many).group) }
+
 private fun entryKey(e: Entry): Long = if (e is Entry.Single) e.tab.id else -(e as Entry.Group).group.id - 1
 private fun entryPinned(e: Entry): Boolean = when (e) { is Entry.Single -> e.tab.pinned; is Entry.Group -> e.group.pinned }
 
@@ -360,22 +365,7 @@ fun TabSwitcher(
             val allEntries = if (q.isNotEmpty()) {
                 // Searching: show matching tabs flat (grouped or not), Chrome-style.
                 matchTabs(model.tabs.map { it.title to it.url }, q).map { Entry.Single(model.tabs[it]) as Entry }
-            } else buildList {
-                val seen = HashSet<Long>()
-                for (t in model.tabs) {
-                    val gid = t.groupId
-                    if (gid == null) add(Entry.Single(t))
-                    else if (seen.add(gid)) {
-                        val g = model.groups.firstOrNull { it.id == gid }
-                        if (g != null) add(Entry.Group(g)) else add(Entry.Single(t))
-                    }
-                }
-            }.sortedByDescending { e ->  // pinned tabs/groups float to the top (stable order)
-                when (e) {
-                    is Entry.Single -> e.tab.pinned
-                    is Entry.Group -> e.group.pinned
-                }
-            }
+            } else switcherEntries(model)
             val entries: List<Entry> = when (filter) {
                 1 -> model.tabs.filter { it.incognito && (q.isEmpty() || it.title.contains(q, true) || it.url.contains(q, true)) }
                     .map { Entry.Single(it) }
@@ -1800,7 +1790,7 @@ private fun ColumnScope.TabMenuContent(model: BrowserModel, tab: BrowserTab, dis
 
 /** Haptics that respect the "Haptic Feedback" setting. */
 @Composable
-private fun rememberHaptics(): (HapticFeedbackType) -> Unit {
+internal fun rememberHaptics(): (HapticFeedbackType) -> Unit {
     val real = LocalHapticFeedback.current
     val settings = com.example.liquidsurf.data.LocalStore.current.settings
     return { t -> if (settings.hapticFeedback) real.performHapticFeedback(t) }

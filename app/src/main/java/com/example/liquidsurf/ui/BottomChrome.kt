@@ -202,6 +202,10 @@ internal fun BottomChrome(
     form: State<BarForm>? = null,
     /** The page colour the slim bar's glass shows over a page with pinned controls (blended in by the form's solid). */
     flatColor: () -> Color = { Color.Transparent },
+    /** Look, address bar position and tab bar (Customize Toolbar). */
+    plan: BarPlan = BarPlan(),
+    /** Which part this is: the whole bar, or (address bar on top) the top part or the bottom buttons. */
+    part: BarPart = BarPart.ALL,
 ) {
     // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
     val prefs = LocalStore.current.settings
@@ -233,177 +237,269 @@ internal fun BottomChrome(
     // over web pages, so a swipe between the two only changes the glass's shape and place, never its material.
     val style = tinted
 
+    val docked = plan.docked
+    val showAddress = part != BarPart.BUTTONS
+    // This part sits at the top of the screen (the address bar on top) or at the bottom.
+    val atTop = part == BarPart.ADDRESS
+    val rows = if (part == BarPart.BUTTONS) plan.buttonPart else plan.addressPart
+    val capsuleCorner = if (docked) 0.dp else corner
+    // Rows fold with the bar's form; docked, nothing folds: the whole bar slides off screen instead (but it stays
+    // on the Start Page), and the buttons on their own (address bar on top) slide away when the bar folds.
+    val expand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded } }
+    val slide = remember(formNow, docked, part) {
+        derivedStateOf {
+            val f = formNow.value
+            when {
+                docked -> (f.folded * (1f - f.home)).coerceIn(0f, 1f)
+                part == BarPart.BUTTONS -> f.folded.coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
+    }
+    @Composable
+    fun buttonRow() {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp).height(50.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // The four customisable slots (Customize Toolbar), then Menu, which always stays.
+            val library = LocalStore.current.library
+            val holdHistory = prefs.holdHistory == 0
+            prefs.barSlots.forEach { a ->
+                val saved = a == com.example.liquidsurf.data.BarAction.BOOKMARK && !tab.isBlank && library.isBookmarked(tab.url)
+                val on = barEnabled(a, !tab.isBlank, tab.canGoBack, tab.canGoForward)
+                val hold: (() -> Unit)? = when (a) {
+                    com.example.liquidsurf.data.BarAction.BACK -> if (holdHistory) ({ onHold("back") }) else null
+                    com.example.liquidsurf.data.BarAction.FORWARD -> if (holdHistory) ({ onHold("forward") }) else null
+                    else -> null
+                }
+                ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
+                    when (a) {
+                        com.example.liquidsurf.data.BarAction.BACK -> tab.goBackSmart()
+                        com.example.liquidsurf.data.BarAction.FORWARD -> tab.webView.goForward()
+                        com.example.liquidsurf.data.BarAction.HOME -> tab.goHome()
+                        com.example.liquidsurf.data.BarAction.NEW_TAB -> onNewTab()
+                        com.example.liquidsurf.data.BarAction.BOOKMARK -> library.toggleBookmark(tab.url, tab.title)
+                        com.example.liquidsurf.data.BarAction.SHARE -> shareUrl(tab)
+                        else -> onAction(a)
+                    }
+                }
+            }
+            ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { onMenu() }
+            // Docked, Tabs is a button in this row (no round glass button beside the bar).
+            if (plan.tabsInButtonRow) TabsCountButton(model.tabs.size, tab.incognito, onClick = onOpenTabs, onLongClick = when (prefs.holdTabs) {
+                0 -> onNewTab
+                1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
+                else -> null
+            })
+        }
+    }
+
     Box(
         modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = sidePad, vertical = BarMargin),
+            .graphicsLayer {
+                val k = slide.value
+                if (k > 0f) translationY = k * (size.height + if (docked) 0f else BarMargin.toPx()) * (if (atTop) -1f else 1f)
+            }
+            .then(
+                if (docked) Modifier
+                else (if (atTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding()).padding(horizontal = sidePad, vertical = BarMargin),
+            ),
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = if (atTop) Alignment.Top else Alignment.Bottom,
         ) {
             // Back is its own glass circle on the left. Its slot widens/narrows smoothly (no
             // overshoot, no phantom gap when hidden) while the button itself fades and scales.
             // With the bar expanded, Back lives inside it (first toolbar button); the floating
             // circle exists only while the bar is minimized — it slides out from under the pill.
-            val backP = remember(formNow) { derivedStateOf { formNow.value.back } }
-            val backVisible by remember { derivedStateOf { backP.value > 0.02f } }
-            if (backVisible) {
-                Box(
-                    Modifier
-                        .layout { measurable, constraints ->
-                            val p = measurable.measure(constraints)
-                            val gap = IslandGap.roundToPx()
-                            val w = ((p.width + gap) * backP.value.coerceIn(0f, 1f)).roundToInt()
-                            layout(w, p.height) { p.place(0, 0) }
-                        }
-                        // Drawn above the pill, never under it: the pill's left edge moves aside as the slot opens,
-                        // and the button grows (0.6 -> 1) and fades in (0 -> 1) in that space from the first pixel.
-                        .zIndex(1f)
-                        .graphicsLayer {
-                            val v = backP.value.coerceIn(0f, 1f)
-                            alpha = sideButtonAlpha(v)
-                            val k = sideButtonScale(v)
-                            scaleX = k; scaleY = k
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        },
-                ) {
+            if (!docked && showAddress) {
+                val backP = remember(formNow) { derivedStateOf { formNow.value.back } }
+                val backVisible by remember { derivedStateOf { backP.value > 0.02f } }
+                if (backVisible) {
                     Box(
                         Modifier
-                            .size(circle)
-                            .graphicsLayer {
-                                shadowElevation = 20.dp.toPx(); shape = CircleShape; clip = false
-                                ambientShadowColor = Color.Black.copy(alpha = 0.3f)
-                                spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                            .layout { measurable, constraints ->
+                                val p = measurable.measure(constraints)
+                                val gap = IslandGap.roundToPx()
+                                val w = ((p.width + gap) * backP.value.coerceIn(0f, 1f)).roundToInt()
+                                layout(w, p.height) { p.place(0, 0) }
                             }
-                            .clip(CircleShape)
-                            .liquidGlass(backdrop, style, flat = flat)
-                            // On the Start Page (nothing to go back to) the same button is the menu.
-                            .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) onMenu() else tab.goBackSmart() },
-                        contentAlignment = Alignment.Center,
+                            // Drawn above the pill, never under it: the pill's left edge moves aside as the slot opens,
+                            // and the button grows (0.6 -> 1) and fades in (0 -> 1) in that space from the first pixel.
+                            .zIndex(1f)
+                            .graphicsLayer {
+                                val v = backP.value.coerceIn(0f, 1f)
+                                alpha = sideButtonAlpha(v)
+                                val k = sideButtonScale(v)
+                                scaleX = k; scaleY = k
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            },
                     ) {
-                        // Back and ••• cross-fade in place with the bar's form (a swipe between a page and the Start Page).
-                        Icon(Icons.Rounded.ArrowBackIosNew, if (tab.isBlank) null else "Back", tint = c.accent,
-                            modifier = Modifier.size(22.dp).graphicsLayer { alpha = 1f - menuShare(formNow.value) })
-                        Icon(Icons.Rounded.MoreHoriz, if (tab.isBlank) "Menu" else null, tint = c.accent,
-                            modifier = Modifier.size(26.dp).graphicsLayer { alpha = menuShare(formNow.value) })
+                        Box(
+                            Modifier
+                                .size(circle)
+                                .graphicsLayer {
+                                    shadowElevation = 20.dp.toPx(); shape = CircleShape; clip = false
+                                    ambientShadowColor = Color.Black.copy(alpha = 0.3f)
+                                    spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                                }
+                                .clip(CircleShape)
+                                .liquidGlass(backdrop, style, flat = flat)
+                                // On the Start Page (nothing to go back to) the same button is the menu.
+                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) onMenu() else tab.goBackSmart() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // Back and ••• cross-fade in place with the bar's form (a swipe between a page and the Start Page).
+                            Icon(Icons.Rounded.ArrowBackIosNew, if (tab.isBlank) null else "Back", tint = c.accent,
+                                modifier = Modifier.size(22.dp).graphicsLayer { alpha = 1f - menuShare(formNow.value) })
+                            Icon(Icons.Rounded.MoreHoriz, if (tab.isBlank) "Menu" else null, tint = c.accent,
+                                modifier = Modifier.size(26.dp).graphicsLayer { alpha = menuShare(formNow.value) })
+                        }
                     }
                 }
             }
 
-            // The main floating capsule: address pill, with the toolbar row below it when expanded.
+            // The bar itself: one floating glass capsule, or docked, a glass band from edge to edge. Its rows come
+            // from the plan (tab bar, address bar, buttons) in order from the top of the screen.
             Column(
                 Modifier
                     .weight(1f)
-                    .graphicsLayer {
-                        shadowElevation = 22.dp.toPx()
-                        shape = RoundedCornerShape(corner)
-                        clip = false
-                        ambientShadowColor = Color.Black.copy(alpha = 0.3f)
-                        spotShadowColor = Color.Black.copy(alpha = 0.35f)
-                    }
-                    .clip(RoundedCornerShape(corner))
-                    .liquidGlass(backdrop, style, corner = corner, flat = flat)
-                    .padding(horizontal = innerPad, vertical = capsulePad),
+                    .then(
+                        if (docked) Modifier
+                            .liquidGlass(backdrop, style, corner = 0.dp, flat = flat)
+                            // A hairline where the band meets the page, like a classic browser's bar.
+                            .drawBehind {
+                                val y = if (atTop) size.height - 0.5.dp.toPx() else 0f
+                                drawRect(c.separator.copy(alpha = 0.5f), Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, 0.5.dp.toPx()))
+                            }
+                            .then(if (atTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                        else Modifier
+                            .graphicsLayer {
+                                shadowElevation = 22.dp.toPx()
+                                shape = RoundedCornerShape(corner)
+                                clip = false
+                                ambientShadowColor = Color.Black.copy(alpha = 0.3f)
+                                spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                            }
+                            .clip(RoundedCornerShape(corner))
+                            .liquidGlass(backdrop, style, corner = corner, flat = flat)
+                            .padding(horizontal = innerPad, vertical = capsulePad),
+                    ),
             ) {
-                // Which neighbours exist for an address-bar swipe (within the group if grouped).
-                val swipeList = model.peers(tab)
-                val swipeIdx = swipeList.indexOf(tab)
-                // The same pill on the Start Page (its search field) and on web pages: one line, one glass.
-                Box(Modifier.fillMaxWidth()) {
-                    AddressPill(
-                        tab = tab,
-                        swipe = swipe,
-                        canPrev = swipeIdx > 0 && LocalStore.current.settings.swipeAddressBar,
-                        canNext = swipeIdx in 0 until swipeList.lastIndex && LocalStore.current.settings.swipeAddressBar,
-                        onBegin = { onSwipeBegin(tab.groupId != null) },
-                        onSwitch = onSwipeTab,
-                        onClick = onOpenOmni,
-                        onHide = onHide,
-                        height = pillHeight,
-                        onLongClick = when (prefs.holdAddress) {
-                            0 -> ({ onHold("address") })
-                            1 -> ({ onHold("address-copy") })
-                            else -> null
-                        },
-                        onSiteTap = onSitePanel,
-                        reveal = if (prefs.swipeUpTabs) reveal else null,
-                        onOpenTabs = onOpenTabs,
-                    )
-                }
-
-                // The toolbar unfolds out of the address pill. One progress value drives its height
-                // (layout only) and fade, so it never overshoots or re-composes per frame.
-                val expand = remember(formNow) { derivedStateOf { 1f - formNow.value.folded } }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .layout { measurable, constraints ->
-                            val p = measurable.measure(constraints)
-                            val h = (p.height * expand.value.coerceIn(0f, 1f)).roundToInt()
-                            layout(p.width, h) { p.place(0, 0) }
-                        }
-                        .graphicsLayer {
-                            val e = expand.value.coerceIn(0f, 1f)
-                            alpha = e * e
-                        },
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp).height(50.dp).padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        // The four customisable slots (Customize Toolbar), then Menu, which always stays.
-                        val library = LocalStore.current.library
-                        val holdHistory = prefs.holdHistory == 0
-                        prefs.barSlots.forEach { a ->
-                            val saved = a == com.example.liquidsurf.data.BarAction.BOOKMARK && !tab.isBlank && library.isBookmarked(tab.url)
-                            val on = barEnabled(a, !tab.isBlank, tab.canGoBack, tab.canGoForward)
-                            val hold: (() -> Unit)? = when (a) {
-                                com.example.liquidsurf.data.BarAction.BACK -> if (holdHistory) ({ onHold("back") }) else null
-                                com.example.liquidsurf.data.BarAction.FORWARD -> if (holdHistory) ({ onHold("forward") }) else null
-                                else -> null
-                            }
-                            ToolbarButton(barIcon(a, saved), a.label, enabled = on, onLongClick = hold) {
-                                when (a) {
-                                    com.example.liquidsurf.data.BarAction.BACK -> tab.goBackSmart()
-                                    com.example.liquidsurf.data.BarAction.FORWARD -> tab.webView.goForward()
-                                    com.example.liquidsurf.data.BarAction.HOME -> tab.goHome()
-                                    com.example.liquidsurf.data.BarAction.NEW_TAB -> onNewTab()
-                                    com.example.liquidsurf.data.BarAction.BOOKMARK -> library.toggleBookmark(tab.url, tab.title)
-                                    com.example.liquidsurf.data.BarAction.SHARE -> shareUrl(tab)
-                                    else -> onAction(a)
-                                }
+                val addressAt = rows.indexOf(BarRow.ADDRESS)
+                rows.forEachIndexed { i, row ->
+                    when (row) {
+                        BarRow.TABS -> {
+                            // The tab bar folds away from the side it is on, with the bar's one-line fold.
+                            val above = addressAt < 0 || i < addressAt
+                            FoldRow(expand, above) {
+                                TabBarRow(
+                                    model = model, front = tab, plan = plan, corner = capsuleCorner, pad = capsulePad,
+                                    closeAll = prefs.tabBarClose == 1, onNewTab = onNewTab,
+                                    modifier = Modifier.padding(top = if (above) 0.dp else 6.dp, bottom = if (above) 6.dp else 0.dp),
+                                )
                             }
                         }
-                        ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { onMenu() }
+                        BarRow.ADDRESS -> {
+                            // Which neighbours exist for an address-bar swipe (within the group if grouped).
+                            val swipeList = model.peers(tab)
+                            val swipeIdx = swipeList.indexOf(tab)
+                            // The same pill on the Start Page (its search field) and on web pages: one line, one glass.
+                            Box(Modifier.fillMaxWidth()) {
+                                AddressPill(
+                                    tab = tab,
+                                    swipe = swipe,
+                                    canPrev = swipeIdx > 0 && LocalStore.current.settings.swipeAddressBar,
+                                    canNext = swipeIdx in 0 until swipeList.lastIndex && LocalStore.current.settings.swipeAddressBar,
+                                    onBegin = { onSwipeBegin(tab.groupId != null) },
+                                    onSwitch = onSwipeTab,
+                                    onClick = onOpenOmni,
+                                    onHide = onHide,
+                                    height = pillHeight,
+                                    onLongClick = when (prefs.holdAddress) {
+                                        0 -> ({ onHold("address") })
+                                        1 -> ({ onHold("address-copy") })
+                                        else -> null
+                                    },
+                                    onSiteTap = onSitePanel,
+                                    reveal = if (prefs.swipeUpTabs) reveal else null,
+                                    onOpenTabs = onOpenTabs,
+                                    atTop = plan.top,
+                                )
+                            }
+                        }
+                        BarRow.BUTTONS -> {
+                            // The toolbar unfolds out of the address pill. One progress value drives its height
+                            // (layout only) and fade, so it never overshoots or re-composes per frame.
+                            if (part == BarPart.BUTTONS) buttonRow() else FoldRow(expand, above = false) { buttonRow() }
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.width(IslandGap))
-            // A separate floating glass circle for Tabs — always on the right, like LiquidTube's
-            // round Search button. When the bar collapses to just the URL, this is the tab icon beside it.
-            TabsIsland(
-                flat = flat,
-                count = model.tabs.size,
-                isPrivate = tab.incognito,
-                backdrop = backdrop,
-                style = style,
-                size = circle,
-                onClick = onOpenTabs,
-                // Holding Tabs: a new tab (default), a new private tab, or nothing (Customize Toolbar).
-                onLongClick = when (prefs.holdTabs) {
-                    0 -> onNewTab
-                    1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
-                    else -> ({})
-                },
-            )
+            if (!docked && showAddress) {
+                Spacer(Modifier.width(IslandGap))
+                // A separate floating glass circle for Tabs — always on the right, like LiquidTube's
+                // round Search button. When the bar collapses to just the URL, this is the tab icon beside it.
+                TabsIsland(
+                    flat = flat,
+                    count = model.tabs.size,
+                    isPrivate = tab.incognito,
+                    backdrop = backdrop,
+                    style = style,
+                    size = circle,
+                    onClick = onOpenTabs,
+                    // Holding Tabs: a new tab (default), a new private tab, or nothing (Customize Toolbar).
+                    onLongClick = when (prefs.holdTabs) {
+                        0 -> onNewTab
+                        1 -> ({ onAction(com.example.liquidsurf.data.BarAction.PRIVATE) })
+                        else -> ({})
+                    },
+                )
+            }
         }
     }
 }
 
+/** A row of the bar that folds with it ([expand] 1 open, 0 folded), away from the side it is on (see [foldRow]). */
+@Composable
+private fun FoldRow(expand: State<Float>, above: Boolean, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                val (h, off) = foldRow(p.height.toFloat(), expand.value, above)
+                layout(p.width, h.roundToInt()) { p.place(0, off.roundToInt()) }
+            }
+            .graphicsLayer {
+                val e = expand.value.coerceIn(0f, 1f)
+                alpha = e * e
+            },
+    ) { content() }
+}
+
+/** Tabs as a button in the docked bar's row: the number of tabs in a rounded square (an eye-off when private). */
+@Composable
+private fun TabsCountButton(count: Int, private: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+    val c = AppTheme.colors
+    val said = I18n.tr("Tabs", LocalLang.current)
+    Box(Modifier.size(44.dp).bounceClick(pressedScale = 0.84f, onLongClick = onLongClick, onClick = onClick), contentAlignment = Alignment.Center) {
+        if (private) Icon(Icons.Rounded.VisibilityOff, "Tabs", tint = c.accent, modifier = Modifier.size(22.dp))
+        else Box(
+            Modifier.size(22.dp).border(2.dp, c.accent, RoundedCornerShape(6.dp)).semantics { contentDescription = said },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (count > 99) ":)" else "$count", style = AppTheme.type.caption2.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = c.accent)
+        }
+    }
+}
 
 /**
  * Shared horizontal slide for switching tabs. Both the across-page swipe and the address-bar
@@ -867,7 +963,10 @@ internal fun AddressPill(
     /** A slide up on the bar (see [TabsReveal]); null = off. */
     reveal: TabsReveal? = null,
     onOpenTabs: () -> Unit = {},
+    /** The address bar is at the top of the screen: the tabs come with a slide down, and a slide up hides it. */
+    atTop: Boolean = false,
 ) {
+    val atTopNow by androidx.compose.runtime.rememberUpdatedState(atTop)
     val openTabs by androidx.compose.runtime.rememberUpdatedState(onOpenTabs)
     val c = AppTheme.colors
     val scope = swipe.scope
@@ -906,6 +1005,9 @@ internal fun AddressPill(
                     var base = 0f
                     var upward = false
                     val revealDistance = 260.dp.toPx()
+                    // Towards the screen edge the bar sits on (+1 down for a bottom bar, -1 up for a top one): hiding
+                    // that way, the tabs the other way.
+                    val edge = if (atTopNow) -1f else 1f
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -922,12 +1024,12 @@ internal fun AddressPill(
                         // Speed is measured from the finger's travel, not its position in this bar: on the Start
                         // Page the bar itself moves with the finger, so its local position barely changes.
                         val travelled = down.position + Offset(dx, dy)
-                        if (decided && !horizontal && dy > 0f) { change.consume(); tracker.addPosition(change.uptimeMillis, travelled) }
+                        if (decided && !horizontal && dy * edge > 0f) { change.consume(); tracker.addPosition(change.uptimeMillis, travelled) }
                         // Up: the page shrinks with the finger towards the tab switcher.
-                        if (decided && !horizontal && reveal != null && (upward || dy < 0f)) {
+                        if (decided && !horizontal && reveal != null && (upward || dy * edge < 0f)) {
                             upward = true
                             change.consume(); tracker.addPosition(change.uptimeMillis, travelled)
-                            reveal.follow(revealProgress(-dy, revealDistance))
+                            reveal.follow(revealProgress(-dy * edge, revealDistance))
                         }
                         if (horizontal) {
                             change.consume()
@@ -940,15 +1042,15 @@ internal fun AddressPill(
                     if (!horizontal && upward && reveal != null) {
                         val vy = tracker.calculateVelocity().y
                         // The settle carries on at the finger's speed (in progress per second), either way.
-                        val speed = -vy / revealDistance
-                        if (revealOpens(-dy, -vy, revealDistance, 900.dp.toPx())) reveal.open(scope, speed.coerceAtLeast(0f)) { openTabs() }
+                        val speed = -vy * edge / revealDistance
+                        if (revealOpens(-dy * edge, -vy * edge, revealDistance, 900.dp.toPx())) reveal.open(scope, speed.coerceAtLeast(0f)) { openTabs() }
                         else reveal.cancel(scope, speed.coerceAtMost(0f))
                         return@awaitEachGesture
                     }
                     if (!horizontal) {
                         // Slide the address bar down to tuck the whole bar away.
                         val vy = tracker.calculateVelocity().y
-                        if (decided && dy > 36.dp.toPx() || vy > 900.dp.toPx() && dy > slop) hide()
+                        if (decided && dy * edge > 36.dp.toPx() || vy * edge > 900.dp.toPx() && dy * edge > slop) hide()
                         return@awaitEachGesture
                     }
                     val vx = tracker.calculateVelocity().x
