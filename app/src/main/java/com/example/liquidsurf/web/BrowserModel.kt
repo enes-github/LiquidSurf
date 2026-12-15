@@ -64,6 +64,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         internal set
     /** Snapshot of the page for the tab switcher. */
     var thumbnail by mutableStateOf<Bitmap?>(null)
+    /** The colour at the top of the page (its header), for the area behind an address bar at the top. */
+    var topColor by mutableStateOf<Int?>(null)
     /** What LiquidTube can play on this page (Play in LiquidTube), or null. */
     var media by mutableStateOf<MediaMatch?>(null)
     /** The page's own video or audio, while it has one that played (video controls). */

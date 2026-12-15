@@ -297,12 +297,20 @@ internal fun MenuSheet(
                     it.load("https://translate.google.com/translate?sl=auto&tl=$lang&u=" + android.net.Uri.encode(it.url))
                 }
             }
+            val speech = com.example.liquidsurf.web.PageSpeaker.state
             MenuRow(
-                if (com.example.liquidsurf.web.PageSpeaker.speaking) "Stop Listening" else "Listen to Page",
-                Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasPage,
+                when (speech) {
+                    com.example.liquidsurf.web.SpeechState.PLAYING -> "Pause Listening"
+                    com.example.liquidsurf.web.SpeechState.PAUSED -> "Resume Listening"
+                    else -> "Listen to Page"
+                },
+                Icons.AutoMirrored.Rounded.VolumeUp, enabled = hasPage || speech != com.example.liquidsurf.web.SpeechState.IDLE,
             ) {
                 onDismiss()
                 tab?.let { com.example.liquidsurf.web.PageSpeaker.toggle(it, context, speakLang) }
+            }
+            if (speech != com.example.liquidsurf.web.SpeechState.IDLE) MenuRow("Stop Listening", Icons.Rounded.Close) {
+                onDismiss(); com.example.liquidsurf.web.PageSpeaker.stop()
             }
             MenuRow(
                 if (tab?.desktopSite == true) "Request Mobile Site" else "Request Desktop Site",

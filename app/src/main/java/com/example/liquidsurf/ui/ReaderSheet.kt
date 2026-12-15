@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -93,20 +96,72 @@ internal fun ReaderSheet(visible: Boolean, tab: BrowserTab, backdrop: GlassBackd
             Spacer(Modifier.height(6.dp))
             SegmentedControl(listOf("Tight", "Normal", "Loose"), look.spacing) { st.updateReaderLook(look.copy(spacing = it)) }
             Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.align(Alignment.CenterHorizontally).height(44.dp).clip(CircleShape).background(c.accent)
-                    .bounceClick(pressedScale = 0.94f) {
-                        com.example.liquidsurf.web.PageSpeaker.toggle(tab, tab.webView.context, Languages.effective(st.appLanguage)); onDismiss()
-                    }.padding(horizontal = 22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Listen", style = AppTheme.type.headline, color = Color.White)
+            ListenRow(tab)
+        }
+    }
+}
+
+/**
+ * Reading aloud: on the left Listen, then Pause / Resume and Stop while it reads; on the right the speed. The same
+ * state as the menu's "Listen to Page" and the toolbar button.
+ */
+@Composable
+internal fun ListenRow(tab: BrowserTab) {
+    val c = AppTheme.colors
+    val st = LocalStore.current.settings
+    val speaker = com.example.liquidsurf.web.PageSpeaker
+    val state = speaker.state
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.height(44.dp).clip(CircleShape).background(c.accent)
+                .bounceClick(pressedScale = 0.94f) {
+                    when (state) {
+                        com.example.liquidsurf.web.SpeechState.IDLE -> speaker.start(tab, tab.webView.context, Languages.effective(st.appLanguage))
+                        com.example.liquidsurf.web.SpeechState.PLAYING -> speaker.pause()
+                        com.example.liquidsurf.web.SpeechState.PAUSED -> speaker.resume()
+                    }
+                }.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                when (state) {
+                    com.example.liquidsurf.web.SpeechState.PLAYING -> Icons.Rounded.Pause
+                    com.example.liquidsurf.web.SpeechState.PAUSED -> Icons.Rounded.PlayArrow
+                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+                }, null, tint = Color.White, modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(when (state) { com.example.liquidsurf.web.SpeechState.PLAYING -> "Pause"; com.example.liquidsurf.web.SpeechState.PAUSED -> "Resume"; else -> "Listen" },
+                style = AppTheme.type.headline, color = Color.White)
+        }
+        androidx.compose.animation.AnimatedVisibility(state != com.example.liquidsurf.web.SpeechState.IDLE) {
+            Box(
+                Modifier.padding(start = 8.dp).size(44.dp).clip(CircleShape).background(if (c.isDark) Color.White.copy(0.12f) else Color.Black.copy(0.07f))
+                    .bounceClick(pressedScale = 0.9f) { speaker.stop() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Stop, "Stop", tint = c.label, modifier = Modifier.size(22.dp)) }
+        }
+        Spacer(Modifier.weight(1f))
+        // Speed: a stepper through 0.75× … 2×.
+        Row(
+            Modifier.height(40.dp).clip(CircleShape).background(if (c.isDark) Color.White.copy(0.08f) else Color.Black.copy(0.05f)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val r = speaker.rate
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = r > speaker.SPEEDS.first()) { speaker.changeRate(speaker.stepRate(-1)) }, contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text(MINUS, style = AppTheme.type.headline, color = if (r > speaker.SPEEDS.first()) c.label else c.tertiaryLabel)
+            }
+            androidx.compose.material3.Text(com.example.liquidsurf.web.MediaControls.label(r), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                color = c.label, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = r < speaker.SPEEDS.last()) { speaker.changeRate(speaker.stepRate(1)) }, contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text(PLUS, style = AppTheme.type.headline, color = if (r < speaker.SPEEDS.last()) c.label else c.tertiaryLabel)
             }
         }
     }
 }
+
+private const val MINUS = "−"
+private const val PLUS = "+"
 
 /** The letters of the Aa button and the size steppers (symbols, not words). */
 private const val READER_AA = "Aa"

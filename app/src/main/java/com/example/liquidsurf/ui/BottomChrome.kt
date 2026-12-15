@@ -207,6 +207,8 @@ internal fun BottomChrome(
     plan: BarPlan = BarPlan(),
     /** Which part this is: the whole bar, or (address bar on top) the top part or the bottom buttons. */
     part: BarPart = BarPart.ALL,
+    /** For the top part: a colour laid in its glass (the page's top colour), so it blends with the page's header. */
+    topFlat: (() -> Color)? = null,
 ) {
     // The slim folded bar (pages with pinned controls) is lower, but keeps the full width.
     val prefs = LocalStore.current.settings
@@ -220,10 +222,12 @@ internal fun BottomChrome(
     }
     // All sizes come from the one form value, so every pair of forms (expanded, mini, slim mini, Start Page)
     // morphs smoothly, in step with a swipe and exactly at the new form when it lands.
-    val lay = barLayout(formNow.value, TabsCircleSize.value)
+    // With the address bar on top (floating) the top part collapses with the bar too: it folds into the slim,
+    // low one-line pill while the buttons below slide away, as the whole bar folds at the bottom.
+    val lay = barLayout(topFold(formNow.value, part == BarPart.ADDRESS && !plan.docked), TabsCircleSize.value)
     // Over a page with pinned controls the glass shows the page's own colour instead of the live page; between the
     // two (a swipe, the bar settling) that colour fades in or out with the form, so the look never switches at once.
-    val flat: () -> Color = { flatColor().let { col -> col.copy(alpha = col.alpha * formNow.value.solid.coerceIn(0f, 1f)) } }
+    val flat: () -> Color = topFlat ?: { flatColor().let { col -> col.copy(alpha = col.alpha * formNow.value.solid.coerceIn(0f, 1f)) } }
     val pillHeight = lay.pillHeight.dp
     val capsulePad = lay.capsulePad.dp
     val circle = lay.circle.dp
@@ -1472,3 +1476,7 @@ internal fun playInLiquidTube(context: android.content.Context, tab: BrowserTab,
     }.getOrDefault(false)
     if (!app) (newTab ?: com.example.liquidsurf.web.WebHostBridge.openInNewTab)?.invoke(m.open)
 }
+
+/** The form the top part takes: folded on top means the slim, low pill (except on the Start Page, already one line). */
+internal fun topFold(f: BarForm, onTop: Boolean): BarForm =
+    if (!onTop) f else f.copy(low = maxOf(f.low, (f.folded * (1f - f.home)).coerceIn(0f, 1f)))

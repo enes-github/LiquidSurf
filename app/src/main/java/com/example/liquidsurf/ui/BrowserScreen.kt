@@ -613,6 +613,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             }
 
             // The margin behind the slim bar takes the site's own background: steady, unlike the screen's pixels.
+            // With the address bar on top, the area behind it takes the colour of the page's top (its header).
+            if (plan.top) t.webView.evaluateJavascript(TOP_COLOR_JS) { r ->
+                com.example.liquidsurf.web.parseCssColor(r).let { if (it != t.topColor) t.topColor = it }
+            }
             if (pinnedBottom) t.webView.evaluateJavascript(PAGE_COLOR_JS) { r ->
                 com.example.liquidsurf.web.parseCssColor(r)?.let { t.pageColor = it }
             }
@@ -951,6 +955,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             )
 
             // Bottom Safari-style chrome (hidden while the find bar is up).
+            // Behind an address bar at the top: the page's own top colour, so the bar sits in its header, not on black.
+            if (plan.top && tab != null && !tab.isBlank) {
+                val back by androidx.compose.animation.animateColorAsState(tab.topColor?.let { Color(it) } ?: c.background, Motion.standard(), label = "topBacking")
+                Box(Modifier.fillMaxWidth().height(pageTop).background(back))
+            }
             AnimatedVisibility(
                 tab != null && model.locked,
                 enter = fadeIn(Motion.quick()) + slideInVertically(Motion.soft()) { it / 2 },
@@ -983,7 +992,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     minimized = minimized || homeMode,
                     detach = detach,
                     form = barForm,
-                    chromeTint = tab.themeColor?.let { Color(it) },
+                    chromeTint = (if (plan.top && part == BarPart.ADDRESS) tab.topColor ?: tab.themeColor else tab.themeColor)?.let { Color(it) },
+                    topFlat = if (plan.top && part == BarPart.ADDRESS) ({ topBacking(tab) }) else null,
                     // Tapping the single-line bar opens it up; tapping the open bar's address starts typing.
                     onOpenOmni = { if (minimized && !homeMode) { openedByTap = true; minimized = false } else omniOpen = true },
                     onOpenTabs = {
@@ -1865,6 +1875,18 @@ internal fun ChromeHandle(visible: Boolean, backdrop: GlassBackdrop, onShow: () 
 }
 
 /** The site's declared background: body, then the page, then its theme colour, then its main box. */
+/** The background colour at the top middle of the page (the first element under it that has one), or the theme-color. */
+private const val TOP_COLOR_JS = """
+(function(){try{
+ var m=document.querySelector('meta[name=theme-color]');
+ var e=document.elementFromPoint(window.innerWidth/2,2);
+ while(e&&e!==document.documentElement){var v=getComputedStyle(e).backgroundColor;
+  if(v&&v!=='transparent'&&!/rgba\([^)]*,\s*0\)$/.test(v))return v; e=e.parentElement;}
+ if(m&&m.content)return m.content;
+ var b=getComputedStyle(document.body).backgroundColor; return b||'';
+}catch(x){return ''}})()
+"""
+
 private const val PAGE_COLOR_JS = """
 (function(){try{
  function c(e){if(!e)return '';var v=getComputedStyle(e).backgroundColor;
@@ -1961,3 +1983,5 @@ internal fun translatePage(tab: BrowserTab, lang: String) {
     tab.load("https://translate.google.com/translate?sl=auto&tl=$to&u=" + android.net.Uri.encode(tab.url))
 }
 
+/** What the glass of a top address bar lays over the page behind it: the page's top colour, mostly opaque. */
+private fun topBacking(tab: BrowserTab): Color = tab.topColor?.let { Color(it).copy(alpha = 0.85f) } ?: Color.Transparent
