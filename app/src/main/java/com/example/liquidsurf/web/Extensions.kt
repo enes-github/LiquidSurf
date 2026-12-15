@@ -411,7 +411,9 @@ object Extensions {
     return !it.skip.some(function(r){var x=rx(r);return x&&x.test(href);}); };
   var pending={}, seq=0;
   if(ch&&ch.addEventListener) ch.addEventListener('message',function(ev){ try{var d=JSON.parse(ev.data);var cb=pending[d.rid];if(cb){delete pending[d.rid];cb(d);}}catch(e){} });
-  var post=function(o){ try{ ch&&ch.postMessage(JSON.stringify(o)); }catch(e){} };
+  // Bound now, before the page's own scripts run: a page that later replaces these can't read what is sent.
+  var J=JSON.stringify, send=ch&&ch.postMessage?Function.prototype.call.bind(ch.postMessage,ch):null;
+  var post=function(o){ try{ send&&send(J(o)); }catch(e){} };
   var addStyle=function(css){var s=document.createElement('style');s.textContent=css;(document.head||document.documentElement).appendChild(s);return s;};
   var whenRun=function(at,f){ if(at==='document-start')f(); else if(at==='document-idle'){ if(document.readyState==='complete')setTimeout(f,0); else window.addEventListener('load',function(){setTimeout(f,0);}); }
     else { if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',f); else f(); } };
