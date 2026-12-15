@@ -356,10 +356,30 @@ fun TabSwitcher(
         { id, lc -> viewCoords?.takeIf { it.isAttached && lc.isAttached }?.let { report(id, it.localBoundingBoxOf(lc, false)) } }
     }
     Box(Modifier.fillMaxSize().background(c.elevated).onGloballyPositioned { viewCoords = it }) {
-        if (openGroupId != null) {
+        // Opening a group grows its tabs out of the group's tile; going back shrinks them into it. A crossfade with a
+        // scale about the tile, so neither way snaps.
+        val tileOrigin = openGroupId?.let { groupBounds[it] }?.let { r ->
+            val vc = viewCoords
+            val w = vc?.size?.width?.toFloat() ?: 1f; val h = vc?.size?.height?.toFloat() ?: 1f
+            androidx.compose.ui.graphics.TransformOrigin((r.center.x / w).coerceIn(0f, 1f), (r.center.y / h).coerceIn(0f, 1f))
+        } ?: androidx.compose.ui.graphics.TransformOrigin.Center
+        androidx.compose.animation.AnimatedContent(
+            targetState = openGroupId,
+            transitionSpec = {
+                if (targetState != null) {
+                    (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(spring(dampingRatio = 0.86f, stiffness = 420f), initialScale = 0.88f, transformOrigin = tileOrigin)) togetherWith
+                        androidx.compose.animation.fadeOut(tween(160))
+                } else {
+                    androidx.compose.animation.fadeIn(tween(220)) togetherWith
+                        (androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 0.9f, transformOrigin = tileOrigin))
+                }
+            },
+            label = "groupOpen",
+        ) { shownGroup ->
+        if (shownGroup != null) {
             GroupDetail(
                 model = model,
-                groupId = openGroupId!!,
+                groupId = shownGroup,
                 backdrop = backdrop,
                 onBack = { openGroupId = null },
                 onDone = onDone,
@@ -773,6 +793,7 @@ fun TabSwitcher(
                     withFrameNanos { }
                 }
             }
+        }
         }
 
         // Tab menus: the same glass card as the navbar's ••• menu.
