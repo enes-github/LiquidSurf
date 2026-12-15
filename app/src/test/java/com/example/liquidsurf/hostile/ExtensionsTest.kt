@@ -216,3 +216,20 @@ class ExtensionsTest {
         assertTrue(ChromeExtensions.messages("junk").isEmpty())
     }
 }
+
+class RequireIntegrityTest {
+    @org.junit.Test fun hashes_are_checked() {
+        val body = "alert(1)"
+        val d = java.security.MessageDigest.getInstance("SHA-384").digest(body.toByteArray())
+        val b64 = java.util.Base64.getEncoder().encodeToString(d)
+        val hex = d.joinToString("") { "%02x".format(it) }
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js", body))
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js#sha384=$b64", body))
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js#sha384-$b64", body))
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js#sha384=$hex", body))
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js#md5=abc,sha384=$b64", body))
+        org.junit.Assert.assertFalse(UserScripts.integrityOk("https://cdn/x.js#sha384=$b64", "alert(2)"))   // tampered
+        org.junit.Assert.assertFalse(UserScripts.integrityOk("https://cdn/x.js#sha256=AAAA", body))
+        org.junit.Assert.assertTrue(UserScripts.integrityOk("https://cdn/x.js#top", body))                    // not a hash
+    }
+}

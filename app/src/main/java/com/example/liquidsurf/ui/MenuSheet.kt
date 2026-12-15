@@ -204,7 +204,7 @@ internal fun MenuSheet(
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val place = with(density) {
             PopPlacement.of(PopAnchors.menu, maxWidth.toPx(), maxHeight.toPx(), bars.getTop(this).toFloat(), bars.getBottom(this).toFloat(),
-                10.dp.toPx(), 14.dp.toPx())
+                18.dp.toPx(), 14.dp.toPx())
         }
         val cardW = 252.dp
         Column(

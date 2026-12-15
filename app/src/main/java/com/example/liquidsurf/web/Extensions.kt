@@ -64,6 +64,7 @@ object Extensions {
         for (r in meta.requires) {
             val body = fetch(r) ?: error("Couldn't load $r")
             if (body.length > UserScripts.MAX_REQUIRE) error("Too large: $r")
+            if (!UserScripts.integrityOk(r, body)) error("Doesn't match its hash: $r")
             reqs[r] = body
         }
         val id = UserScripts.idOf(meta)

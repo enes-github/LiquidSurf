@@ -102,6 +102,27 @@ object UserScripts {
         )
     }
 
+    /**
+     * A @require address may end in "#sha256=…", "#sha384=…" or "#sha512=…" (also "sha256-…" forms, several
+     * separated by commas): the file must match one of them. No hash: anything is accepted (and pinned).
+     */
+    fun integrityOk(url: String, body: String): Boolean {
+        val frag = url.substringAfter('#', "")
+        if (frag.isEmpty()) return true
+        val wanted = frag.split(',', ';').mapNotNull { part ->
+            val m = Regex("^(sha256|sha384|sha512)[=-](.+)$", RegexOption.IGNORE_CASE).matchEntire(part.trim()) ?: return@mapNotNull null
+            m.groupValues[1].lowercase() to m.groupValues[2]
+        }
+        if (wanted.isEmpty()) return true
+        val bytes = body.toByteArray()
+        return wanted.any { (alg, v) ->
+            val d = java.security.MessageDigest.getInstance(alg.replace("sha", "SHA-")).digest(bytes)
+            val b64 = java.util.Base64.getEncoder().encodeToString(d)
+            val hex = d.joinToString("") { "%02x".format(it) }
+            v == b64 || v.equals(hex, ignoreCase = true) || v == b64.trimEnd('=')
+        }
+    }
+
     /** Only https (or http) files are fetched: never file:, data: or javascript: "requires". */
     fun isFetchable(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
 
