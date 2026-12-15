@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
@@ -321,6 +322,20 @@ internal fun MenuSheet(
             }
             MenuRow("Send to My Devices", Icons.Rounded.Devices, enabled = hasPage && tab?.incognito == false) {
                 onDismiss(); tab?.let { LocalSyncSend(sync, it) }
+            }
+            val watched = hasPage && com.example.liquidsurf.data.PageWatch.isWatched(tab!!.url)
+            MenuRow(if (watched) "Stop Watching This Page" else "Tell Me When This Page Changes", Icons.Rounded.Notifications, enabled = hasPage && tab?.incognito == false) {
+                onDismiss()
+                tab?.let { t ->
+                    if (watched) com.example.liquidsurf.data.PageWatch.remove(context, t.url)
+                    else if (com.example.liquidsurf.data.PageWatch.pages.size >= com.example.liquidsurf.data.PageWatch.LIMIT)
+                        localToast(context, "You can watch up to 10 pages", android.widget.Toast.LENGTH_SHORT).show()
+                    else if (com.example.liquidsurf.data.PageWatch.add(context, t.url, t.title)) {
+                        localToast(context, "You'll be told when this page changes", android.widget.Toast.LENGTH_SHORT).show()
+                        // Its text now, to compare with later.
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { com.example.liquidsurf.data.PageWatch.checkAll(context.applicationContext) }
+                    }
+                }
             }
             MenuRow("Lock to This Tab", Icons.Rounded.Lock, enabled = hasPage) {
                 onDismiss()

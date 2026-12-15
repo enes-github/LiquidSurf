@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -133,11 +134,12 @@ internal val CatData = Cat("data", "Import, Export & Data", "Chrome import, book
 internal val CatAdvanced = Cat("advanced", "Advanced", "Developer options, reset", Icons.Rounded.Build, Color(0xFF8E8E93))
 internal val CatHelp = Cat("help", "Help & Feedback", "Gesture guide, report a problem", Icons.Rounded.HelpOutline, Color(0xFF5E5CE6))
 internal val CatCustomize = Cat("customize", "Customize Toolbar", "Buttons, holds, the menu's quick row", Icons.Rounded.TouchApp, Color(0xFF0A84FF))
+internal val CatWatched = Cat("watched", "Watched Pages", "Told when a page changes", Icons.Rounded.Notifications, Color(0xFFFF9500))
 internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp, Color(0xFF5E5CE6))
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
@@ -145,6 +147,7 @@ fun settingsParent(p: String?): String? = when (p) {
     "guide" -> "help"
     "passwords" -> "autofill"
     "customize" -> "toolbar"
+    "watched" -> "tabs"
     "startpage", "toolbar" -> if (SettingsNav.fromAppearance) "appearance" else null
     else -> null
 }
@@ -198,7 +201,8 @@ fun SettingsScreen(
                         "newsfeed" -> NewsFeedPage()
                         "help" -> HelpPage(model, onDismiss, onOpenPage = onPage)
                         "guide" -> GuidePage()
-                        "tabs" -> TabsPage(model)
+                        "tabs" -> TabsPage(model, onOpenPage = onPage)
+                        "watched" -> WatchedPagesPage()
                         "lang" -> LanguagePage()
                         "data" -> DataPage(onClear = { clearOpen = true })
                         "advanced" -> AdvancedPage(model)

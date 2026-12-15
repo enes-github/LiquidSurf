@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !running && store.settings.clearOnExit) clearBrowsingData()
         running = true
         com.example.liquidsurf.data.UpdateAlerts.init(this)
+        com.example.liquidsurf.data.PageWatch.load(this)
+        com.example.liquidsurf.data.PageWatch.schedule(this)
         com.example.liquidsurf.data.Usage.init(
             application,
             isEnabled = { getSharedPreferences("liquidsurf", MODE_PRIVATE).getBoolean("usageData", true) },

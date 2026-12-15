@@ -740,7 +740,7 @@ internal fun ColumnScope.HomePage(model: BrowserModel) {
 }
 
 @Composable
-internal fun ColumnScope.TabsPage(model: BrowserModel) {
+internal fun ColumnScope.TabsPage(model: BrowserModel, onOpenPage: (String) -> Unit = {}) {
     val st = LocalStore.current.settings
     GroupLabel("Tabs")
     Group {
@@ -762,6 +762,8 @@ internal fun ColumnScope.TabsPage(model: BrowserModel) {
         }
     }
     Note("Tabs you haven't opened for that long close when you come back to the app; Undo brings them back. Pinned and private tabs and the one in front are never closed.")
+    GroupLabel("Watched Pages")
+    Group { NavRow(CatWatched) { onOpenPage("watched") } }
     GroupLabel("Links")
     Group {
         ToggleRow("Open Links in Other Apps", "Hand mailto:, tel: and app links to the matching app", st.externalApps) { st.updateExternalApps(it); applyAll(model, st) }
