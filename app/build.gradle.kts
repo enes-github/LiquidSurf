@@ -19,12 +19,11 @@ android {
     }
 
     defaultConfig {
-        // NEXT ONLY: installs beside the released app while we work. Put back "io.github.enesgithub.liquidsurf" when finalising.
-        applicationId = "io.github.enesgithub.liquidsurf.next"
+        applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
-        versionCode = 24
-        versionName = "1.6.0"
+        versionCode = 25
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">LiquidSurf Next</string>
+    <string name="app_name">LiquidSurf</string>
     <string name="shortcut_new_tab">New tab</string>
     <string name="shortcut_new_private">New private tab</string>
     <string name="shortcut_search">Search</string>
