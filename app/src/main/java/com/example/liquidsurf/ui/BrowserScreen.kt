@@ -1342,9 +1342,6 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         }
         androidx.activity.compose.BackHandler(enabled = sitePanelOpen) { sitePanelOpen = false }
 
-        // Installing a script or extension: what it is, where it runs, what it may do; or why it can't be.
-        ExtInstallDialog(backdrop)
-
         // ••• menu sheet. The scrim fades uniformly; the card itself scales from the ••• corner.
         AnimatedVisibility(menuOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(130))) {
             MenuSheet(
@@ -1560,6 +1557,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     ring = if (flying === model.current) c.accent else Color.Transparent, ringWidth = with(density) { 2.5.dp.toPx() } * k)
             }
         }
+
+        // Installing a script or extension: what it is, where it runs, what it may do; or why it can't be. Drawn over
+        // Settings too (the Extension Store and the Extensions page open it from there).
+        ExtInstallDialog(if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop)
 
         // "Send to My Devices": pick which one. Drawn after the tab switcher, whose menu offers it too.
         syncCtl?.picking?.let { page ->

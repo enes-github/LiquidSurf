@@ -197,7 +197,7 @@ fun SettingsScreen(
                 val cat = AllCats[p]
                 // Back is named after the page it goes back to (Autofill & Passwords, not always Settings).
                 val parentTitle = settingsParent(p)?.let { AllCats[it]?.title } ?: "Settings"
-                SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else if (p == "storescript") StoreModel.detail?.name else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
+                SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
                     when (p) {
                         "sync" -> AccountSyncPage()
                         "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)
@@ -219,8 +219,8 @@ fun SettingsScreen(
                             onPage(pg)
                         }, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) }, privateNow = model.current?.incognito == true)
                         "extension" -> ExtensionDetailPage(onBack = { onPage("extensions") })
-                        "store" -> ExtensionStorePage(onOpenPage = onPage)
-                        "storeresults" -> StoreResultsPage(onOpenPage = onPage)
+                        "store" -> ExtensionStorePage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
+                        "storeresults" -> StoreResultsPage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
                         "storescript" -> StoreScriptPage(onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
                         "home" -> HomePage(model)
                         "startpage" -> StartPageSettings(onOpenPage = onPage)

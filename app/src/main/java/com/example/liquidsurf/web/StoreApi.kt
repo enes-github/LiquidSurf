@@ -67,9 +67,10 @@ object StoreApi {
 
     fun sortedUrl(sort: StoreSort, page: Int = 1): String = "$BASE/scripts.json?sort=${sort.key}" + (if (page > 1) "&page=$page" else "")
 
-    fun siteUrl(site: String, sort: StoreSort? = null): String {
+    fun siteUrl(site: String, sort: StoreSort? = null, page: Int = 1): String {
         val s = site.lowercase().removePrefix("www.").filter { it.isLetterOrDigit() || it == '.' || it == '-' }.replace(Regex("\\.{2,}"), ".")
-        return "$BASE/scripts/by-site/$s.json" + (sort?.let { "?sort=${it.key}" } ?: "")
+        val q = listOfNotNull(sort?.let { "sort=${it.key}" }, if (page > 1) "page=$page" else null)
+        return "$BASE/scripts/by-site/$s.json" + (if (q.isEmpty()) "" else "?" + q.joinToString("&"))
     }
 
     fun scriptUrl(id: Long): String = "$BASE/scripts/$id.json"

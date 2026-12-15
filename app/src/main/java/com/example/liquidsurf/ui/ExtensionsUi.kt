@@ -293,7 +293,7 @@ internal fun ColumnScope.ExtensionDetailPage(onBack: () -> Unit) {
 }
 
 /** A GM permission in plain words. */
-private fun grantLabel(g: String, lang: String): String = I18n.tr(when (g.removePrefix("GM_").removePrefix("GM.").lowercase()) {
+internal fun grantLabel(g: String, lang: String): String = I18n.tr(when (g.removePrefix("GM_").removePrefix("GM.").lowercase()) {
     "getvalue", "setvalue", "deletevalue", "listvalues" -> "Its own storage"
     "addstyle" -> "Add styles"
     "info" -> "Its own details"

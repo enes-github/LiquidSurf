@@ -70,6 +70,10 @@ object StoreModel {
     var sortedRefused by mutableStateOf(false)
     /** Greasy Fork's search was refused (it is not open to apps): a site's listing or the scripts loaded here instead. */
     var searchRefused by mutableStateOf(false)
+    /** The results' page (one more is asked for only when you scroll to the end) and whether there may be more. */
+    private var page = 1
+    var more by mutableStateOf(false)
+    private var loadingMore = false
     var detail by mutableStateOf<StoreScript?>(null)
     var detailMeta by mutableStateOf<ScriptMeta?>(null)
     var offline by mutableStateOf(false)
@@ -111,7 +115,7 @@ object StoreModel {
 
     suspend fun search(context: android.content.Context) {
         val c = client(context)
-        results = null
+        results = null; page = 1; more = false
         // Without Greasy Fork's search: a site's name or address opens its listing; other words look through the
         // scripts loaded here.
         if (site == null && searchRefused) {
@@ -125,6 +129,22 @@ object StoreModel {
         if (got == null && sort != null && c.lastStatus[url] == 403) { sortedRefused = true; sort = null; search(context); return }
         if (got == null && site == null && c.lastStatus[url] == 403) { searchRefused = true; search(context); return }
         results = got ?: emptyList()
+        more = got != null && got.size >= 20 && (site != null || !searchRefused)
+    }
+
+    /** The next page of a site's (or a search's) scripts, one at a time. */
+    suspend fun loadMore(context: android.content.Context) {
+        if (!more || loadingMore) return
+        loadingMore = true
+        try {
+            val next = page + 1
+            val url = site?.let { StoreApi.siteUrl(it, sort, next) } ?: StoreApi.searchUrl(query, sort, next)
+            val got = withContext(Dispatchers.IO) { StoreApi.parseList(client(context).get(url)) }
+            if (got == null || got.isEmpty()) { more = false; return }
+            page = next
+            results = (results.orEmpty() + got).distinctBy { it.id }
+            more = got.size >= 20
+        } finally { loadingMore = false }
     }
 
     suspend fun loadDetail(context: android.content.Context, s: StoreScript) {
@@ -177,7 +197,7 @@ private fun Skeleton(w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit
 
 /** Settings → Extensions → Extension Store: featured scripts, rows, sites, search. */
 @Composable
-internal fun ColumnScope.ExtensionStorePage(onOpenPage: (String) -> Unit) {
+internal fun ColumnScope.ExtensionStorePage(onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -262,7 +282,15 @@ internal fun ColumnScope.ExtensionStorePage(onOpenPage: (String) -> Unit) {
             }
         }
     }
+    // Rows that couldn't be had (the site refuses lists to apps, or no connection): the site itself, in a tab.
+    if (StoreModel.offline || StoreModel.rows.values.any { it != null && it.isEmpty() }) ExploreOnGreasyFork(onOpenUrl)
     Note("Scripts from Greasy Fork, written by its community. LiquidSurf checks each one before you install it.")
+}
+
+/** Greasy Fork itself, in a normal tab: for whatever the store can't list here. Its install links open our card. */
+@Composable
+private fun ExploreOnGreasyFork(onOpenUrl: (String) -> Unit) {
+    Group { ActionRow("Explore on Greasy Fork", null) { onOpenUrl("https://greasyfork.org/") } }
 }
 
 @Composable
@@ -326,7 +354,7 @@ private fun StoreChip(label: String, on: Boolean, translate: Boolean = true, onC
 
 /** Search results (or a site's scripts), with the sort pills. */
 @Composable
-internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit) {
+internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit) {
     val c = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -339,6 +367,7 @@ internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit) {
         }
     }
     val list = StoreModel.results
+    if (StoreModel.searchRefused || StoreModel.offline) ExploreOnGreasyFork(onOpenUrl)
     if (StoreModel.searchRefused && StoreModel.site == null)
         Note("Greasy Fork's search isn't open to apps, so this looks through the scripts loaded here. Type a site (like youtube.com) to see all of its scripts.")
     Spacer(Modifier.height(6.dp))
@@ -353,6 +382,8 @@ internal fun ColumnScope.StoreResultsPage(onOpenPage: (String) -> Unit) {
                 Text("Try other words, or a site's name.", style = AppTheme.type.subhead, color = c.secondaryLabel)
             }
             else -> list.forEachIndexed { i, s ->
+                // Reaching the end asks for the next page (once each).
+                if (i == list.lastIndex && StoreModel.more) LaunchedEffect(list.size) { StoreModel.loadMore(context) }
                 if (i > 0) RowDivider()
                 Row(Modifier.fillMaxWidth().clickable { StoreModel.fromResults = true; scope.launch { StoreModel.loadDetail(context, s) }; onOpenPage("storescript") }.padding(12.dp)) {
                     ScriptIcon(s, 40.dp)
@@ -415,7 +446,7 @@ internal fun ColumnScope.StoreScriptPage(onOpenUrl: (String) -> Unit) {
             if (meta == null) Skeleton(160.dp, 12.dp)
             else if (grants.isEmpty() && meta.connects.isEmpty()) Text("Nothing beyond the page", style = AppTheme.type.subhead, color = c.label)
             else {
-                if (grants.isNotEmpty()) androidx.compose.material3.Text(grants.joinToString(" · ") { it.removePrefix("GM_").removePrefix("GM.") }, style = AppTheme.type.subhead, color = c.label)
+                if (grants.isNotEmpty()) androidx.compose.material3.Text(grants.map { grantLabel(it, lang) }.distinct().joinToString(" · "), style = AppTheme.type.subhead, color = c.label)
                 if (meta.connects.isNotEmpty()) androidx.compose.material3.Text(I18n.tr("Connects To", lang) + ": " + meta.connects.joinToString(", "), style = AppTheme.type.footnote, color = c.secondaryLabel)
             }
         }

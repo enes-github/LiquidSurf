@@ -1328,6 +1328,7 @@ object I18n {
         e("Install…", "Yükle…", "Installieren…", "Instalar…"),
         e("For {site}", "{site} için", "Für {site}", "Para {site}"),
         e("Greasy Fork's search isn't open to apps, so this looks through the scripts loaded here. Type a site (like youtube.com) to see all of its scripts.", "Greasy Fork'un araması uygulamalara açık değil; bu yüzden burada yüklenen betiklere bakılır. Bir sitenin tüm betikleri için site adını yazın (ör. youtube.com).", "Die Suche von Greasy Fork ist für Apps nicht offen, daher werden die hier geladenen Skripte durchsucht. Gib eine Website ein (z. B. youtube.com), um alle ihre Skripte zu sehen.", "La búsqueda de Greasy Fork no está abierta a las apps, así que se buscan los scripts cargados aquí. Escribe un sitio (como youtube.com) para ver todos sus scripts."),
+        e("Explore on Greasy Fork", "Greasy Fork'ta Keşfet", "Auf Greasy Fork entdecken", "Explorar en Greasy Fork"),
         e("Tab Groups", "Sekme Grupları", "Tab-Gruppen", "Grupos de pestañas"),
         e("Search devices", "Cihazlarda ara", "Geräte durchsuchen", "Buscar en dispositivos"),
         e("Scroll sideways for more", "Daha fazlası için yana kaydırın", "Seitlich wischen für mehr", "Desliza de lado para ver más"),
