@@ -155,8 +155,11 @@ fun SendToDeviceDialog(devices: List<com.example.liquidsurf.data.DeviceTabs>, ba
 
 /** Site Settings for one host: camera / microphone / location → Ask, Allow, Block. */
 @Composable
-fun SiteSettingsDialog(host: String, backdrop: GlassBackdrop, onDismiss: () -> Unit) {
+fun SiteSettingsDialog(host: String, backdrop: GlassBackdrop, onCleared: () -> Unit = {}, onDismiss: () -> Unit) {
     val c = AppTheme.colors
+    val lang = LocalLang.current
+    var stored: Long? by remember(host) { androidx.compose.runtime.mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(host) { if (host.isNotBlank()) com.example.liquidsurf.web.SiteData.usage(host) { stored = it } }
     DialogScrim(onDismiss) {
         Column(
             Modifier.padding(horizontal = 24.dp).fillMaxWidth()
@@ -231,6 +234,27 @@ fun SiteSettingsDialog(host: String, backdrop: GlassBackdrop, onDismiss: () -> U
             }
             Text("Changes apply the next time the page loads.", style = AppTheme.type.caption, color = c.secondaryLabel)
             Spacer(Modifier.height(12.dp))
+            // This site's cookies, storage and caches, after asking; shows the size before and 0 B after.
+            if (host.isNotBlank()) {
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp).clip(CircleShape)
+                        .background(Color(0xFFFF453A).copy(alpha = if (c.isDark) 0.18f else 0.12f))
+                        .bounceClick(pressedScale = 0.95f) {
+                            Confirm.ask(I18n.fmt("Clear Data for {site}?", lang, "site" to host),
+                                I18n.tr("Its cookies, storage and saved data on this phone are deleted, and you are signed out of it. Other sites are not touched.", lang), "Clear") {
+                                com.example.liquidsurf.web.SiteData.clear(host) { stored = 0L; onCleared() }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Text(
+                        I18n.fmt("Clear Data for {site}", lang, "site" to host) + (stored?.let { " · " + dataSize(it) } ?: ""),
+                        style = AppTheme.type.headline, color = Color(0xFFFF453A), maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             PillButton("Done", true, Modifier.fillMaxWidth()) { onDismiss() }
         }
     }

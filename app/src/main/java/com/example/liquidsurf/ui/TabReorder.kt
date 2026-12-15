@@ -1,0 +1,126 @@
+package com.example.liquidsurf.ui
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+
+/*
+ * Dragging tabs in the tab view: the pure maths behind it, kept apart so it can be tested.
+ *
+ * Hold a card and it lifts. Then where the finger is decides what a drop does:
+ *  - over the middle of another card (its "core"), held still half a second: they make a group;
+ *  - over the edge of a card or the gap between cards: the card moves there, the others sliding aside.
+ * A sideways swipe before the hold completes closes the tab instead; an up/down one scrolls.
+ */
+
+/** What a press on a card turned into, before or when the hold completes. */
+enum class PressKind { TAP, LIFT, SWIPE_CLOSE, SCROLL }
+
+/**
+ * A press that moved [dx], [dy] since touching down. Past [slop] it is a swipe (sideways, closes) or a scroll
+ * (up or down) whatever the time; still inside it when the hold ran out ([heldOut]), it lifts the card; released
+ * inside it before that ([released]) it is a tap.
+ */
+fun pressKind(dx: Float, dy: Float, slop: Float, heldOut: Boolean, released: Boolean): PressKind? = when {
+    kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop ->
+        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) PressKind.SWIPE_CLOSE else PressKind.SCROLL
+    released -> PressKind.TAP
+    heldOut -> PressKind.LIFT
+    else -> null
+}
+
+/** The middle of a card: dropping there (after holding still) groups; anywhere else on the card reorders. */
+fun cardCore(r: Rect, inset: Float = 0.24f): Rect =
+    Rect(r.left + r.width * inset, r.top + r.height * inset, r.right - r.width * inset, r.bottom - r.height * inset)
+
+enum class DragZone { NONE, GROUP, REORDER }
+
+/** Over [card] (the card under the finger, other than the one dragged; null over a gap): which kind of drop. */
+fun dragZone(point: Offset, card: Rect?): DragZone =
+    if (card != null && cardCore(card).contains(point)) DragZone.GROUP else DragZone.REORDER
+
+/**
+ * Where the dragged entry at [from] should move to, as its new index, with the finger at [point]; null to stay.
+ * [rects] are the entries' slots in order (null for one off screen). Only indices in [allowed] are places it can go
+ * (pinned tabs keep to the pinned ones and the rest to the rest). Over the core of another card it is a group target,
+ * not a move. Over its left half the card goes before it, over the right half after it; in a gap, the nearest card
+ * decides the same way. Where there are no groups to make ([groups] false, inside a group) the whole card counts.
+ */
+fun reorderIndex(point: Offset, rects: List<Rect?>, from: Int, allowed: IntRange = rects.indices, groups: Boolean = true): Int? {
+    if (from !in rects.indices || from !in allowed) return null
+    val own = rects[from]
+    if (own != null && own.contains(point)) return null
+    var hit = -1
+    for (i in allowed) {
+        if (i == from || i !in rects.indices) continue
+        val r = rects[i] ?: continue
+        if (r.contains(point)) { hit = i; break }
+    }
+    if (groups && hit >= 0 && cardCore(rects[hit]!!).contains(point)) return null
+    if (hit < 0) {
+        // In a gap: the nearest slot, the dragged card's own included (near its own place it stays).
+        var best = Float.MAX_VALUE
+        for (i in allowed) {
+            if (i !in rects.indices) continue
+            val r = rects[i] ?: continue
+            val d = distanceTo(r, point)
+            if (d < best) { best = d; hit = i }
+        }
+        if (hit < 0 || hit == from) return null
+    }
+    val r = rects[hit]!!
+    val before = point.x < r.center.x
+    val to = when {
+        before && hit > from -> hit - 1
+        before -> hit
+        hit > from -> hit
+        else -> hit + 1
+    }.coerceIn(maxOf(allowed.first, 0), minOf(allowed.last, rects.lastIndex))
+    return to.takeIf { it != from }
+}
+
+private fun distanceTo(r: Rect, p: Offset): Float {
+    val dx = maxOf(r.left - p.x, 0f, p.x - r.right)
+    val dy = maxOf(r.top - p.y, 0f, p.y - r.bottom)
+    return kotlin.math.sqrt(dx * dx + dy * dy)
+}
+
+/** The indices a dragged entry may move among: the pinned entries for a pinned one, the others for the rest. */
+fun reorderSection(pinned: List<Boolean>, from: Int): IntRange {
+    if (from !in pinned.indices) return IntRange.EMPTY
+    val p = pinned[from]
+    var lo = from; var hi = from
+    while (lo > 0 && pinned[lo - 1] == p) lo--
+    while (hi < pinned.lastIndex && pinned[hi + 1] == p) hi++
+    return lo..hi
+}
+
+/** [list] with the item at [from] moved to [to] (both clamped). */
+fun <T> moved(list: List<T>, from: Int, to: Int): List<T> {
+    if (from !in list.indices) return list
+    val out = list.toMutableList()
+    val item = out.removeAt(from)
+    out.add(to.coerceIn(0, out.size), item)
+    return out
+}
+
+/** The tabs in order after moving entry [from] to [to], each entry being one tab or a group's tabs. */
+fun <T> movedEntries(entries: List<List<T>>, from: Int, to: Int): List<T> = moved(entries, from, to).flatten()
+
+/** [all] with the members of a group in [order]; everyone else keeps their place, and the group its positions. */
+fun <T> reorderedWithin(all: List<T>, order: List<T>, isMember: (T) -> Boolean): List<T> {
+    val queue = ArrayDeque(order.filter { isMember(it) && it in all })
+    val left = all.filter { isMember(it) && it !in queue }
+    val fill = ArrayDeque(queue + left)
+    return all.map { if (isMember(it)) fill.removeFirst() else it }
+}
+
+/**
+ * How fast to scroll while a card is held near the top or bottom of the grid: -1..1 of the top speed,
+ * strongest at the very edge, nothing further in than [edge].
+ */
+fun edgeScrollSpeed(y: Float, top: Float, bottom: Float, edge: Float): Float = when {
+    bottom - top <= 0f || edge <= 0f -> 0f
+    y < top + edge -> -(1f - ((y - top) / edge)).coerceIn(0f, 1f)
+    y > bottom - edge -> (1f - ((bottom - y) / edge)).coerceIn(0f, 1f)
+    else -> 0f
+}

@@ -206,7 +206,7 @@ private fun SlotTile(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             .padding(vertical = 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = if (dim) c.tertiaryLabel else c.accent, modifier = Modifier.size(21.dp))
+        BarIcon(icon, null, if (dim) c.tertiaryLabel else c.accent, 21.dp)
         Spacer(Modifier.height(4.dp))
         Text(label, style = AppTheme.type.caption2, color = if (dim) c.tertiaryLabel else c.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())

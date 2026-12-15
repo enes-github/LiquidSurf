@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.rounded.Tab
@@ -106,6 +107,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -182,6 +185,9 @@ private sealed interface Entry {
     data class Group(val group: TabGroup) : Entry
 }
 
+private fun entryKey(e: Entry): Long = if (e is Entry.Single) e.tab.id else -(e as Entry.Group).group.id - 1
+private fun entryPinned(e: Entry): Boolean = when (e) { is Entry.Single -> e.tab.pinned; is Entry.Group -> e.group.pinned }
+
 @Composable
 fun TabSwitcher(
     model: BrowserModel,
@@ -209,7 +215,10 @@ fun TabSwitcher(
     // the folder preview then shows, and releasing there is what actually groups.
     var confirmTab by remember { mutableStateOf<Long?>(null) }
     var confirmGroup by remember { mutableStateOf<Long?>(null) }
-    fun clearDrag() { dragId = null; dropTab = null; dropGroup = null; confirmTab = null; confirmGroup = null }
+    // Where the held card should move (an entry index), and whether this drag moved anything yet.
+    var reorderTo by remember { mutableStateOf<Int?>(null) }
+    var reordered by remember { mutableStateOf(false) }
+    fun clearDrag() { dragId = null; dropTab = null; dropGroup = null; confirmTab = null; confirmGroup = null; reorderTo = null; reordered = false }
     // A dropped card on its way down to its place (or into a group).
     var landingId by remember { mutableStateOf<Long?>(null) }
     var landFrom by remember { mutableStateOf(Offset.Zero) }
@@ -218,11 +227,34 @@ fun TabSwitcher(
     var landLifted by remember { mutableFloatStateOf(1.06f) }
     val land = remember { Animatable(0f) }
     val landScope = rememberCoroutineScope()
-    // Which tab / group does the floating card currently hover over?
+    // Kept here (not inside the grid) so the scroll survives opening a group, and the swipe up can find a card.
+    val gridState = rememberLazyGridState()
+    // The entries on show and whether they may be reordered (not while searching, filtering or selecting).
+    var shownEntries by remember { mutableStateOf<List<Entry>>(emptyList()) }
+    var canReorder by remember { mutableStateOf(false) }
+    fun entryTabs(e: Entry): List<BrowserTab> = when (e) {
+        is Entry.Single -> listOf(e.tab)
+        is Entry.Group -> model.tabsInGroup(e.group.id)
+    }
+    fun reorderTarget(id: Long): Int? {
+        if (!canReorder) return null
+        val list = shownEntries
+        val from = list.indexOfFirst { it is Entry.Single && it.tab.id == id }
+        if (from < 0) return null
+        // The slots where the cards are going (not where they are mid-slide), so the target holds still.
+        val info = gridState.layoutInfo.visibleItemsInfo.associateBy { it.key }
+        val rects = list.map { e ->
+            info[entryKey(e)]?.let { Rect(Offset(gridBounds.left + it.offset.x, gridBounds.top + it.offset.y), Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+        }
+        return reorderIndex(dragPoint, rects, from, reorderSection(list.map { entryPinned(it) }, from))
+    }
+    // Which tab / group does the floating card currently hover over? Over the middle of a card it is a group target
+    // (after holding still); over an edge or a gap the card moves there.
     fun updateDrops() {
         val id = dragId ?: return
-        dropTab = tabBounds.entries.firstOrNull { it.key != id && it.value.contains(dragPoint) }?.key
-        dropGroup = if (dropTab == null) groupBounds.entries.firstOrNull { it.value.contains(dragPoint) }?.key else null
+        dropTab = tabBounds.entries.firstOrNull { it.key != id && dragZone(dragPoint, it.value) == DragZone.GROUP }?.key
+        dropGroup = if (dropTab == null) groupBounds.entries.firstOrNull { dragZone(dragPoint, it.value) == DragZone.GROUP }?.key else null
+        reorderTo = if (dropTab == null && dropGroup == null) reorderTarget(id) else null
     }
     // Dwell timer: once the hovered target holds steady for 0.5s, confirm it (show the preview).
     val haptic = rememberHaptics()
@@ -268,6 +300,22 @@ fun TabSwitcher(
         confirmTab = dropTab
         confirmGroup = dropGroup
         haptic(HapticFeedbackType.LongPress)         // firm tick: "release to group"
+    }
+    // The held card moves to its new place once the finger has been over it a moment; the others slide aside.
+    LaunchedEffect(reorderTo) {
+        val to = reorderTo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(110)
+        val id = dragId ?: return@LaunchedEffect
+        val list = shownEntries
+        val from = list.indexOfFirst { it is Entry.Single && it.tab.id == id }
+        if (from < 0 || to !in list.indices) return@LaunchedEffect
+        model.arrange(movedEntries(list.map { entryTabs(it) }, from, to), save = false)
+        reordered = true
+        haptic(HapticFeedbackType.TextHandleMove)
+        reorderTo = null
+        // Look again once the grid has laid out the new order (the finger may already be over a further place).
+        withFrameNanos { }; withFrameNanos { }
+        updateDrops()
     }
     // The floating card tilts with sideways motion and settles when the finger pauses.
     LaunchedEffect(dragPoint) {
@@ -315,7 +363,7 @@ fun TabSwitcher(
                     .sortedByDescending { it.pinned }.map { Entry.Group(it) }
                 else -> if (deviceFilter >= 2) emptyList() else allEntries
             }
-            val gridState = rememberLazyGridState()
+            SideEffect { shownEntries = entries; canReorder = filter == 0 && q.isEmpty() && deviceFilter < 2 && !selecting }
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -403,7 +451,7 @@ fun TabSwitcher(
                         )
                     }
                 }
-                items(entries, key = { e -> if (e is Entry.Single) e.tab.id else -(e as Entry.Group).group.id - 1 }) { entry ->
+                items(entries, key = { e -> entryKey(e) }) { entry ->
                     when (entry) {
                         is Entry.Single -> {
                             val tab = entry.tab
@@ -442,6 +490,9 @@ fun TabSwitcher(
                                     val src = model.tabs.firstOrNull { it.id == dragId }
                                     val ct = confirmTab
                                     val cg = confirmGroup
+                                    // A drag that moved the card saves the new order; either way a tick says it is down.
+                                    if (reordered) model.saveOrder()
+                                    if (src != null && (reordered || ct != null || cg != null)) haptic(HapticFeedbackType.LongPress)
                                     // The card sets down gradually: from under the finger to its own place (or into
                                     // the group it joins), easing its lift away; the grouping happens as it lands.
                                     val into = ct?.let { tabBounds[it] } ?: cg?.let { groupBounds[it] }
@@ -648,12 +699,7 @@ fun TabSwitcher(
                 while (true) {
                     val vp = gridBounds
                     if (vp.height > 0f) {
-                        val y = dragPoint.y
-                        val speed = when {
-                            y < vp.top + edge -> -(1f - ((y - vp.top) / edge)).coerceIn(0f, 1f)
-                            y > vp.bottom - edge -> (1f - ((vp.bottom - y) / edge)).coerceIn(0f, 1f)
-                            else -> 0f
-                        }
+                        val speed = edgeScrollSpeed(dragPoint.y, vp.top, vp.bottom, edge)
                         if (speed != 0f) {
                             gridState.scrollBy(speed * maxStep)
                             updateDrops()
@@ -833,11 +879,59 @@ private fun GroupDetail(
     val color = groupColor(group.colorIndex)
     val focusManager = LocalFocusManager.current
     var name by remember(group.id) { mutableStateOf(group.name) }
+    // Dragging a card to put the group's tabs in another order (they stay in the group).
+    val haptic = rememberHaptics()
+    val density = LocalDensity.current
+    val gridState = rememberLazyGridState()
+    var gridBounds by remember { mutableStateOf(Rect.Zero) }
+    val cardBounds = remember { mutableStateMapOf<Long, Rect>() }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragPoint by remember { mutableStateOf(Offset.Zero) }
+    var reorderTo by remember { mutableStateOf<Int?>(null) }
+    var reordered by remember { mutableStateOf(false) }
+    var landingId by remember { mutableStateOf<Long?>(null) }
+    val landAt = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val scope = rememberCoroutineScope()
+    fun target(): Int? {
+        val id = dragId ?: return null
+        val list = model.tabsInGroup(groupId)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return null
+        val info = gridState.layoutInfo.visibleItemsInfo.associateBy { it.key }
+        val rects = list.map { t -> info[t.id]?.let { Rect(Offset(gridBounds.left + it.offset.x, gridBounds.top + it.offset.y), Size(it.size.width.toFloat(), it.size.height.toFloat())) } }
+        // No groups inside a group: the whole card is a place to move to.
+        return reorderIndex(dragPoint, rects, from, reorderSection(list.map { it.pinned }, from), groups = false)
+    }
+    LaunchedEffect(reorderTo) {
+        val to = reorderTo ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(110)
+        val id = dragId ?: return@LaunchedEffect
+        val list = model.tabsInGroup(groupId)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0 || to !in list.indices) return@LaunchedEffect
+        model.arrange(reorderedWithin(model.tabs.toList(), moved(list, from, to)) { it.groupId == groupId }, save = false)
+        reordered = true
+        haptic(HapticFeedbackType.TextHandleMove)
+        reorderTo = null
+        withFrameNanos { }; withFrameNanos { }
+        reorderTo = target()
+    }
+    LaunchedEffect(dragId) {
+        if (dragId == null) return@LaunchedEffect
+        val edge = with(density) { 96.dp.toPx() }
+        val maxStep = with(density) { 15.dp.toPx() }
+        while (true) {
+            val speed = edgeScrollSpeed(dragPoint.y, gridBounds.top, gridBounds.bottom, edge)
+            if (speed != 0f) { gridState.scrollBy(speed * maxStep); reorderTo = target() }
+            withFrameNanos { }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(c.elevated)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().glassSource(backdrop, c.elevated),
+            state = gridState,
+            modifier = Modifier.fillMaxSize().glassSource(backdrop, c.elevated).onGloballyPositioned { gridBounds = it.boundsInRoot() },
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -888,8 +982,27 @@ private fun GroupDetail(
                     tab = tab,
                     selected = tab === model.current,
                     pinned = tab.pinned,
+                    dimmed = dragId == tab.id || landingId == tab.id,
                     onMenu = { r -> onTabMenu(tab, r) },
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem(fadeOutSpec = null).onGloballyPositioned { cardBounds[tab.id] = it.boundsInRoot() },
+                    onGroupStart = { root -> dragId = tab.id; dragPoint = root; reordered = false },
+                    onGroupDrag = { amount -> dragPoint += amount; reorderTo = target() },
+                    onGroupEnd = {
+                        val id = dragId
+                        if (reordered) { model.saveOrder(); haptic(HapticFeedbackType.LongPress) }
+                        val home = id?.let { cardBounds[it] }?.center
+                        if (id != null && home != null) {
+                            // The card sets down from under the finger onto its (new) place.
+                            landingId = id
+                            val from = dragPoint
+                            scope.launch {
+                                landAt.snapTo(from)
+                                landAt.animateTo(cardBounds[id]?.center ?: home, spring(dampingRatio = 0.82f, stiffness = 380f))
+                                if (landingId == id) landingId = null
+                            }
+                        }
+                        dragId = null; reorderTo = null; reordered = false
+                    },
                     onClick = { model.selectTab(tab); onDone() },
                     onClose = { model.closeTab(tab) },
                 )
@@ -918,6 +1031,41 @@ private fun GroupDetail(
                 )
             }
         }
+        // The held card, following the finger (or setting down after the drop).
+        val held = members.firstOrNull { it.id == (dragId ?: landingId) }
+        val rect = held?.let { cardBounds[it.id] }
+        if (held != null && rect != null) {
+            val p = if (dragId != null) dragPoint else landAt.value
+            val lifted by animateFloatAsState(if (dragId != null) 1.06f else 1f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "groupLift")
+            FloatingTabCard(held, rect.width, rect.height, p, lifted)
+        }
+    }
+}
+
+/** A tab's card lifted off the grid under the finger: its picture, a shadow and an accent outline. */
+@Composable
+private fun FloatingTabCard(tab: BrowserTab, wPx: Float, hPx: Float, center: Offset, scale: Float) {
+    val c = AppTheme.colors
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .zIndex(10f)
+            .offset { IntOffset((center.x - wPx / 2).toInt(), (center.y - hPx / 2).toInt()) }
+            .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
+            .graphicsLayer {
+                scaleX = scale; scaleY = scale; alpha = 0.96f
+                shadowElevation = (14f * ((scale - 1f) / 0.06f).coerceIn(0f, 1f)).dp.toPx()
+                shape = RoundedCornerShape(18.dp)
+                clip = false
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.background)
+            .border(2.dp, c.accent.copy(alpha = ((scale - 1f) / 0.06f).coerceIn(0f, 1f)), RoundedCornerShape(18.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val thumb = tab.thumbnail
+        if (thumb != null) Image(remember(thumb) { thumb.asImageBitmap() }, null, Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        else Icon(Icons.Rounded.Public, null, tint = c.tertiaryLabel, modifier = Modifier.size(36.dp))
     }
 }
 

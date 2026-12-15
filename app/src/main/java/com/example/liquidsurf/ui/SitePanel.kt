@@ -62,6 +62,7 @@ internal fun stepZoom(current: Int, dir: Int): Int = ((current / 10) * 10 + 10 *
 
 /** A data size for people: "0 KB", "840 KB", "2.4 MB". */
 internal fun dataSize(bytes: Long): String = when {
+    bytes <= 0L -> "0 B"
     bytes < 1024L * 1024 -> "${(bytes + 1023) / 1024} KB"
     else -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
@@ -91,8 +92,7 @@ fun SitePanel(
     var zoom by remember(host) { mutableIntStateOf(SitePrefs.get(host, SitePrefs.ZOOM).takeIf { it > 0 } ?: com.example.liquidsurf.web.WebPrefs.textZoom) }
     var stored by remember(host) { mutableStateOf<Long?>(null) }
     LaunchedEffect(host) {
-        val origin = runCatching { android.net.Uri.parse(tab.url).let { "${it.scheme}://${it.host}" } }.getOrNull()
-        if (origin != null) runCatching { android.webkit.WebStorage.getInstance().getUsageForOrigin(origin) { stored = it ?: 0L } }
+        if (host.isNotBlank()) com.example.liquidsurf.web.SiteData.usage(host) { stored = it }
     }
     val secure = tab.url.startsWith("https://") && tab.loadError == null
 
@@ -186,6 +186,20 @@ fun SitePanel(
                 PanelRow("Pop-ups", "Blocked", onSiteSettings)
                 RowDivider()
                 PanelRow("Cookies and Site Data", stored?.let { dataSize(it) } ?: "…", onSiteSettings)
+                RowDivider()
+                // Clears what this site keeps here (asks first, naming the site and what goes), then reloads it.
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        Confirm.ask(I18n.fmt("Clear Data for {site}?", lang, "site" to host),
+                            I18n.tr("Its cookies, storage and saved data on this phone are deleted, and you are signed out of it. Other sites are not touched.", lang), "Clear") {
+                            com.example.liquidsurf.web.SiteData.clear(host) { stored = 0L; tab.webView.reload() }
+                        }
+                    }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Text(I18n.fmt("Clear Data for {site}", lang, "site" to host), style = AppTheme.type.callout,
+                        color = Color(0xFFFF453A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

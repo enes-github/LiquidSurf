@@ -1221,11 +1221,8 @@ internal fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = 
             .bounceClick(pressedScale = 0.84f, enabled = enabled, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon, label,
-            tint = if (enabled) c.accent else c.tertiaryLabel,
-            modifier = Modifier.size(23.dp),
-        )
+        // One optical size for every toolbar icon, whatever padding each drawing has.
+        BarIcon(icon, label, if (enabled) c.accent else c.tertiaryLabel)
     }
 }
 

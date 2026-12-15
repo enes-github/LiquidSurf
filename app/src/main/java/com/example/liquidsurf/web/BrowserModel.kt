@@ -1139,6 +1139,24 @@ class BrowserModel(
         persist()
     }
 
+    /**
+     * Puts the tabs in [order] (dragged in the tab view); tabs it leaves out keep their place after them. Moves only
+     * what changed, so the cards slide rather than being rebuilt, and saves the order for the next start.
+     */
+    fun arrange(order: List<BrowserTab>, save: Boolean = true) {
+        val want = order.filter { it in tabs }.distinct() + tabs.filter { it !in order }
+        if (want.size != tabs.size) return
+        for (k in want.indices) {
+            if (tabs[k] === want[k]) continue
+            val at = tabs.indexOf(want[k])
+            if (at > k) { val t = tabs.removeAt(at); tabs.add(k, t) }
+        }
+        if (save) persist()
+    }
+
+    /** Saves the tab order (after a drag that moved tabs without saving each step). */
+    fun saveOrder() = persist()
+
     fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; if (tab.pinned) com.example.liquidsurf.data.Usage.feature("pin"); persist() }
 
     fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex; persist() }
