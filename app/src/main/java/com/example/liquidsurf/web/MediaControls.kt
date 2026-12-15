@@ -13,9 +13,9 @@ data class PageMedia(val video: Boolean, val playing: Boolean, val rate: Float, 
 object MediaControls {
     val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
-    /** The page's main media: the largest playing video, else any playing media, else the last that played. */
+    /** The page's main media: what you can hear first (a muted preview in a feed never outranks it), then what plays, then what played. */
     private const val PICK = "var M=[].slice.call(document.querySelectorAll('video,audio'));" +
-        "var main=null,best=-1;M.forEach(function(m){var a=(m.videoWidth||0)*(m.videoHeight||0);var s=(!m.paused&&!m.ended?1e9:0)+(m.played&&m.played.length?1e8:0)+a;if(m.duration>0&&s>best){best=s;main=m;}});"
+        "var main=null,best=-1;M.forEach(function(m){var a=(m.videoWidth||0)*(m.videoHeight||0);var s=(!m.muted&&m.volume>0?4e9:0)+(!m.paused&&!m.ended?2e9:0)+(m.played&&m.played.length?1e9:0)+a;if(m.duration>0&&s>best){best=s;main=m;}});"
 
     const val STATE = "(function(){$PICK if(!main||!(main.played&&main.played.length))return null;" +
         "return JSON.stringify({v:main.tagName==='VIDEO',p:!main.paused&&!main.ended,r:main.playbackRate,t:main.currentTime,d:isFinite(main.duration)?main.duration:0});})()"

@@ -31,6 +31,8 @@ object WebHostBridge {
     val pip = androidx.compose.runtime.mutableStateOf<PipSpec?>(null)
     /** The app is in its picture-in-picture window. */
     val inPip = androidx.compose.runtime.mutableStateOf(false)
+    /** While in the picture-in-picture window: the page's frame as it was (see PipFrame). */
+    val pipFrame = androidx.compose.runtime.mutableStateOf<PipFrame?>(null)
     /** Into the window (the video alone) / out of it (closed = the window was dismissed, not expanded). */
     var pipEnter: (() -> Unit)? = null
     var pipExit: ((closed: Boolean) -> Unit)? = null
@@ -42,6 +44,8 @@ object WebHostBridge {
     var mediaAction: ((String, Float) -> Unit)? = null
     /** A user script address (.user.js) or an extension package was opened: offer to install it (never just load it). */
     var offerInstall: ((String) -> Unit)? = null
+    /** A script address opened before the screen was ready (a link from another app on a cold start): offered then. */
+    @Volatile var pendingInstall: String? = null
     /** A page wants its media kept playing when the app is left, and its title for the notification. */
     var keepPlayingTitle: (() -> String?)? = null
 

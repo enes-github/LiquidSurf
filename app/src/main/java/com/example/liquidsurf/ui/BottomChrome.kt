@@ -254,6 +254,12 @@ internal fun BottomChrome(
 
     val docked = plan.docked
     val circleAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // The whole part's bounds: a menu opened from a button in it clears all of the bar (the docked address row too).
+    val partAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    fun anchorOf(button: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+        val p = partAt[0]
+        return if (p.isEmpty) button else androidx.compose.ui.geometry.Rect(button.left, minOf(button.top, p.top), button.right, maxOf(button.bottom, p.bottom))
+    }
     val showAddress = part != BarPart.BUTTONS
     // This part sits at the top of the screen (the address bar on top) or at the bottom.
     val atTop = part == BarPart.ADDRESS
@@ -306,7 +312,7 @@ internal fun BottomChrome(
                 }
             }
             val menuAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
-            Box(Modifier.anchorBounds(menuAt)) { ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { PopAnchors.menu = menuAt[0]; onMenu() } }
+            Box(Modifier.anchorBounds(menuAt)) { ToolbarButton(Icons.Rounded.MoreHoriz, "Menu") { PopAnchors.menu = anchorOf(menuAt[0]); onMenu() } }
             // Docked, Tabs is a button in this row (no round glass button beside the bar).
             if (plan.tabsInButtonRow) TabsCountButton(model.tabs.size, tab.incognito, onClick = onOpenTabs, onLongClick = when (prefs.holdTabs) {
                 0 -> onNewTab
@@ -319,6 +325,7 @@ internal fun BottomChrome(
     Box(
         modifier
             .fillMaxWidth()
+            .anchorBounds(partAt)
             .graphicsLayer {
                 val k = slide.value
                 if (k > 0f) translationY = k * (size.height + if (docked) 0f else BarMargin.toPx()) * (if (atTop) -1f else 1f)
@@ -371,7 +378,7 @@ internal fun BottomChrome(
                                 .liquidGlass(backdrop, style, flat = flat)
                                 .anchorBounds(circleAt)
                                 // On the Start Page (nothing to go back to) the same button is the menu.
-                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) { PopAnchors.menu = circleAt[0]; onMenu() } else tab.goBackSmart() },
+                                .bounceClick(pressedScale = 0.9f) { if (tab.isBlank) { PopAnchors.menu = anchorOf(circleAt[0]); onMenu() } else tab.goBackSmart() },
                             contentAlignment = Alignment.Center,
                         ) {
                             // Back and ••• cross-fade in place with the bar's form (a swipe between a page and the Start Page).

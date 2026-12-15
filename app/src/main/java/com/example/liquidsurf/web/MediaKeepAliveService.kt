@@ -102,7 +102,7 @@ class MediaKeepAliveService : Service() {
         fun button(icon: Int, label: String, intent: PendingIntent) =
             Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), label, intent).build()
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_shortcut_private)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(artist.ifBlank { getString(R.string.media_tap) })
             .setContentIntent(open)

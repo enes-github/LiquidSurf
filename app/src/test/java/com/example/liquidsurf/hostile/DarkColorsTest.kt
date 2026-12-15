@@ -29,3 +29,27 @@ class DarkColorsTest {
         assertEquals(0x80, DarkColors.darken(0x80FFFFFF.toInt()) ushr 24)
     }
 }
+
+/** Next-5 QA: the picture-in-picture window zooms onto the video instead of resizing the page. */
+class PipFrameTest {
+    @Test fun video_fills_the_window() {
+        val spec = com.example.liquidsurf.web.PipSpec(1L, 16, 9, true, 0, 300, 1080, 908)     // a 16:9 video near the top
+        val f = com.example.liquidsurf.web.PipFrame.of(spec, 0, 200, 1080, 2000)
+        assertEquals(100, f.top); assertEquals(708, f.bottom)
+        val (s, dx, dy) = f.fit(480, 270)
+        assertEquals(480f / 1080f, s, 0.001f); assertEquals(0f, dx, 0.5f); assertEquals(-100f * s, dy, 0.5f)
+    }
+
+    @Test fun odd_inputs_are_safe() {
+        val f = com.example.liquidsurf.web.PipFrame(0, 0, 0, 0, 0, 0)
+        assertEquals(Triple(1f, 0f, 0f), f.fit(100, 100))
+        // A video partly off the page is clamped to it.
+        val g = com.example.liquidsurf.web.PipFrame.of(com.example.liquidsurf.web.PipSpec(1, 16, 9, true, -50, -20, 2000, 500), 0, 0, 1080, 2000)
+        assertEquals(0, g.left); assertEquals(0, g.top); assertEquals(1080, g.right)
+        assertTrue(g.valid)
+        assertEquals(Triple(1f, 0f, 0f), g.fit(0, 100))
+        // A window of another shape: centred, nothing cut off.
+        val (s, _, dy) = com.example.liquidsurf.web.PipFrame(1000, 1000, 0, 0, 1000, 500).fit(400, 400)
+        assertEquals(0.4f, s, 0.001f); assertEquals(100f, dy, 0.5f)
+    }
+}

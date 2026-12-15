@@ -286,6 +286,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val extContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
         com.example.liquidsurf.web.WebHostBridge.offerInstall = { u -> extScope.launch { ExtInstall.fromAddress(extContext, u) } }
+        com.example.liquidsurf.web.WebHostBridge.pendingInstall?.let { u ->
+            com.example.liquidsurf.web.WebHostBridge.pendingInstall = null
+            extScope.launch { ExtInstall.fromAddress(extContext, u) }
+        }
         com.example.liquidsurf.web.Extensions.openTab = { u, bg -> model.newTab(url = u, select = !bg, incognito = model.current?.incognito == true, opener = model.current) }
         ExtInstall.openPage = { settingsPage = "extensions"; settingsOpen = true }
         // Daily: newer versions of installed scripts (their @updateURL), keeping your switches.
@@ -364,10 +368,21 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     androidx.compose.runtime.DisposableEffect(model) {
         com.example.liquidsurf.web.WebHostBridge.pipEnter = {
             val t = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { pipTab(it.tabId) } ?: model.current
-            t?.let { (it.webView as? com.example.liquidsurf.web.KeepAliveWebView)?.keepAlive = true; it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.ENTER, null) }
+            t?.let {
+                (it.webView as? com.example.liquidsurf.web.KeepAliveWebView)?.keepAlive = true
+                // The page keeps its size (no resize: YouTube and others pause their video when the page shrinks);
+                // the window shows the video's part of it, zoomed. Without a known place, the video is laid over
+                // the page as before.
+                val spec = com.example.liquidsurf.web.WebHostBridge.pip.value
+                val at = IntArray(2).also { a -> it.webView.getLocationInWindow(a) }
+                val frame = spec?.let { s -> com.example.liquidsurf.web.PipFrame.of(s, at[0], at[1], it.webView.width, it.webView.height) }
+                if (frame != null && frame.valid) com.example.liquidsurf.web.WebHostBridge.pipFrame.value = frame
+                else it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.ENTER, null)
+            }
         }
         com.example.liquidsurf.web.WebHostBridge.pipExit = { closed ->
             val t = com.example.liquidsurf.web.WebHostBridge.pip.value?.let { pipTab(it.tabId) } ?: model.current
+            com.example.liquidsurf.web.WebHostBridge.pipFrame.value = null
             t?.let {
                 it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.EXIT, null)
                 if (closed) it.webView.evaluateJavascript(com.example.liquidsurf.web.Pip.PAUSE, null)
@@ -987,7 +1002,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                             },
                             // Start below the status bar so the top of a page is never hidden under it. The room for
                             // a pinned bar is each page's own, so the page coming in keeps its size.
-                            modifier = Modifier.fillMaxSize().padding(top = pageTop),
+                            modifier = Modifier.fillMaxSize().padding(top = pageTop).then(pipFrameLayout(com.example.liquidsurf.web.WebHostBridge.pipFrame.value)),
                             prev = stripPrev,
                             next = stripNext,
                             bottomOf = { t -> if (t === tab) pageBottomPx else if (slimBarFor(t)) slimBottomPx else 0 },
@@ -2132,3 +2147,24 @@ private fun topBacking(tab: BrowserTab): Color = tab.topColor?.let { Color(it).c
 
 /** Whether the app is in its picture-in-picture window. */
 private fun WebHostBridge_inPip(): Boolean = com.example.liquidsurf.web.WebHostBridge.inPip.value
+
+
+/**
+ * In the picture-in-picture window: the page laid out at the size it had (so it is never resized) and zoomed onto
+ * its video. Nothing changes outside the window.
+ */
+private fun pipFrameLayout(frame: com.example.liquidsurf.web.PipFrame?): Modifier {
+    if (frame == null || !frame.valid) return Modifier
+    return Modifier
+        // Outside: the window's size, so the zoom fits the video into it.
+        .graphicsLayer {
+            val (s, dx, dy) = frame.fit(size.width.toInt(), size.height.toInt())
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+            scaleX = s; scaleY = s; translationX = dx; translationY = dy
+        }
+        // Inside: the page at the size it had.
+        .layout { measurable, constraints ->
+            val p = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(frame.viewW, frame.viewH))
+            layout(constraints.maxWidth, constraints.maxHeight) { p.place(0, 0) }
+        }
+}

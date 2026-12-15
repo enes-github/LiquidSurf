@@ -10,6 +10,31 @@ data class VideoInfo(
 )
 
 /** What picture-in-picture would show now: the tab, its video's shape and on-screen rectangle (screen pixels). */
+/**
+ * The page as it was when the picture-in-picture window opened: the WebView's size and the video's place in it
+ * (pixels). In the window the page keeps that size (sites such as YouTube pause their video when the page is resized
+ * to the small window) and the picture is zoomed onto the video instead.
+ */
+data class PipFrame(val viewW: Int, val viewH: Int, val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val valid: Boolean get() = viewW > 0 && viewH > 0 && right > left && bottom > top
+
+    /** Scale and offset that fit the video into a [w] x [h] window (centred, nothing cut off). */
+    fun fit(w: Int, h: Int): Triple<Float, Float, Float> {
+        if (!valid || w <= 0 || h <= 0) return Triple(1f, 0f, 0f)
+        val vw = (right - left).toFloat(); val vh = (bottom - top).toFloat()
+        val s = minOf(w / vw, h / vh)
+        return Triple(s, (w - vw * s) / 2f - left * s, (h - vh * s) / 2f - top * s)
+    }
+
+    companion object {
+        /** From the video's rectangle in the window and the WebView's place in it (both window pixels). */
+        fun of(spec: PipSpec, viewX: Int, viewY: Int, viewW: Int, viewH: Int): PipFrame =
+            PipFrame(viewW, viewH,
+                (spec.rectLeft - viewX).coerceIn(0, viewW), (spec.rectTop - viewY).coerceIn(0, viewH),
+                (spec.rectRight - viewX).coerceIn(0, viewW), (spec.rectBottom - viewY).coerceIn(0, viewH))
+    }
+}
+
 data class PipSpec(
     val tabId: Long, val aspectW: Int, val aspectH: Int, val playing: Boolean,
     val rectLeft: Int, val rectTop: Int, val rectRight: Int, val rectBottom: Int,

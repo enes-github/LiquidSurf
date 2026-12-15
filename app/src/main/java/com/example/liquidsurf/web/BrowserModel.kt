@@ -881,7 +881,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         restoredShot = null; restoring = false
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
-        if (UserScripts.isScriptUrl(target) && WebHostBridge.offerInstall != null) { WebHostBridge.offerInstall?.invoke(target); return }
+        if (UserScripts.isScriptUrl(target)) {
+            WebHostBridge.offerInstall?.invoke(target) ?: run { WebHostBridge.pendingInstall = target }
+            return
+        }
         if (!isWebUrl(target) && !target.startsWith("about:")) {
             // mailto:, tel: … go to the app that handles them, as a tapped link would (never while locked here).
             if (WebPrefs.externalApps && !lockedHere) openExternally(webView.context, target)

@@ -44,7 +44,7 @@ object MediaInfos {
     const val READ = "(function(){var o={};try{var md=navigator.mediaSession&&navigator.mediaSession.metadata;" +
         "if(md){o.t=md.title||'';o.a=md.artist||'';o.al=md.album||'';o.art=(md.artwork||[]).map(function(x){return {s:x.src,z:x.sizes||''};});}" +
         "var M=[].slice.call(document.querySelectorAll('video,audio'));var main=null,best=-1;" +
-        "M.forEach(function(m){var a=(m.videoWidth||0)*(m.videoHeight||0);var s=(!m.paused&&!m.ended?1e9:0)+(m.played&&m.played.length?1e8:0)+a;if(m.duration>0&&s>best){best=s;main=m;}});" +
+        "M.forEach(function(m){var a=(m.videoWidth||0)*(m.videoHeight||0);var s=(!m.muted&&m.volume>0?4e9:0)+(!m.paused&&!m.ended?2e9:0)+(m.played&&m.played.length?1e9:0)+a;if(m.duration>0&&s>best){best=s;main=m;}});" +
         "if(main){o.mt=main.title||main.getAttribute('aria-label')||'';o.p=!main.paused&&!main.ended;o.pos=main.currentTime||0;o.d=isFinite(main.duration)?main.duration:0;o.poster=main.poster||'';}" +
         "var meta=function(k){var e=document.querySelector('meta[property=\"'+k+'\"],meta[name=\"'+k+'\"]');return e?e.content||'':'';};" +
         "o.og=meta('og:title');o.ogi=meta('og:image');o.site=meta('og:site_name');o.dt=document.title||'';o.host=location.hostname;" +
@@ -106,7 +106,7 @@ object MediaInfos {
         return "(function(){try{var H=window.__lsMsH||{};var f=H['$a'];" +
             "if(f){f({action:'$a',seekTime:$t,seekOffset:10});return;}" +
             "var M=[].slice.call(document.querySelectorAll('video,audio'));var main=null,best=-1;" +
-            "M.forEach(function(m){var s=(!m.paused&&!m.ended?1e9:0)+(m.played&&m.played.length?1e8:0)+(m.videoWidth||0)*(m.videoHeight||0);if(m.duration>0&&s>best){best=s;main=m;}});" +
+            "M.forEach(function(m){var s=(!m.muted&&m.volume>0?4e9:0)+(!m.paused&&!m.ended?2e9:0)+(m.played&&m.played.length?1e9:0)+(m.videoWidth||0)*(m.videoHeight||0);if(m.duration>0&&s>best){best=s;main=m;}});" +
             "$fallback}catch(e){}})()"
     }
 }
