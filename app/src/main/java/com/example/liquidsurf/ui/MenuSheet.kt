@@ -322,6 +322,12 @@ internal fun MenuSheet(
             MenuRow("Send to My Devices", Icons.Rounded.Devices, enabled = hasPage && tab?.incognito == false) {
                 onDismiss(); tab?.let { LocalSyncSend(sync, it) }
             }
+            MenuRow("Lock to This Tab", Icons.Rounded.Lock, enabled = hasPage) {
+                onDismiss()
+                tab?.let { t ->
+                    Confirm.ask("Lock to This Tab?", "Only this page works, with Back and Forward: no other tabs, menu or settings, and links stay here. Hold the bar and use your fingerprint or screen lock to unlock.", "Lock") { model.lockTo(t) }
+                }
+            }
             MenuRow("Add to Home Screen", Icons.Rounded.AddToHomeScreen, enabled = hasPage) {
                 onDismiss(); tab?.let { addToHomeScreen(context, it.url, it.title, it.favicon) }
             }

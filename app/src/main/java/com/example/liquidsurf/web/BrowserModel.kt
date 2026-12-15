@@ -135,6 +135,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** Called when the page opens a new window (target=_blank / window.open). Set by the model. */
     var onOpenWindow: ((android.os.Message, Boolean) -> Unit)? = null
+
+    /** "Lock to This Tab": links stay in this tab, nothing opens another tab or another app. */
+    @Volatile var lockedHere = false
     /** For a pop-up waiting to be judged: called with the first address it wants. Returns true to drop it. */
     var judgePopup: ((String) -> Boolean)? = null
     /** An address that tried to take over this page and was stopped. */
@@ -335,6 +338,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         desktopState = DesktopMode.State(mobileUa)
         applyPrefs()
         BlobDownload.prepare(webView)
+        PageCleaner.prepare(webView)
         // The browser's own password manager listens for sign-in forms (never in private tabs). The engine tells
         // which frame and origin each message comes from; without this listener (an old System WebView) it stays off.
         if (!incognito) runCatching {
@@ -374,7 +378,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     if (up != request.url.toString()) { afterCallback { view.loadUrl(up) }; return true }
                 }
                 if (scheme != "http" && scheme != "https") {
-                    if (WebPrefs.externalApps && request.isForMainFrame) openExternally(view.context, request.url.toString())
+                    if (WebPrefs.externalApps && request.isForMainFrame && !lockedHere) openExternally(view.context, request.url.toString())
                     return true
                 }
                 return false
@@ -525,6 +529,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             ): Boolean {
                 // Windows opened without a tap are always pop-ups.
                 if (WebPrefs.blockPopups && !isUserGesture) return false
+                // Locked to this tab: a link meant for a new tab opens here instead; anything else stays shut.
+                if (lockedHere) {
+                    val link = view.hitTestResult.extra?.takeIf { isWebUrl(it) }
+                    if (link != null && isUserGesture) view.post { view.loadUrl(link) }
+                    return false
+                }
                 val handler = onOpenWindow ?: return false
                 val onLink = view.hitTestResult.type.let {
                     it == WebView.HitTestResult.SRC_ANCHOR_TYPE || it == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
@@ -826,8 +836,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         if (url.isBlank()) cameFromHome = true
         val target = normalizeToUrl(raw)
         if (!isWebUrl(target) && !target.startsWith("about:")) {
-            // mailto:, tel: … go to the app that handles them, as a tapped link would.
-            if (WebPrefs.externalApps) openExternally(webView.context, target)
+            // mailto:, tel: … go to the app that handles them, as a tapped link would (never while locked here).
+            if (WebPrefs.externalApps && !lockedHere) openExternally(webView.context, target)
             return
         }
         Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
@@ -1157,6 +1167,29 @@ class BrowserModel(
     /** Saves the tab order (after a drag that moved tabs without saving each step). */
     fun saveOrder() = persist()
 
+    /** The tab the browser is locked to ("Lock to This Tab"), or null. */
+    var lockedId by mutableStateOf<Long?>(null)
+        private set
+    val locked: Boolean get() = lockedId != null
+    /** Told the locked tab's lasting id (null when unlocked), to keep the lock across a restart. */
+    var onLockChange: ((String?) -> Unit)? = null
+
+    fun lockTo(tab: BrowserTab) {
+        if (tab !in tabs) return
+        if (tab.shareId == null && !tab.incognito) tab.shareId = java.util.UUID.randomUUID().toString().replace("-", "")
+        lockedId = tab.id
+        tabs.forEach { it.lockedHere = it === tab }
+        if (current !== tab) selectTab(tab)
+        persist()
+        onLockChange?.invoke(if (tab.incognito) null else tab.shareId)
+    }
+
+    fun unlockTab() {
+        lockedId = null
+        tabs.forEach { it.lockedHere = false }
+        onLockChange?.invoke(null)
+    }
+
     fun togglePin(tab: BrowserTab) { tab.pinned = !tab.pinned; if (tab.pinned) com.example.liquidsurf.data.Usage.feature("pin"); persist() }
 
     fun setGroupColor(groupId: Long, colorIndex: Int) { groups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex; persist() }
@@ -1419,7 +1452,7 @@ class BrowserModel(
 
     fun closeTab(tab: BrowserTab) {
         val idx = tabs.indexOf(tab)
-        if (idx < 0) return
+        if (idx < 0 || tab.id == lockedId) return
         finalizeClose()                 // commit any earlier pending close first
         val front = current
         val group = groupOf(tab)

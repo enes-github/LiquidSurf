@@ -32,6 +32,7 @@ class BrowserStore(context: Context) {
     init {
         com.example.liquidsurf.web.PrivateProfile.user = if (profile.isEmpty()) null else "user-$profile"
         com.example.liquidsurf.web.SitePrefs.init(prefs)
+        com.example.liquidsurf.web.HiddenItems.init(prefs)
         Thread { com.example.liquidsurf.web.AdBlock.init(context.applicationContext) }.apply { isDaemon = true }.start()
     }
 }
@@ -88,6 +89,7 @@ private val SYNCED = setOf(
     "httpsOnly",
     "externalApps",
     "globalPrivacyControl",
+    "blockCookieBanners",
     "saveHistory",
     "desktopByDefault",
     "openInBackground",
@@ -222,6 +224,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var httpsOnly by mutableStateOf(prefs.getBoolean("httpsOnly", false)); private set
     var externalApps by mutableStateOf(prefs.getBoolean("externalApps", true)); private set
     var globalPrivacyControl by mutableStateOf(prefs.getBoolean("globalPrivacyControl", false)); private set
+    /** Answer cookie consent pop-ups with "reject" (or hide them) on every site not allowed in its site panel. */
+    var blockCookieBanners by mutableStateOf(prefs.getBoolean("blockCookieBanners", true)); private set
     var saveHistory by mutableStateOf(prefs.getBoolean("saveHistory", true)); private set
     /** Set tabs aside after this many days unused; 0 never. */
     var oldTabsDays by mutableStateOf(prefs.getInt("oldTabsDays", 0)); private set
@@ -369,6 +373,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         httpsOnly = prefs.getBoolean("httpsOnly", false)
         externalApps = prefs.getBoolean("externalApps", true)
         globalPrivacyControl = prefs.getBoolean("globalPrivacyControl", false)
+        blockCookieBanners = prefs.getBoolean("blockCookieBanners", true)
         saveHistory = prefs.getBoolean("saveHistory", true)
         desktopByDefault = prefs.getBoolean("desktopByDefault", false)
         openInBackground = prefs.getBoolean("openInBackground", false)
@@ -509,6 +514,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateHttpsOnly(v: Boolean) { httpsOnly = v; putBool("httpsOnly", v) }
     fun updateExternalApps(v: Boolean) { externalApps = v; putBool("externalApps", v) }
     fun updateGlobalPrivacyControl(v: Boolean) { globalPrivacyControl = v; putBool("globalPrivacyControl", v) }
+    fun updateBlockCookieBanners(v: Boolean) { blockCookieBanners = v; putBool("blockCookieBanners", v) }
     fun updateSaveHistory(v: Boolean) { saveHistory = v; putBool("saveHistory", v) }
     fun updateDesktopByDefault(v: Boolean) { desktopByDefault = v; putBool("desktopByDefault", v) }
     fun updateOpenInBackground(v: Boolean) { openInBackground = v; putBool("openInBackground", v) }

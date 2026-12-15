@@ -109,6 +109,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +222,18 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var findOpen by remember { mutableStateOf(false) }
     // The site panel ("aA"): everything about the site in front, from its icon in the address bar.
     var sitePanelOpen by remember { mutableStateOf(false) }
+    // Hide Items: tapping things on the page hides them (the bar steps aside for the picker's own bar).
+    var hidingOn by remember { mutableStateOf(false) }
+    // Lock to This Tab: kept across a restart (by the tab's lasting id); only that page, Back and Forward meanwhile.
+    val lockContext = androidx.compose.ui.platform.LocalContext.current
+    val lockPrefs = remember { lockContext.getSharedPreferences("tab_lock", android.content.Context.MODE_PRIVATE) }
+    LaunchedEffect(Unit) {
+        model.onLockChange = { id -> lockPrefs.edit().putString("share", id).apply() }
+        val saved = lockPrefs.getString("share", null) ?: return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { model.tabs.size }.first { it > 0 }
+        val t = model.tabs.firstOrNull { it.shareId == saved }
+        if (t != null) model.lockTo(t) else lockPrefs.edit().remove("share").apply()
+    }
     // Swipe up on the address bar: the page shrinks towards the tab switcher with the finger.
     val reveal = remember { TabsReveal() }
     // Where each card's picture is in the tab view (read live, so a reorder or a scroll is followed), and how far
@@ -301,6 +314,16 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val downloadsBack = PredictiveBack(downloadsOpen) { downloadsOpen = false }
     val switcherBack = PredictiveBack(model.switcherOpen) { model.switcherOpen = false }
     val overlayActive = omniOpen || menuOpen || settingsOpen || linkUrl != null || sitePrompt != null || siteSettingsOpen || recentOpen
+    // Locked to a tab: nothing else opens (tabs, menu, settings, history, typing an address), and the tab in front
+    // stays the locked one whatever tries to change it.
+    LaunchedEffect(model.locked, model.current?.id, model.switcherOpen, omniOpen, menuOpen, settingsOpen, libraryOpen, downloadsOpen, sitePanelOpen, siteSettingsOpen, recentOpen) {
+        if (!model.locked) return@LaunchedEffect
+        val t = model.tabs.firstOrNull { it.id == model.lockedId }
+        if (t == null) { model.unlockTab(); return@LaunchedEffect }
+        if (model.current !== t) model.selectTab(t)
+        model.switcherOpen = false; omniOpen = false; menuOpen = false; settingsOpen = false; libraryOpen = false
+        downloadsOpen = false; sitePanelOpen = false; siteSettingsOpen = false; recentOpen = false; findOpen = false; hidingOn = false
+    }
 
     fun openUrl(u: String) {
         (model.current ?: model.newTab()).load(u)
@@ -853,7 +876,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             )
 
             // Bottom Safari-style chrome (hidden while the find bar is up).
-            if (tab != null && !findOpen) {
+            if (tab != null && model.locked) {
+                LockedBar(tab, backdrop, Modifier.align(Alignment.BottomCenter)) {
+                    com.example.liquidsurf.web.WebHostBridge.authenticate?.invoke { ok -> if (ok) model.unlockTab() } ?: model.unlockTab()
+                }
+            }
+            if (tab != null && !findOpen && !hidingOn && !model.locked) {
                 // The bar as one piece at the bottom, or (address bar on top) a top part and the buttons at the bottom.
                 @Composable
                 fun chromePart(part: BarPart, partModifier: Modifier) = BottomChrome(
@@ -937,6 +965,10 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                 // (The Start Page has no separate search bar any more: its bar is the same one-line bar, above.)
             }
 
+            // Hide Items: the picker's own bar at the bottom while you tap things on the page.
+            if (tab != null && hidingOn) {
+                HideItemsBar(tab, backdrop, Modifier.align(Alignment.BottomCenter)) { hidingOn = false }
+            }
             // Find-on-page bar, at the top.
             if (tab != null && findOpen) {
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
@@ -978,6 +1010,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                     onFind = { findOpen = true },
                     onSiteSettings = { sitePanelOpen = false; siteSettingsOpen = true },
                     onDismiss = { sitePanelOpen = false },
+                    onHideItems = { hidingOn = true },
                 )
             }
         }
@@ -1406,6 +1439,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     // Editing the Start Page favorites (or its dialog): Back leaves that first.
     val homeEditing by remember { androidx.compose.runtime.derivedStateOf { feed.editing } }
     BackHandler(enabled = homeEditing && tab?.isBlank == true && !feedOpen && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { feed.editBackRequest++ }
+    // Locked to a tab: Back only goes back in the page; it never leaves it.
+    BackHandler(enabled = model.locked) { model.current?.takeIf { it.webView.canGoBack() }?.webView?.goBack() }
     // First launch (and "Welcome Tour" in Settings → Help): a walkthrough of the app and its gestures.
     if (!store.settings.onboarded) WelcomeTour { store.settings.updateOnboarded(true) }
 }

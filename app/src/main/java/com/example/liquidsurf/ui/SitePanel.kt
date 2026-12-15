@@ -80,6 +80,8 @@ fun SitePanel(
     onFind: () -> Unit,
     onSiteSettings: () -> Unit,
     onDismiss: () -> Unit,
+    /** "Hide Items": tap things on the page to hide them (remembered for the site). */
+    onHideItems: () -> Unit = {},
 ) {
     val c = AppTheme.colors
     val st = LocalStore.current.settings
@@ -177,6 +179,43 @@ fun SitePanel(
                 }
                 PanelTile("Translate", Icons.Rounded.Translate, false, Modifier.weight(1f)) { onDismiss(); translatePage(tab, st.translateLang) }
                 PanelTile("Find", Icons.Rounded.FindInPage, false, Modifier.weight(1f)) { onDismiss(); onFind() }
+            }
+            // Hide items on this site, and its cookie banners.
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill)) {
+                var hidden by remember(host) { mutableIntStateOf(com.example.liquidsurf.web.HiddenItems.count(host)) }
+                PanelRow("Hide Items", if (hidden > 0) I18n.fmt("{n} hidden", lang, "n" to hidden) else "") { onDismiss(); onHideItems() }
+                if (hidden > 0) {
+                    RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            Confirm.ask(I18n.tr("Show Hidden Items?", lang), I18n.fmt("The {n} things you hid on {site} come back.", lang, "n" to hidden, "site" to host), "Show") {
+                                com.example.liquidsurf.web.HiddenItems.clear(host); hidden = 0
+                                com.example.liquidsurf.web.PageCleaner.refresh(); tab.webView.reload()
+                            }
+                        }.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) { Text("Show Hidden Items", style = AppTheme.type.callout, color = c.accent) }
+                }
+                if (st.blockCookieBanners) {
+                    RowDivider()
+                    var banners by remember(host) { mutableStateOf(SitePrefs.get(host, SitePrefs.BANNERS) != SitePrefs.ON) }
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Block Cookie Banners", style = AppTheme.type.callout, color = c.label)
+                            Text(if (banners) "Rejected or hidden for you" else "This site shows its own", style = AppTheme.type.caption, color = c.secondaryLabel)
+                        }
+                        Switch(
+                            checked = banners,
+                            onCheckedChange = { on ->
+                                banners = on
+                                SitePrefs.set(host, SitePrefs.BANNERS, if (on) SitePrefs.ASK else SitePrefs.ON)
+                                com.example.liquidsurf.web.PageCleaner.refresh(); tab.webView.reload()
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = c.accent,
+                                uncheckedThumbColor = Color.White, uncheckedTrackColor = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), uncheckedBorderColor = Color.Transparent),
+                        )
+                    }
+                }
             }
             // Permissions, pop-ups, stored data: the site's settings.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.fill)) {

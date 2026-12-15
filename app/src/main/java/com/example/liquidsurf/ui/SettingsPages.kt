@@ -226,6 +226,8 @@ internal fun ColumnScope.PrivacyPage(model: BrowserModel, onClear: () -> Unit) {
         ToggleRow("Send “Do Not Track”", "Ask sites not to track you", st.doNotTrack) { st.updateDoNotTrack(it); apply() }
         RowDivider()
         ToggleRow("Global Privacy Control", "Tell sites not to sell or share your data", st.globalPrivacyControl) { st.updateGlobalPrivacyControl(it); apply() }
+        RowDivider()
+        ToggleRow("Block Cookie Banners", "Reject cookie pop-ups for you where the site allows, or hide them", st.blockCookieBanners) { st.updateBlockCookieBanners(it); apply() }
     }
     GroupLabel("Usage")
     val context = androidx.compose.ui.platform.LocalContext.current
