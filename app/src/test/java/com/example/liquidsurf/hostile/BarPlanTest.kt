@@ -149,7 +149,7 @@ class BarPlanTest {
         for (p in all) for (home in listOf(false, true)) assertTrue("$p $home", p.bottomRoom(home) >= 0f)
         assertEquals(0f, BarPlan(top = true).bottomRoom(home = true))          // floating buttons slide away on the Start Page
         assertTrue(BarPlan(tabBar = true).bottomRoom(false) > BarPlan().bottomRoom(false))
-        assertEquals(BarPlan().bottomRoom(true) + 40f, BarPlan(tabBar = true).bottomRoom(true))   // the tab bar shows on the Start Page too
+        assertEquals(BarPlan().bottomRoom(true), BarPlan(tabBar = true).bottomRoom(true))   // floating: no tab row on the Start Page (owner, Next-6)
         assertTrue(BarPlan(docked = true, tabBar = true).bottomRoom(true) > BarPlan(docked = true).bottomRoom(true))
     }
 

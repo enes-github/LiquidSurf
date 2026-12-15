@@ -68,3 +68,32 @@ class BarRulesTest {
             assertTrue(place(r).room >= 0f)
     }
 }
+
+/** Next-6: the tab row on the Start Page (floating: gone; docked: kept), always moving smoothly. */
+class TabRowTest {
+    private fun t(f: Float, h: Float, d: Float) = com.example.liquidsurf.ui.tabsShown(f, h, d)
+
+    @Test fun floating_start_page_has_no_tab_row() {
+        assertEquals(0f, t(0f, 1f, 0f), 0f); assertEquals(0f, t(1f, 1f, 0f), 0f)
+        assertEquals(1f, t(0f, 0f, 0f), 0f)            // a site, open bar
+        assertEquals(0f, t(1f, 0f, 0f), 0f)            // a site, folded bar
+    }
+
+    @Test fun docked_always_has_it() {
+        for (f in listOf(0f, 0.5f, 1f)) for (h in listOf(0f, 0.5f, 1f)) assertEquals(1f, t(f, h, 1f), 1e-6f)
+    }
+
+    @Test fun every_path_is_continuous() {
+        // Sweeping any one value in small steps never jumps (page ↔ Start Page, folding, switching looks).
+        val steps = 200
+        for (a in listOf(0f, 0.3f, 1f)) for (b in listOf(0f, 0.7f, 1f)) {
+            var last = t(0f, a, b)
+            for (i in 1..steps) { val v = t(i / steps.toFloat(), a, b); assertTrue(kotlin.math.abs(v - last) <= 2.5f / steps); last = v }
+            last = t(a, 0f, b)
+            for (i in 1..steps) { val v = t(a, i / steps.toFloat(), b); assertTrue(kotlin.math.abs(v - last) <= 2.5f / steps); last = v }
+            last = t(a, b, 0f)
+            for (i in 1..steps) { val v = t(a, b, i / steps.toFloat()); assertTrue(kotlin.math.abs(v - last) <= 2.5f / steps); last = v }
+        }
+        for (f in listOf(-1f, 2f)) assertTrue(t(f, f, f) in 0f..1f)
+    }
+}

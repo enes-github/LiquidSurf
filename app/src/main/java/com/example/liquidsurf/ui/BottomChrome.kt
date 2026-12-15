@@ -268,8 +268,11 @@ internal fun BottomChrome(
     // Rows fold with the bar's form; docked, nothing folds: the whole bar slides off screen instead (but it stays
     // on the Start Page), and the buttons on their own (address bar on top) slide away when the bar folds.
     val expand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded } }
-    // The tab bar stays on the Start Page too (its one-line bar is folded, but the tabs are wanted there).
-    val tabsExpand = remember(formNow, docked) { derivedStateOf { if (docked) 1f else 1f - formNow.value.folded * (1f - formNow.value.home) } }
+    // Floating, the Start Page keeps its one-line bar: the tab row folds away with the bar's form (and grows back on
+    // a site); docked, the tab row stays on the Start Page. Switching the look eases between the two.
+    val dockedK by androidx.compose.animation.core.animateFloatAsState(if (docked) 1f else 0f,
+        spring(dampingRatio = 0.86f, stiffness = 380f), label = "tabsDocked")
+    val tabsExpand = remember(formNow) { derivedStateOf { tabsShown(formNow.value.folded, formNow.value.home, dockedK) } }
     val slide = remember(formNow, docked, part) {
         derivedStateOf {
             val f = formNow.value

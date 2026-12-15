@@ -79,7 +79,7 @@ data class BarPlan(
         return when {
             top -> if (docked) 68f else if (home) 0f else 90f
             docked -> 112f + tabs
-            home -> 78f + tabs
+            home -> 78f             // floating: no tab row on the Start Page
             else -> 126f + tabs
         }
     }
@@ -168,3 +168,13 @@ fun canSlideHide(docked: Boolean, home: Boolean, locked: Boolean, find: Boolean,
 /** The bar is really hidden (and only then the handle pill shows): asked for, and hiding is possible on this page. */
 fun barHidden(requested: Boolean, docked: Boolean, home: Boolean, locked: Boolean, find: Boolean): Boolean =
     requested && canSlideHide(docked, home, locked, find, setting = true)
+
+/**
+ * How open the tab row is (0..1): floating, it folds with the bar ([folded]) and is gone on the Start Page ([home]);
+ * docked ([docked] = 1) it is always there. All three are animated values, so the row grows and shrinks smoothly.
+ */
+fun tabsShown(folded: Float, home: Float, docked: Float): Float {
+    val h = home.coerceIn(0f, 1f); val f = folded.coerceIn(0f, 1f); val d = docked.coerceIn(0f, 1f)
+    val floating = (1f - f * (1f - h)) * (1f - h)
+    return floating + (1f - floating) * d
+}
