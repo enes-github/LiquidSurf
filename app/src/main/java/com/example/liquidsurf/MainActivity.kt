@@ -468,6 +468,7 @@ class MainActivity : ComponentActivity() {
             store.library.clearHistory()
             store.session.save(emptyList(), 0)
             com.example.liquidsurf.web.TabPreviews.clear(applicationContext)
+            com.example.liquidsurf.web.TabTrails.clear(applicationContext)
             com.example.liquidsurf.web.PrivateProfile.clearUserData()
         }
     }

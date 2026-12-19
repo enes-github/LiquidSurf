@@ -50,6 +50,7 @@ object Profiles {
         save(context, list(context).filterNot { it.id == id })
         context.deleteSharedPreferences(file(id))
         runCatching { HistoryDb.of(context, database(id)).replace(emptyList(), wait = true) }
+        com.example.liquidsurf.web.TabTrails.clear(context, id)
         // Its sign-ins: the web engine's profile can only be removed before it is used, so at next start.
         val gone = main(context).getStringSet("profiles_gone", emptySet()).orEmpty()
         main(context).edit().putStringSet("profiles_gone", gone + id).apply()

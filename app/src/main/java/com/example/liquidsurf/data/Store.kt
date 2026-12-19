@@ -958,7 +958,9 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
 // ------------------------------------------------------------------- session
 
 /** A tab as persisted between launches (just enough to reopen it). */
-data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false, val shareId: String? = null, val leftGroup: String? = null, val used: Long = 0L)
+data class SavedTab(val url: String, val title: String, val groupId: Long? = null, val pinned: Boolean = false, val shareId: String? = null, val leftGroup: String? = null, val used: Long = 0L,
+    /** Its saved history (see TabTrails), whether Back ends at the Start Page, and the tab it was opened from. */
+    val trail: String? = null, val fromHome: Boolean = false, val opener: String? = null)
 data class SavedGroup(val id: Long, val name: String, val colorIndex: Int, val pinned: Boolean, val shareId: String? = null, val open: Boolean = true)
 
 /** Remembers the open tabs and which one was in front, so a cold start reopens them. */
@@ -969,7 +971,8 @@ class Session(private val prefs: SharedPreferences) {
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
                 SavedTab(o.getString("u"), o.optString("t"), o.optLong("g", -1L).takeIf { id -> id >= 0 }, o.optBoolean("p"),
-                    o.optString("s").ifEmpty { null }, o.optString("lg").ifEmpty { null }, o.optLong("a"))
+                    o.optString("s").ifEmpty { null }, o.optString("lg").ifEmpty { null }, o.optLong("a"),
+                    o.optString("k").ifEmpty { null }, o.optBoolean("h"), o.optString("o").ifEmpty { null })
             }
         }.getOrDefault(emptyList())
         return list to prefs.getInt("session_index", 0)
@@ -1003,7 +1006,8 @@ class Session(private val prefs: SharedPreferences) {
 
     fun save(tabs: List<SavedTab>, index: Int) {
         val arr = JSONArray()
-        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("g", it.groupId ?: -1L).put("p", it.pinned).put("s", it.shareId).put("lg", it.leftGroup).put("a", it.used)) }
+        tabs.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("g", it.groupId ?: -1L).put("p", it.pinned).put("s", it.shareId).put("lg", it.leftGroup).put("a", it.used)
+            .put("k", it.trail).put("h", it.fromHome).put("o", it.opener)) }
         prefs.edit().putString("session_tabs", arr.toString()).putInt("session_index", index).apply()
     }
 }

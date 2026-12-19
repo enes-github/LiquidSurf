@@ -136,6 +136,8 @@ internal fun WhatsNewDialog(onClose: () -> Unit) {
                     "Tap a link to YouTube, Maps or any site whose app you have, and LiquidSurf asks whether to open it there. It can remember your answer for each app; change it under Settings → Tabs & Links.")
                 NewsText("A bar that stays folded",
                     "With Expand Only When Tapped, scrolling up no longer opens the folded bar. Turn it on under Settings → Toolbar & Gestures.")
+                NewsText("Back still works after closing the app",
+                    "Each tab keeps the pages behind it, so you can go back where you left off after closing and reopening LiquidSurf. Kept on this phone only, never for private tabs, and gone when you clear your history.")
                 NewsText("Back goes back from both edges",
                     "Swiping in from the right edge could send you forward again. It now always goes back; Right Edge Goes Forward in Settings brings the old way back.")
                 NewsText("Drawing and downloads fixed",

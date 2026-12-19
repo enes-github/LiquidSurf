@@ -214,6 +214,41 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     // Redirect traps: pages that moved on by themselves, which Back must step over.
     private val bouncers = HashSet<String>()
+
+    /** Names this tab's saved history (see TabTrails); the same after a restart. */
+    var trailId: String = java.util.UUID.randomUUID().toString().replace("-", "")
+    /** The profile whose tab this is. Set by the model. */
+    internal var trailSpace = ""
+    /** The tab's history changed and has settled: the model saves it. */
+    var onTrailChanged: (() -> Unit)? = null
+    private val trailSettled = Runnable { if (!destroyed) onTrailChanged?.invoke() }
+    private fun trailMoved() { mainHandler.removeCallbacks(trailSettled); mainHandler.postDelayed(trailSettled, 1200) }
+
+    /** This tab's history as the engine has it now; null when there is none to keep. */
+    internal fun readTrail(): TabTrail? {
+        if (!live || destroyed || incognito || url.isBlank() || pendingUrl != null) return null
+        return runCatching {
+            val b = android.os.Bundle()
+            val list = webView.saveState(b) ?: return null
+            val urls = (0 until list.size).mapTo(HashSet()) { list.getItemAtIndex(it).url.orEmpty() }
+            TabTrail.of(b, bouncers.filter { it in urls })
+        }.getOrNull()
+    }
+
+    /** Saves the tab's history on this phone. Never for private tabs, nor with browsing history switched off. */
+    internal fun keepTrail() {
+        if (!WebPrefs.saveHistory) return
+        TabTrails.save(appContext, trailSpace, trailId, readTrail() ?: return)
+    }
+
+    /** Forgets the pages behind and ahead of the one shown. */
+    internal fun forgetTrail() {
+        if (!live) return
+        webView.clearHistory()
+        HistoryShots.forget(id)
+        refreshNav()
+    }
+
     private var startedUrl: String? = null
     private var startedAt = 0L
     internal var touchedAt = 0L
@@ -563,6 +598,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 val up = upgraded
                 if (request.isForMainFrame && up != null && request.url.toString() == up.first && error.errorCode != ERROR_HOST_LOOKUP) {
                     offerInsecure(up.second)
+                } else if (request.isForMainFrame && restoring && error.description?.contains("CACHE_MISS") == true) {
+                    // A reopened page that was the answer to a form, no longer kept: opened as a plain page, never sent again.
+                    val again = request.url.toString()
+                    afterCallback { loadInternal(again) }
                 } else if (request.isForMainFrame && request.url.scheme?.startsWith("http") == true) {
                     loadError = error.description?.toString()?.removePrefix("net::").orEmpty()
                     if (!incognito) com.example.liquidsurf.data.Usage.add("load_error")
@@ -626,6 +665,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
             override fun onPageCommitVisible(view: WebView, u: String?) {
                 commits++
                 tappedNavigation = false
+                // Reloading keeps the place on the page, and never sends a form again (the engine asks; the answer is no).
+                if (refreshOnceShown) { refreshOnceShown = false; if (restoring && loadError == null) afterCallback { view.reload() } }
                 // Not when offline: then the remembered page stays up (the error screen is covered by it).
                 if (loadError == null) { restoring = false; dropRestoredShotWhenDrawn(view) }
                 if (u != "about:blank") pageShown(true)
@@ -644,6 +685,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 // Only real pages count (an about:blank entry from the Start Page is never a step back or forward).
                 refreshNav()
                 if (u != null && u != "about:blank" && !isReload) url = u
+                if (!isReload) trailMoved()
                 // Leaving a page: keep its picture for the back and forward swipe (in memory only).
                 if (u != null && !isReload) runCatching {
                     val idx = view.copyBackForwardList().currentIndex
@@ -1108,8 +1150,25 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         restoring = true
         val target = normalizeToUrl(p)
         Uri.parse(target).host?.let { pageHost = it; applySiteRules(it) }
+        // With the pages behind it, if they were kept; the engine then opens the one it was on by itself.
+        val trail = keptTrail ?: if (incognito) null else TabTrails.load(appContext, trailSpace, trailId)
+        keptTrail = null
+        if (trail != null) {
+            val list = runCatching { webView.restoreState(trail.bundle()) }.getOrNull()
+            if (list != null && list.size > 0) {
+                bouncers += trail.bouncers
+                refreshNav()
+                // The engine shows its kept copy of the page, however old.
+                if (list.currentItem?.url == p) { refreshOnceShown = trail.isOld(); return }
+                touchedAt = android.os.SystemClock.uptimeMillis()         // the page it was on is not a redirect
+            }
+        }
         loadInternal(target)
     }
+
+    /** The history of the tab this one replaces (its renderer died), taken over when it wakes. */
+    internal var keptTrail: TabTrail? = null
+    private var refreshOnceShown = false
 
     /**
      * The page at the screen's own pixel size (exactly the WebView's width x height), so the swipe
@@ -1281,6 +1340,9 @@ class BrowserModel(
     setAside: List<com.example.liquidsurf.data.SavedTab> = emptyList(),
     private val onPersistOlder: ((List<com.example.liquidsurf.data.SavedTab>) -> Unit)? = null,
 ) {
+    /** The profile these tabs belong to (the screen gets a new model when it changes). */
+    private val trailSpace = com.example.liquidsurf.data.Profiles.current(appContext)
+
     val older: SnapshotStateList<com.example.liquidsurf.data.SavedTab> = mutableStateListOf()
 
     fun openOlder(tab: com.example.liquidsurf.data.SavedTab) {
@@ -1557,6 +1619,8 @@ class BrowserModel(
             restored.forEach { saved ->
                 val tab = BrowserTab(ids.incrementAndGet(), appContext)
                 wire(tab)
+                saved.trail?.let { tab.trailId = it }
+                tab.cameFromHome = saved.fromHome
                 tab.prime(saved.url, saved.title)
                 tab.groupId = saved.groupId?.takeIf { id -> groups.any { it.id == id } }
                 tab.pinned = saved.pinned
@@ -1565,6 +1629,8 @@ class BrowserModel(
                 if (saved.used > 0) tab.used = saved.used
                 tabs.add(tab)
             }
+            // Back from a link's own tab returns to the tab it came from, also after a restart.
+            restored.forEachIndexed { i, saved -> saved.opener?.let { o -> tabs.firstOrNull { it.trailId == o && it !== tabs[i] }?.let { tabs[i].openerId = it.id } } }
             currentIndex = restoredIndex.coerceIn(0, tabs.lastIndex)
             current?.wake()
             prewarmNeighbours()
@@ -1585,11 +1651,15 @@ class BrowserModel(
         fresh.shareId = dead.shareId
         fresh.leftGroup = dead.leftGroup
         fresh.openerId = dead.openerId
+        fresh.cameFromHome = dead.cameFromHome
+        fresh.trailId = dead.trailId
+        tabs.forEach { if (it.openerId == dead.id) it.openerId = fresh.id }
         val address = dead.url
         val title = dead.title
+        fresh.keptTrail = dead.readTrail()
         tabs[i] = fresh
         dead.destroy()
-        if (address.isNotBlank()) { if (i == currentIndex) fresh.load(address) else fresh.prime(address, title) }
+        if (address.isNotBlank()) { fresh.prime(address, title); if (i == currentIndex) fresh.wake() }
         persist()
     }
 
@@ -1606,7 +1676,15 @@ class BrowserModel(
         persist()
     }
 
+    /** "Clear History": no tab can step back to what was cleared, now or after a restart. */
+    fun clearTrails() {
+        TabTrails.clear(appContext, trailSpace)
+        (tabs + listOfNotNull(lastClosed?.tab)).forEach { it.forgetTrail() }
+    }
+
     private fun wire(tab: BrowserTab) {
+        tab.trailSpace = trailSpace
+        tab.onTrailChanged = { if (tab in tabs) { tab.keepTrail(); persist() } }
         tab.offersApps = true
         tab.onRendererGone = { rebuild(tab) }
         tab.onBounced = { if (!tab.incognito) onBounce?.invoke(it) }
@@ -2025,6 +2103,8 @@ class BrowserModel(
     /** Keep the open pages' last look for the next launch. */
     fun savePreviews() {
         persist()
+        tabs.forEach { it.keepTrail() }
+        TabTrails.keepOnly(appContext, trailSpace, (tabs + listOfNotNull(lastClosed?.tab)).filter { !it.incognito && WebPrefs.saveHistory }.mapTo(HashSet()) { it.trailId })
         val open = tabs.filter { !it.incognito && it.url.isNotBlank() }.map { it.url to it.thumbnail } +
             (TabPreviews.START_KEY to TabPreviews.startShot)
         Thread { TabPreviews.save(appContext, open) }.start()
@@ -2043,7 +2123,8 @@ class BrowserModel(
     private fun persist() {
         endPrivateSession()
         val saved = tabs.filter { !it.incognito && it.url.isNotBlank() }
-            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId, it.leftGroup, it.used) }
+            .map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId, it.leftGroup, it.used,
+                it.trailId, it.cameFromHome, tabs.firstOrNull { o -> o.id == it.openerId && !o.incognito }?.trailId) }
         onPersistGroups?.invoke(groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId, it.barOpen) })
         // With a private or blank tab in front, the normal page you were on last is the one to reopen.
         val savedTabs = tabs.filter { !it.incognito && it.url.isNotBlank() }

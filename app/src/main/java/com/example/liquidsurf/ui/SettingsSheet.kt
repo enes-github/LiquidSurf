@@ -288,6 +288,7 @@ fun SettingsScreen(
                         // "This Phone": tell sync these were not deleted by you, so other devices keep them.
                         if (!everywhere) store.sync.keepOnAccount(store.library.history.filter { since <= 0L || it.time >= since })
                         store.library.clearHistory(since)
+                        model.clearTrails()
                     }
                     if (cache) model.clearCache()
                     clearOpen = false
