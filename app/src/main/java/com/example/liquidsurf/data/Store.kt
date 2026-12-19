@@ -71,6 +71,7 @@ private val SYNCED = setOf(
     "autoUpdateCheck",
     "autoMinimize",
     "barExpandOnTap",
+    "rightEdgeForward",
     "barCompact",
     "barSlimOnPinned",
     "barFloatingBack",
@@ -201,6 +202,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     /** The version whose "What's New" has been seen (this phone only, never synced). */
     var newsSeen by mutableStateOf(prefs.getString("newsSeen", "") ?: ""); private set
     /** The folded bar opens by a tap only, not by scrolling up. */
+    /** A swipe in from the right edge goes forward when there is a page ahead; off, both edges go back (as Android does). */
+    var rightEdgeForward by mutableStateOf(prefs.getBoolean("rightEdgeForward", false)); private set
     var barExpandOnTap by mutableStateOf(prefs.getBoolean("barExpandOnTap", false)); private set
     var autoMinimize by mutableStateOf(prefs.getBoolean("autoMinimize", true)); private set
     var barCompact by mutableStateOf(prefs.getBoolean("barCompact", false)); private set
@@ -414,6 +417,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         autoUpdateCheck = prefs.getBoolean("autoUpdateCheck", true)
         skippedUpdate = prefs.getString("skippedUpdate", "") ?: ""
         barExpandOnTap = prefs.getBoolean("barExpandOnTap", false)
+        rightEdgeForward = prefs.getBoolean("rightEdgeForward", false)
         autoMinimize = prefs.getBoolean("autoMinimize", true)
         barCompact = prefs.getBoolean("barCompact", false)
         barSlimOnPinned = prefs.getBoolean("barSlimOnPinned", true)
@@ -553,6 +557,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateAutoUpdateCheck(v: Boolean) { autoUpdateCheck = v; putBool("autoUpdateCheck", v) }
     fun updateNewsSeen(v: String) { newsSeen = v; prefs.edit().putString("newsSeen", v).apply() }
     fun updateSkippedUpdate(v: String) { skippedUpdate = v; prefs.edit().putString("skippedUpdate", v).apply() }
+    fun updateRightEdgeForward(v: Boolean) { rightEdgeForward = v; putBool("rightEdgeForward", v) }
     fun updateBarExpandOnTap(v: Boolean) { barExpandOnTap = v; putBool("barExpandOnTap", v) }
     fun updateAutoMinimize(v: Boolean) { autoMinimize = v; putBool("autoMinimize", v) }
     fun updateBarCompact(v: Boolean) { barCompact = v; putBool("barCompact", v) }

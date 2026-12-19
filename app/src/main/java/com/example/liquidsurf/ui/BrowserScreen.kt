@@ -1727,11 +1727,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     NavSwipeHandler(
         state = navSwipe,
         enabled = !overlayActive && !model.switcherOpen && !libraryOpen && !findOpen && !downloadsOpen && !model.locked &&
-            (!backLeavesApp || tab?.canGoForward == true),
+            (!backLeavesApp || (store.settings.rightEdgeForward && tab?.canGoForward == true)),
         plan = { fromRight ->
             val t = model.current
             if (t == null) com.example.liquidsurf.web.NavTarget.Leave
-            else t.navTarget(fromRight, t.openerId?.takeIf { id -> model.tabs.any { it.id == id } })
+            else t.navTarget(fromRight && store.settings.rightEdgeForward, t.openerId?.takeIf { id -> model.tabs.any { it.id == id } })
         },
         shotOf = { target -> model.current?.shotFor(target)?.asImageBitmap()
             ?: (target as? com.example.liquidsurf.web.NavTarget.Opener)?.let { o -> model.tabs.firstOrNull { it.id == o.tabId }?.pageShot?.asImageBitmap() } },

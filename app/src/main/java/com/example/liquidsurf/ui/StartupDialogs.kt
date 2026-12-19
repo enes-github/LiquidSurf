@@ -136,6 +136,8 @@ internal fun WhatsNewDialog(onClose: () -> Unit) {
                     "Tap a link to YouTube, Maps or any site whose app you have, and LiquidSurf asks whether to open it there. It can remember your answer for each app; change it under Settings → Tabs & Links.")
                 NewsText("A bar that stays folded",
                     "With Expand Only When Tapped, scrolling up no longer opens the folded bar. Turn it on under Settings → Toolbar & Gestures.")
+                NewsText("Back goes back from both edges",
+                    "Swiping in from the right edge could send you forward again. It now always goes back; Right Edge Goes Forward in Settings brings the old way back.")
                 NewsText("Drawing and downloads fixed",
                     "Drawing boards, maps and lists inside a page no longer get pulled into a refresh. Apps and other files keep their real name and type instead of arriving as .bin.")
                 Text("New in 2.0.2", style = AppTheme.type.title2, color = c.label, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))

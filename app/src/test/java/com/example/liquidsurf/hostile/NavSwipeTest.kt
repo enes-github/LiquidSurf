@@ -117,6 +117,7 @@ class MorphRingTest {
 }
 
 /** Next-8: about:blank entries (from the Start Page, Home, a new tab) are never a back or forward target. */
+@RunWith(RobolectricTestRunner::class)
 class HistoryTargetTest {
     private val none = { _: String -> false }
     private val bounce = { u: String -> u.contains("redirect") }
@@ -149,6 +150,19 @@ class HistoryTargetTest {
         assertEquals(-1, NavPlan.forwardIndex(t, 1))
         assertEquals(NavTarget.Page(0, "https://a.test/", false), NavPlan.target(t, 1, true, none, null, false, false))
         assertEquals(-1, NavPlan.forwardIndex(t, -1)); assertEquals(-1, NavPlan.forwardIndex(emptyList(), 0))
+    }
+
+    @Test fun right_edge_goes_back_unless_asked_for() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("edge", 0)
+        val s = com.example.liquidsurf.data.AppSettings(ctx)
+        assertTrue(!s.rightEdgeForward)
+        s.updateRightEdgeForward(true); assertTrue(com.example.liquidsurf.data.AppSettings(ctx).rightEdgeForward)
+        s.updateRightEdgeForward(false)
+        // Apps, updates, update page: back twice reaches the apps, never the update page again.
+        val h = listOf("https://m.test/apps", "https://m.test/apps/a", "https://m.test/apps/a/1")
+        val first = NavPlan.target(h, 2, false, none, null, false, false) as NavTarget.Page
+        assertEquals(1, first.index)
+        assertEquals(NavTarget.Page(0, h[0], false), NavPlan.target(h, first.index, false, none, null, false, false))
     }
 
     @Test fun on_the_start_page_back_reaches_the_page_before() {

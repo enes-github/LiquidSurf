@@ -40,7 +40,7 @@ val GestureTips = listOf(
     GestureTip(7, "Scroll to focus", "Scroll down and the toolbar tucks away so the page gets the room. Scroll back up, or reach the top, and it returns. Small movements leave it where it is."),
     GestureTip(8, "Swipe away the undo", "After closing a tab, swipe the Undo pill sideways to dismiss it. It follows your finger and gives up the undo."),
     GestureTip(9, "Hold reload", "Press and hold the reload button to reload the page ignoring the cache — handy when a page looks stale."),
-    GestureTip(10, "Swipe back", "Swipe in from the left edge to go back: the page you are going back to is already there under your finger. From the right edge you go forward. Let go early to cancel."),
+    GestureTip(10, "Swipe back", "Swipe in from either edge to go back: the page you are going back to is already there under your finger. Let go early to cancel."),
     GestureTip(9, "Hold Back or Forward", "Press and hold Back or Forward to see the pages before or after this one, and jump straight to any of them."),
     GestureTip(11, "Pull down to refresh", "At the very top of a page, pull down to reload it."),
     GestureTip(13, "Swipe up for your tabs", "Slide the address bar up (down when it is at the top): the page shrinks into its card under your finger and your other tabs come in. Let go early and it springs back."),

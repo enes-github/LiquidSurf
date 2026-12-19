@@ -512,6 +512,8 @@ internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
         if (onTop) ToggleRow("Swipe Down for Tabs", "Slide the address bar down to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
         else ToggleRow("Swipe Up for Tabs", "Slide the address bar up to see all your tabs", st.swipeUpTabs) { st.updateSwipeUpTabs(it) }
         RowDivider()
+        ToggleRow("Right Edge Goes Forward", "Swiping in from the right goes forward when there is a page ahead. Off: both edges go back", st.rightEdgeForward) { st.updateRightEdgeForward(it) }
+        RowDivider()
         ToggleRow("Pull Down to Refresh", "Reload by pulling from the top of a page", st.pullToRefresh) { st.updatePullToRefresh(it); syncWebPrefs(st) }
     }
 }
