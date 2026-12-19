@@ -105,7 +105,8 @@ internal fun JobBar(j: JobProgress, modifier: Modifier = Modifier, height: Dp = 
     val c = AppTheme.colors
     val lang = LocalLang.current
     val to = j.fraction
-    val shown by animateFloatAsState(to, if (Motion.enabled) tween(420, easing = FastOutSlowInEasing) else androidx.compose.animation.core.snap(), label = "jobBar")
+    // A spring keeps its speed when the target moves; a tween started again with every item and fell far behind the percentage.
+    val shown by animateFloatAsState(to, if (Motion.enabled) androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = 0.001f) else androidx.compose.animation.core.snap(), label = "jobBar")
     val fill = if (j.phase == JobPhase.FAILED) Red else c.accent
     val track = if (c.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val moving = j.unknown && Motion.enabled
