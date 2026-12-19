@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
@@ -268,16 +269,19 @@ internal fun AppDialog(
         val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         androidx.compose.runtime.SideEffect { window?.setDimAmount(0.32f) }
         Column(
-            Modifier.padding(horizontal = 30.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            Modifier.padding(horizontal = 30.dp, vertical = 16.dp).widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
                 .background(if (c.isDark) c.elevated else c.background)
                 .padding(20.dp),
         ) {
-            Text(title, style = AppTheme.type.title3, color = c.label)
-            if (message != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(message, style = AppTheme.type.footnote, color = c.secondaryLabel)
+            // Too long for the screen (a phone on its side, large text): the words scroll, the buttons stay in reach.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(title, style = AppTheme.type.title3, color = c.label)
+                if (message != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(message, style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+                Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
             }
-            Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
             Spacer(Modifier.height(18.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
         }
