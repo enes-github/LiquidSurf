@@ -84,6 +84,10 @@ class FakeAccountServer(private val page: Int = 1000) {
     var username = "alice"
     var failSyncWith: Int? = null
     val posted = ArrayList<JSONObject>()
+    /** Kept backups (server/backup.ts): when made -> the file. Newest 7. */
+    val backups = java.util.TreeMap<Long, ByteArray>()
+    private var clock = 1_000L
+    var backupFails: Int? = null
 
     @Synchronized fun put(kind: String, key: String, value: Any?, updatedAt: Long = System.currentTimeMillis(), deleted: Boolean = false) {
         val id = "$kind\n$key"
@@ -120,6 +124,23 @@ class FakeAccountServer(private val page: Int = 1000) {
                     .put("changes", JSONArray().also { a ->
                         out.forEach { a.put(JSONObject().put("kind", it.kind).put("key", it.key).put("value", it.value ?: JSONObject.NULL).put("updatedAt", it.updatedAt).put("deleted", it.deleted)) }
                     }))
+            }
+            path == "/backups" || path == "/backup" || path == "/backup/remove" -> {
+                if (r.headers["Authorization"] != "Bearer $token") return FakeNet.Response(401, JSONObject().put("error", "unauthorized"))
+                check("app=liquidsurf" in r.url.query.orEmpty()) { "without app= it would be LiquidTube's" }
+                backupFails?.let { return FakeNet.Response(it, JSONObject().put("error", "server")) }
+                when {
+                    path == "/backups" -> FakeNet.Response(200, JSONObject().put("backups", JSONArray().also { a -> backups.descendingMap().forEach { (at, b) -> a.put(JSONObject().put("at", at).put("size", b.size)) } }))
+                    path == "/backup/remove" -> { backups.remove(JSONObject(r.body).getLong("at")); FakeNet.Response(200, JSONObject().put("ok", true)) }
+                    r.method == "PUT" -> {
+                        if (runCatching { JSONObject(r.body).getString("app") }.getOrNull() != "LiquidSurf") return FakeNet.Response(400, JSONObject().put("error", "not_a_backup"))
+                        val at = ++clock
+                        backups[at] = r.body.toByteArray()
+                        while (backups.size > 7) backups.pollFirstEntry()
+                        FakeNet.Response(200, JSONObject().put("ok", true).put("at", at))
+                    }
+                    else -> backups[r.url.query.substringAfter("at=").toLongOrNull() ?: backups.lastKey()]?.let { FakeNet.Response(200, raw = it) } ?: FakeNet.Response(404, JSONObject().put("error", "no_backup"))
+                }
             }
             path.startsWith("/sessions") -> FakeNet.Response(200, JSONObject().put("sessions", JSONArray()))
             else -> FakeNet.Response(404, JSONObject().put("error", "not_found"))

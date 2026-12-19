@@ -51,6 +51,9 @@ class HistoryDb private constructor(context: Context, name: String) : SQLiteOpen
         return !wait || job.get()
     }
 
+    /** Returns once every write asked for so far has been made. */
+    fun settle() { queue.submit {}.get() }
+
     private fun insert(db: SQLiteDatabase, v: HistoryEntry) {
         db.insertOrThrow("visits", null, ContentValues().apply { put("url", v.url); put("title", v.title); put("time", v.time) })
     }

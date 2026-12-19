@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.liquidsurf.data.SyncManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 val LocalSync = compositionLocalOf<SyncController?> { null }
@@ -31,6 +33,24 @@ class SyncController(
         manager.localTabs = tabsProvider?.invoke() ?: emptyList()
         manager.localPage = pageProvider?.invoke()
         scope.launch { manager.run() }
+    }
+
+    /** Like [syncNow], but never dropped because a sync is already under way: the next one is this one. */
+    suspend fun syncSoon() {
+        if (!manager.enabled || com.example.liquidsurf.data.Profiles.current(context).isNotEmpty()) return
+        manager.localTabs = tabsProvider?.invoke() ?: emptyList()
+        manager.localPage = pageProvider?.invoke()
+        manager.runWhenFree()
+    }
+
+    /** With password sync on, a password saved, changed, deleted or imported here goes to the other devices right away. */
+    suspend fun followPasswords() {
+        com.example.liquidsurf.data.PasswordStore.edits.drop(1).collectLatest {
+            // A little later, so an import of a hundred logins is one sync.
+            kotlinx.coroutines.delay(1_500)
+            // On its own: the next password changed must not cut a sync off half way.
+            if (manager.vaultOn) scope.launch { syncSoon() }
+        }
     }
 
     /** The page waiting for a device to be picked. */

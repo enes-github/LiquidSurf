@@ -33,6 +33,10 @@ object VaultCrypto {
     const val WRAP_INFO = "liquidsurf-vault-wrap-v1"
     private const val REQUEST_MAC = "liquidsurf-pair-request"
     private const val REPLY_MAC = "liquidsurf-pair-reply"
+    const val AAD_RECOVERY = "liquidsurf-recovery-v1"
+    private const val RECOVERY_SALT = "liquidsurf-recovery"
+    private const val RECOVERY_INFO = "liquidsurf-recovery-wrap-v1"
+    const val RECOVERY_LENGTH = 24
     private const val CHECK = "liquidsurf-vault-check"
     /** No I, L, O or U: what people read out and type. */
     const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -80,10 +84,28 @@ object VaultCrypto {
     fun newCode(): String = buildString { repeat(16) { append(ALPHABET[random.nextInt(32)]) } }
 
     /** What was typed or scanned, made into a code; null when it can't be one. */
-    fun cleanCode(typed: String): String? {
-        val code = typed.uppercase().filter { it.isLetterOrDigit() }.replace('O', '0').replace('I', '1').replace('L', '1')
-        return code.takeIf { it.length == 16 && it.all { c -> c in ALPHABET } }
+    fun cleanCode(typed: String): String? = clean(typed, 16)
+
+    private fun clean(typed: String, length: Int): String? {
+        // Root locale: in Turkish "i" would become "İ", which no code has.
+        val code = typed.uppercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }.replace('O', '0').replace('I', '1').replace('L', '1')
+        return code.takeIf { it.length == length && it.all { c -> c in ALPHABET } }
     }
+
+    // ----------------------------------------------------------------------- the recovery code
+
+    /** A recovery code: 24 symbols at random (120 bits). Shown once, never kept and never sent. */
+    fun newRecoveryCode(): String = buildString { repeat(RECOVERY_LENGTH) { append(ALPHABET[random.nextInt(32)]) } }
+
+    fun cleanRecoveryCode(typed: String): String? = clean(typed, RECOVERY_LENGTH)
+
+    private fun recoveryKey(code: String): ByteArray = hkdf(code.toByteArray(), RECOVERY_SALT, RECOVERY_INFO)
+
+    /** The vault key, sealed so that only the code opens it. */
+    fun sealRecovery(vaultKey: ByteArray, code: String): Sealed = seal(recoveryKey(code), vaultKey, AAD_RECOVERY)
+
+    /** Null when the code is not the one it was sealed with. */
+    fun openRecovery(code: String, iv: String, data: String): ByteArray? = open(recoveryKey(code), iv, data, AAD_RECOVERY)?.takeIf { it.size == 32 }
 
     fun pairId(code: String) = code.substring(0, 4)
     private fun secret(code: String) = code.substring(4).toByteArray()
@@ -124,9 +146,12 @@ object VaultCrypto {
     private fun hmacBytes(key: ByteArray, data: ByteArray): ByteArray =
         Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
 
-    /** HKDF-SHA256: salt = the pairing id, info = [WRAP_INFO], one block (32 bytes). */
-    private fun wrapKey(shared: ByteArray, pid: String): ByteArray =
-        hmacBytes(hmacBytes(pid.toByteArray(), shared), WRAP_INFO.toByteArray() + byteArrayOf(1))
+    /** HKDF-SHA256, one block (32 bytes). */
+    private fun hkdf(secret: ByteArray, salt: String, info: String): ByteArray =
+        hmacBytes(hmacBytes(salt.toByteArray(), secret), info.toByteArray() + byteArrayOf(1))
+
+    /** Salt = the pairing id, info = [WRAP_INFO]. */
+    private fun wrapKey(shared: ByteArray, pid: String): ByteArray = hkdf(shared, pid, WRAP_INFO)
 
     private fun agree(private: PrivateKey, otherPublic: String): ByteArray =
         KeyAgreement.getInstance("ECDH").apply { init(private); doPhase(decodePublic(unb64(otherPublic)), true) }.generateSecret()

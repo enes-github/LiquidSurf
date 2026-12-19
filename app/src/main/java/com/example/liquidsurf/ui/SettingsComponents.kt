@@ -251,13 +251,18 @@ internal fun AppDialog(
     onDismiss: () -> Unit,
     title: String,
     message: String? = null,
+    /** Shows a secret: kept out of screenshots and the recent-apps picture, and not closed by a tap beside it. */
+    secret: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
     actions: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val c = AppTheme.colors
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, dismissOnClickOutside = !secret,
+            securePolicy = if (secret) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit,
+        ),
     ) {
         // The same dimming as the other dialogs, not the system's heavier one.
         val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window

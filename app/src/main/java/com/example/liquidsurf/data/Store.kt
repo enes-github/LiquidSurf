@@ -29,6 +29,7 @@ class BrowserStore(context: Context) {
     }
     // Only the main profile syncs, whichever one is on screen.
     val sync = SyncManager(context.applicationContext, if (profile.isEmpty()) library else Library(context.applicationContext, prefs), favorites, settings, prefs)
+    val backup = BackupManager(context.applicationContext, library, favorites, settings, sync, available = profile.isEmpty())
     init {
         com.example.liquidsurf.web.PrivateProfile.user = if (profile.isEmpty()) null else "user-$profile"
         com.example.liquidsurf.web.SitePrefs.init(prefs)
@@ -303,14 +304,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var onboarded by mutableStateOf(prefs.getBoolean("tour2", false)); private set
 
     /** The settings that follow your account, as they are stored; only ones you have ever set. */
-    fun exported(): List<Pair<String, JSONObject>> {
-        val all = prefs.all
-        return SYNCED.mapNotNull { name ->
-            val value = all[name] ?: return@mapNotNull null
-            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is String -> "s"; else -> return@mapNotNull null }
-            name to JSONObject().put("t", type).put("v", value)
-        }
-    }
+    fun exported(): List<Pair<String, JSONObject>> = exported(values())
+
+    /** The same, as plain values: quick to copy and to compare. */
+    fun values(): Map<String, Any> { val all = prefs.all; return SYNCED.mapNotNull { n -> all[n]?.let { n to it } }.toMap() }
 
     fun applySync(records: List<JSONObject>) {
         if (records.isEmpty()) return
@@ -318,19 +315,12 @@ class AppSettings(private val prefs: SharedPreferences) {
         for (r in records) {
             val name = r.optString("key")
             if (name !in SYNCED || r.optBoolean("deleted")) continue
-            val value = r.optJSONObject("value")
-            val v = value?.opt("v")
-            // Only the type this setting has, and only a value the app can show; anything else is left out.
-            val ok = when (value?.optString("t")?.singleOrNull()?.takeIf { it == syncedType(name) }) {
-                'b' -> (v as? Boolean)?.let { edit.putBoolean(name, it) } != null
-                'i' -> (v as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() && it.toInt() in SYNCED_INTS.getValue(name) }
-                    ?.let { edit.putInt(name, it.toInt()) } != null
-                // Searches go to the custom address: it must be a web address, never a script.
-                's' -> (v as? String)?.takeIf { name != "customSearch" || it.isBlank() || com.example.liquidsurf.web.isWebUrl(it) }
-                    ?.let { edit.putString(name, it) } != null
-                else -> false
+            when (val v = accepted(name, r.optJSONObject("value"))) {
+                is Boolean -> edit.putBoolean(name, v)
+                is Int -> edit.putInt(name, v)
+                is String -> edit.putString(name, v)
+                else -> android.util.Log.w("LiquidSurf", "Synced setting $name skipped: not a value this app uses")
             }
-            if (!ok) android.util.Log.w("LiquidSurf", "Synced setting $name skipped: not a value this app uses")
         }
         edit.apply()
         val language = appLanguage
@@ -338,6 +328,55 @@ class AppSettings(private val prefs: SharedPreferences) {
         if (appLanguage != language) updateAppLanguage(appLanguage)
         com.example.liquidsurf.web.SitePrefs.init(prefs)
         com.example.liquidsurf.web.syncWebPrefs(this)
+    }
+
+    /** Settings that stay on this phone (never synced) but belong in a backup; only ones you have ever set. */
+    fun ownSettings(): Map<String, Any> {
+        val all = prefs.all
+        return OWN.mapNotNull { name -> all[name]?.let { acceptedOwn(name, it) }?.let { name to it } }.toMap()
+    }
+
+    /** Puts [own] (from a backup, already checked) in place. */
+    fun restoreOwn(own: Map<String, Any>) {
+        (own["oldTabsDays"] as? Int)?.let(::updateOldTabsDays)
+        (own["tabsBySite"] as? Boolean)?.let(::updateTabsBySite)
+        (own["savePasswords"] as? Boolean)?.let(::updateSavePasswords)
+        (own["watchHours"] as? Int)?.let { prefs.edit().putInt("watchHours", it).apply() }
+        (own["usageData"] as? Boolean)?.let { prefs.edit().putBoolean("usageData", it).apply() }
+    }
+
+    companion object {
+        fun exported(values: Map<String, Any>): List<Pair<String, JSONObject>> = values.mapNotNull { (name, value) ->
+            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is String -> "s"; else -> return@mapNotNull null }
+            name to JSONObject().put("t", type).put("v", value)
+        }
+
+        private val OWN = listOf("oldTabsDays", "tabsBySite", "savePasswords", "watchHours", "usageData")
+
+        /**
+         * A synced setting's [value] ("t" type, "v" value) as it may be stored here: only the type this setting has, and
+         * only a value the app can show. Null for anything else.
+         */
+        fun accepted(name: String, value: JSONObject?): Any? {
+            if (name !in SYNCED) return null
+            val v = value?.opt("v")
+            return when (value?.optString("t")?.singleOrNull()?.takeIf { it == syncedType(name) }) {
+                'b' -> v as? Boolean
+                'i' -> (v as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() && it.toInt() in SYNCED_INTS.getValue(name) }?.toInt()
+                // Searches go to the custom address: it must be a web address, never a script.
+                's' -> (v as? String)?.takeIf { name != "customSearch" || it.isBlank() || com.example.liquidsurf.web.isWebUrl(it) }
+                else -> null
+            }
+        }
+
+        fun acceptedOwn(name: String, value: Any?): Any? = when (name) {
+            "oldTabsDays" -> (value as? Number)?.toInt()?.takeIf { it in 0..365 }
+            "watchHours" -> (value as? Number)?.toInt()?.takeIf { it in PageWatch.INTERVALS }
+            "tabsBySite", "savePasswords" -> value as? Boolean
+            // Only "no": a backup never turns the sharing of usage totals on again.
+            "usageData" -> (value as? Boolean)?.takeIf { !it }
+            else -> null
+        }
     }
 
     /** Read every setting from storage again. */
@@ -837,6 +876,37 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
         return fresh.size
     }
 
+    /** The lists as they are now, to work on off the main thread. */
+    fun lists() = LibraryLists(bookmarks.toList(), emptyFolders.toList(), readingList.toList(), history.toList())
+
+    /**
+     * Swaps in [plan]'s finished lists, unless one of them has changed here since the plan was begun (you bookmarked or
+     * opened something meanwhile): then nothing happens and false says to plan again. Main thread; one write per list.
+     */
+    fun adopt(plan: LibraryPlan): Boolean {
+        val (base, next) = plan.base to plan.next
+        if ((plan.bookmarksText != null || plan.foldersText != null) && (bookmarks.toList() != base.bookmarks || emptyFolders.toList() != base.folders)) return false
+        if (plan.readingText != null && readingList.toList() != base.reading) return false
+        if (plan.historyChanged && history.toList() != base.history) return false
+        val edit = prefs.edit()
+        fun <T> put(list: SnapshotStateList<T>, now: List<T>) { list.clear(); list.addAll(now) }
+        plan.foldersText?.let { put(emptyFolders, next.folders); edit.putString("bm_folders", it) }
+        plan.bookmarksText?.let {
+            put(bookmarks, next.bookmarks)
+            edit.putString("bookmarks", it)
+            if (plan.back.isNotEmpty()) { plan.back.forEach(tombstones::remove); edit.putString("bm_tomb", tombText()) }
+        }
+        plan.readingText?.let { put(readingList, next.reading); edit.putString("reading", it) }
+        edit.apply()
+        if (plan.historyChanged) { put(history, next.history); saveHistory() }
+        return true
+    }
+
+    /** Waits until everything above is really on the disk. Not on the main thread. */
+    fun flush() { prefs.edit().commit(); visits.settle() }
+
+    private fun tombText() = JSONObject().also { o -> tombstones.forEach { (k, v) -> o.put(k, v) } }.toString()
+
     /** Merge history entries (e.g. from Chrome's Takeout). Returns how many were new. */
     fun importHistory(list: List<HistoryEntry>): Int {
         val have = history.mapTo(HashSet()) { it.url to it.time }
@@ -865,60 +935,13 @@ class Library(context: Context, private val prefs: SharedPreferences, database: 
 
     /** Changes from your other devices. */
     fun applySync(marks: List<JSONObject>, reading: List<JSONObject>, visits: List<JSONObject>) {
-        fun merge(list: SnapshotStateList<Bookmark>, records: List<JSONObject>) {
-            // Your own order is kept; what is new here arrives at the top, newest first.
-            val byUrl = LinkedHashMap<String, Bookmark>()
-            list.forEach { byUrl[it.url] = it }
-            val fresh = ArrayList<String>()
-            val gone = HashSet<String>()
-            for (r in records) {
-                if (r.optBoolean("deleted")) { gone += r.optString("key"); continue }
-                val it = r.optJSONObject("value")
-                val url = it?.optString("u").orEmpty()
-                // A record without a web address can't be opened: left out, the rest still arrive.
-                if (it == null || !com.example.liquidsurf.web.isWebUrl(url)) { android.util.Log.w("LiquidSurf", "Synced page skipped: no web address"); continue }
-                val old = byUrl[url]
-                if (old == null) fresh += url
-                // A device without folders sends none: keep the one it has here.
-                byUrl[url] = Bookmark(url, it.optString("t"), it.optLong("d"), if (it.has("f")) it.optString("f") else old?.folder)
-            }
-            val added = fresh.mapNotNull { byUrl[it] }.sortedByDescending { it.time }
-            val next = (added + byUrl.values.filter { it.url !in fresh }).filter { SyncRules.hash(it.url) !in gone }
-            list.clear(); list.addAll(next)
-        }
-        if (marks.isNotEmpty()) {
-            val used = bookmarks.mapNotNull { it.folder }.toSet()
-            merge(bookmarks, marks)
-            // Renamed or deleted on another device: don't leave the old folder behind, empty.
-            if (emptyFolders.removeAll(used - bookmarks.mapNotNull { it.folder }.toSet())) saveFolders()
-            saveBookmarks()
-        }
-        if (reading.isNotEmpty()) { merge(readingList, reading); saveReading() }
-        if (visits.isNotEmpty()) {
-            val all = LinkedHashMap<String, HistoryEntry>()
-            history.forEach { all[SyncRules.hash("${it.url}|${it.time}")] = it }
-            for (r in visits) {
-                if (r.optBoolean("deleted")) { all.remove(r.optString("key")); continue }
-                val v = r.optJSONObject("value")
-                val url = v?.optString("u").orEmpty()
-                if (v == null || !com.example.liquidsurf.web.isWebUrl(url)) { android.util.Log.w("LiquidSurf", "Synced visit skipped: no web address"); continue }
-                // Filed under the key its content gives, as this device would send it: no duplicate under a foreign key.
-                val visit = HistoryEntry(url, v.optString("t"), v.optLong("d"))
-                all[SyncRules.hash("${visit.url}|${visit.time}")] = visit
-            }
-            val next = all.values.sortedByDescending { it.time }.take(HISTORY_CAP)
-            history.clear(); history.addAll(next)
-            saveHistory()
-        }
+        adopt(LibraryMerge.sync(lists(), marks, reading, visits))
     }
 
     private fun saveHistory() { visits.replace(history) }
 
     private fun saveBookmarks() {
-        val arr = JSONArray()
-        bookmarks.forEach { arr.put(JSONObject().put("u", it.url).put("t", it.title).put("d", it.time).apply { it.folder?.let { f -> put("f", f) } }) }
-        val tomb = JSONObject().also { o -> tombstones.forEach { (k, v) -> o.put(k, v) } }
-        prefs.edit().putString("bookmarks", arr.toString()).putString("bm_tomb", tomb.toString()).apply()
+        prefs.edit().putString("bookmarks", LibraryMerge.marksText(bookmarks)).putString("bm_tomb", tombText()).apply()
     }
 }
 
@@ -1107,6 +1130,17 @@ class FavoritesStore(private val prefs: SharedPreferences) {
                 items.add(next.copy(slot = slot))
             }
         }
+        prefs.edit().putString("fav_dismissed", JSONArray(dismissed.toList()).toString()).apply()
+        save()
+    }
+
+    /** Takes back a backup's tiles and removed suggestions, beside those here: each in its old cell if that is free. */
+    fun restoreBackup(tiles: List<Favorite>, gone: List<String>) {
+        for (t in tiles) {
+            if (items.any { it.name == t.name && (it.url == t.url || BackupFile.address(it.url) == t.url) }) continue
+            items.add(t.copy(slot = if (t.slot >= 0 && items.none { it.slot == t.slot }) t.slot else firstFree()))
+        }
+        gone.forEach { if (it !in dismissed) dismissed.add(it) }
         prefs.edit().putString("fav_dismissed", JSONArray(dismissed.toList()).toString()).apply()
         save()
     }

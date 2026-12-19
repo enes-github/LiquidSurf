@@ -74,7 +74,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     private var keepState = mutableStateOf(false)
     var keepPlaying: Boolean
         get() = keepState.value
-        set(v) { keepState.value = v; (webView as? KeepAliveWebView)?.keepAlive = v }
+        set(v) { keepState.value = v; (page as? KeepAliveWebView)?.keepAlive = v }
     /** Text selected on the page (for a highlight), and a highlight just tapped. */
     var textSelection by mutableStateOf<HighlightJs.Selection?>(null)
     var tappedMark by mutableStateOf<String?>(null)
@@ -249,8 +249,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     internal var pendingUrl: String? = null
 
     /** The site's own mobile user-agent, captured so we can restore it after Desktop mode. */
-    private val mobileUa: String
-    private val desktopState: DesktopMode.State
+    private lateinit var mobileUa: String
+    private lateinit var desktopState: DesktopMode.State
 
     /** True while the tab has never navigated anywhere: show the start page. */
     /** True only when the user asked for the Start Page (Home / new tab) — not for transient about:blank hops. */
@@ -259,8 +259,25 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     var awaitingPopup by mutableStateOf(false)
     val isBlank: Boolean get() = url.isBlank() && !awaitingPopup
 
+    private val hostContext = context
+    private var page: WebView? = null
+    private var pageLayout: SwipeRefreshLayout? = null
+
+    /** Its web view exists. A restored tab has none until it is shown (or gets ready beside the one in front). */
+    val live: Boolean get() = page != null
+
+    /**
+     * The tab's web view, made the first time something needs it: each takes a few dozen milliseconds of the main
+     * thread and its own memory, so a hundred restored tabs only cost what is looked at.
+     */
+    val webView: WebView get() = page ?: newWebView(hostContext).also { v ->
+        page = v
+        pageLayout = newLayout(hostContext, v)
+        setUp()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    val webView: WebView = KeepAliveWebView(context).apply {
+    private fun newWebView(context: Context): WebView = KeepAliveWebView(context).apply {
         if (incognito) PrivateProfile.attach(this) else PrivateProfile.attachUser(this)   // before anything else touches it
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -379,7 +396,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
      * (Swapping one WebView through a single shared SwipeRefreshLayout left the newly added
      * child unmeasured, so every tab after the first painted blank.)
      */
-    val refreshLayout: SwipeRefreshLayout = SwipeRefreshLayout(context).apply {
+    val refreshLayout: SwipeRefreshLayout get() { webView; return pageLayout!! }
+
+    private fun newLayout(context: Context, webView: WebView) = SwipeRefreshLayout(context).apply {
         addView(
             webView,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -392,7 +411,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
     }
 
-    init {
+    init { if (WebPrefs.desktopByDefault) desktopSite = true }
+
+    /** Everything a new web view needs to know, before its first page. */
+    private fun setUp() {
         webView.setOnTouchListener { _, e ->
             touchedAt = android.os.SystemClock.uptimeMillis()
             if (e.pointerCount > 1) userZoomed = true          // a pinch: the page's zoom is yours now
@@ -434,10 +456,8 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                 }
             }
         }
-        if (WebPrefs.desktopByDefault) {
-            desktopSite = true
-            DesktopMode.apply(webView, desktopState, true)
-        }
+        if (desktopSite) DesktopMode.apply(webView, desktopState, true)
+        if (themeBackground != 0) paintBackground()
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -749,6 +769,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** Push the current global [WebPrefs] (JS, zoom, images, media, cookies…) onto this WebView. */
     fun applyPrefs() {
+        if (!live) return          // taken on when it is made
         webView.settings.apply {
             javaScriptEnabled = javaScriptFor(pageHost)
             textZoom = zoomFor(pageHost)
@@ -801,7 +822,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     private fun zoomFor(host: String?): Int =
         host?.removePrefix("www.")?.let { SitePrefs.get(it, SitePrefs.ZOOM) }?.takeIf { it > 0 } ?: WebPrefs.textZoom
 
-    fun applyZoom() { webView.settings.textZoom = zoomFor(pageHost) }
+    fun applyZoom() { if (live) webView.settings.textZoom = zoomFor(pageHost) }
 
     private fun javaScriptFor(host: String?): Boolean =
         when (host?.let { SitePrefs.get(it, SitePrefs.JS) }) { SitePrefs.ON -> true; SitePrefs.OFF -> false; else -> WebPrefs.javaScript }
@@ -993,15 +1014,15 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         title = savedTitle
         pendingUrl = savedUrl
         // Bring back how it looked last time (read off the main thread).
-        val app = webView.context.applicationContext
-        Thread {
-            val shot = TabPreviews.load(app, savedUrl) ?: return@Thread
+        val app = appContext
+        previewReader.execute {
+            val shot = TabPreviews.load(app, savedUrl) ?: return@execute
             // Not webView.post: a tab that isn't on screen would hold that back until it was opened.
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 shot.prepareToDraw()
                 if (thumbnail == null) { thumbnail = shot; if (restoring || pendingUrl != null) restoredShot = shot }
             }
-        }.start()
+        }
     }
 
     /** A restored tab's remembered look, shown until the live page paints. */
@@ -1101,6 +1122,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         set(value) { field = value; paintBackground() }
     private var painted = false
     private fun paintBackground() {
+        if (!live) return
         val night = webView.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES
         webView.setBackgroundColor(if (painted && !dark) android.graphics.Color.WHITE else themeBackground)
@@ -1115,6 +1137,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     }
 
     fun capture() {
+        if (!live) return
         val w = webView.width
         val h = webView.height
         if (w <= 0 || h <= 0 || loadError != null || isBlank) return
@@ -1131,7 +1154,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
     fun destroy() {
         destroyed = true
         HistoryShots.forget(id)
-        runCatching {
+        if (live) runCatching {
             (refreshLayout.parent as? ViewGroup)?.removeView(refreshLayout)
             refreshLayout.removeView(webView)
             webView.stopLoading()
@@ -1139,6 +1162,9 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         }
     }
 }
+
+/** Reads restored tabs' pictures one after another (a hundred tabs aren't a hundred threads). */
+private val previewReader = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "tab-previews").apply { isDaemon = true } }
 
 /** A pending "site wants to use your camera/mic/location" question. */
 class SitePrompt(val host: String, val kinds: List<Int>, val decide: (Boolean) -> Unit)
@@ -1800,6 +1826,100 @@ class BrowserModel(
         }
     }
 
+    /** The open tabs for a backup, and bringing a backup's tabs back. Main thread only. */
+    val forBackup = object : com.example.liquidsurf.data.BackupTabStore {
+        override fun snapshot(): com.example.liquidsurf.data.BackupTabs {
+            val open = this@BrowserModel.tabs.filter { !it.incognito && it.url.isNotBlank() }
+            return com.example.liquidsurf.data.BackupTabs(
+                open.map { com.example.liquidsurf.data.SavedTab(it.url, it.title, it.groupId, it.pinned, it.shareId) },
+                groups.map { com.example.liquidsurf.data.SavedGroup(it.id, it.name, it.colorIndex, it.pinned, it.shareId, it.barOpen) },
+                open.indexOf(current?.takeIf { it in open } ?: lastSavedFront).coerceAtLeast(0), older.toList(),
+            )
+        }
+
+        override fun nothingElseOpen(from: com.example.liquidsurf.data.BackupTabs) = onlyTabsOf(from)
+        override suspend fun restore(from: com.example.liquidsurf.data.BackupTabs, inFront: Boolean, tick: suspend (Int) -> Unit) = restoreTabs(from, inFront, tick)
+        override fun settingsChanged() = reapplyPrefs()
+    }
+
+    private fun key(t: BrowserTab) = com.example.liquidsurf.data.BackupFile.address(t.url) ?: t.url
+    private fun emptyFront() = current?.takeIf { it.isBlank && !it.incognito && !it.pinned && it.groupId == null && !it.awaitingPopup }
+
+    /** A new phone: an empty tab in front, and nothing open that isn't in the backup. */
+    private fun onlyTabsOf(from: com.example.liquidsurf.data.BackupTabs): Boolean {
+        val blankFront = emptyFront() ?: return false
+        val urls = from.tabs.mapTo(HashSet()) { it.url }
+        return tabs.all { it === blankFront || (!it.incognito && key(it) in urls) }
+    }
+
+    /**
+     * Opens a backup's tabs beside the ones here, without loading them (each loads when shown, as after a restart).
+     * A tab that is open already isn't opened twice, nothing is closed, and a group or pin this account already shares
+     * is the same one. [inFront] (see [onlyTabsOf]): the backup's order and its tab in front come back too. [tick] hears
+     * how many have been gone through, a few at a time, with the screen drawing in between.
+     */
+    private suspend fun restoreTabs(from: com.example.liquidsurf.data.BackupTabs, inFront: Boolean, tick: suspend (Int) -> Unit): Int {
+        val blankFront = emptyFront()
+
+        val groupOf = HashMap<Long, TabGroup>()
+        for (g in from.groups) {
+            val theirs = from.tabs.filter { it.groupId == g.id }.mapTo(HashSet()) { it.url }
+            if (theirs.isEmpty()) continue
+            groupOf[g.id] = groups.firstOrNull { g.shareId != null && it.shareId == g.shareId }
+                ?: groups.firstOrNull { it.name == g.name && it !in groupOf.values && tabs.any { t -> t.groupId == it.id && !t.incognito && key(t) in theirs } }
+                ?: TabGroup(groupIds.incrementAndGet(), g.name, g.colorIndex, g.shareId ?: java.util.UUID.randomUUID().toString().replace("-", ""))
+                    .also { it.pinned = g.pinned; it.barOpen = g.open; groups.add(it) }
+        }
+
+        val placed = ArrayList<BrowserTab>()
+        val taken = HashSet<BrowserTab>()
+        var opened = 0
+        for ((n, saved) in from.tabs.withIndex()) {
+            if (n % 5 == 4) tick(n)
+            val group = saved.groupId?.let { groupOf[it] }
+            val free = tabs.filter { !it.incognito && it !in taken }
+            val shared = saved.pinned || group != null
+            val here = free.firstOrNull { saved.shareId != null && it.shareId == saved.shareId }
+                ?: free.firstOrNull { key(it) == saved.url && it.pinned == saved.pinned && it.groupId == group?.id }
+                ?: free.firstOrNull { key(it) == saved.url && !it.pinned && it.groupId == null }
+                ?: free.firstOrNull { !shared && key(it) == saved.url }
+            if (here != null) {
+                // Open as an ordinary tab, but pinned or in a group in the backup: the same tab goes there.
+                if (shared && !here.pinned && here.groupId == null) { here.pinned = saved.pinned; here.groupId = group?.id }
+                taken += here; placed += here
+                continue
+            }
+            // Opened now, so a limit on unused tabs counts from today.
+            val tab = BrowserTab(ids.incrementAndGet(), appContext)
+            wire(tab)
+            tab.prime(saved.url, saved.title)
+            tab.groupId = group?.id
+            tab.pinned = saved.pinned
+            if (shared && saved.shareId != null && tabs.none { it.shareId == saved.shareId }) tab.shareId = saved.shareId
+            tabs.add(tab)
+            taken += tab; placed += tab
+            opened++
+        }
+        groups.removeAll { g -> g in groupOf.values && tabs.none { it.groupId == g.id } }
+
+        if (inFront && placed.isNotEmpty()) {
+            arrange(placed.filter { it in tabs }, save = false)
+            val front = placed.getOrNull(from.selected)?.takeIf { it in tabs } ?: placed.firstOrNull { it in tabs }
+            if (front != null) {
+                if (blankFront != null && blankFront.isBlank && blankFront in tabs && blankFront !== front) { tabs.remove(blankFront); blankFront.destroy() }
+                currentIndex = tabs.indexOf(front).coerceAtLeast(0)
+                current?.wake()
+                prewarmNeighbours()
+            }
+        }
+        tick(from.tabs.size)
+        val known = older.mapTo(HashSet()) { it.url }
+        val back = from.older.filter { known.add(it.url) }
+        if (back.isNotEmpty()) { older.addAll(back.map { it.copy(used = System.currentTimeMillis()) }); onPersistOlder?.invoke(older.toList()) }
+        persist()
+        return opened
+    }
+
     private var saveWaiting = false
     /** One write after a batch of changes from sync, however many there were. */
     private fun saveSoon() {
@@ -1837,7 +1957,8 @@ class BrowserModel(
 
     fun clearCache() {
         TabPreviews.clear(appContext)
-        tabs.forEach { runCatching { it.webView.clearCache(true) } }
+        // One cache for all of them.
+        tabs.filter { it.live }.forEach { runCatching { it.webView.clearCache(true) } }
     }
 
     private fun endPrivateSession() {

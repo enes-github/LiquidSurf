@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 
 private fun say(context: Context, message: String) = localToast(context, message, android.widget.Toast.LENGTH_LONG).show()
 
-private fun copy(context: Context, label: String, text: String, secret: Boolean) {
+internal fun copy(context: Context, label: String, text: String, secret: Boolean) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText(label, text)
     // Keeps the text out of the clipboard preview the system shows.
@@ -61,9 +61,11 @@ private fun copy(context: Context, label: String, text: String, secret: Boolean)
 }
 
 /** Asks for the fingerprint or screen lock before something secret is shown. */
-private fun unlocked(then: () -> Unit) {
+internal fun unlocked(title: String? = null, then: () -> Unit) {
     val ask = WebHostBridge.authenticate
+    WebHostBridge.authTitle = title
     if (ask == null) then() else ask { ok -> if (ok) then() }
+    WebHostBridge.authTitle = null
 }
 
 /**

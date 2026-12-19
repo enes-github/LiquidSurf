@@ -173,6 +173,19 @@ fun BrowserScreen(model: BrowserModel) {
             kotlinx.coroutines.delay(5_000)
         }
     }
+    LaunchedEffect(sync) { sync.followPasswords() }
+    // Backups: what is on the account when someone signs in, then about daily while the browser is on screen.
+    val backup = LocalStore.current.backup
+    // A restore the app was closed in the middle of is finished first.
+    LaunchedEffect(backup) { backup.resume() }
+    LaunchedEffect(syncManager.enabled, syncManager.account) { if (syncManager.enabled) backup.onSignedIn() else backup.signedOut() }
+    val backupOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(syncManager.enabled, backupOwner) {
+        if (!syncManager.enabled) return@LaunchedEffect
+        backupOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) { kotlinx.coroutines.delay(60_000); backup.tick() }
+        }
+    }
     // While the browser is on screen: sync on return and then every half minute.
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(syncManager.enabled, owner) {
@@ -297,6 +310,15 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         ExtInstall.openPage = { settingsPage = "extensions"; settingsOpen = true }
         // Daily: newer versions of installed scripts (their @updateURL), keeping your switches.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.example.liquidsurf.web.Extensions.checkUpdatesDue() } }
+    }
+    // A page opened from a notification, the widget or another app is shown, not left behind Settings or another screen.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val close = {
+            settingsOpen = false; settingsPage = null; libraryOpen = false; downloadsOpen = false; menuOpen = false; omniOpen = false
+            sitePanelOpen = false; siteSettingsOpen = false; recentOpen = false
+        }
+        com.example.liquidsurf.web.WebHostBridge.uncover = close
+        onDispose { if (com.example.liquidsurf.web.WebHostBridge.uncover === close) com.example.liquidsurf.web.WebHostBridge.uncover = null }
     }
     LaunchedEffect(tab?.id, tab?.url) { tab?.media = null; tab?.pageMedia = null; tab?.keepPlaying = false }
     // Video controls: the page in front is asked what it plays (once a second), and gets the speed kept for its site.
@@ -1615,6 +1637,11 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         // Settings too (the Extension Store and the Extensions page open it from there).
         ExtInstallDialog(if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop)
 
+        // Making a backup or bringing one back: its questions, and how far it is.
+        if (store.settings.onboarded) BackupDialogs(store.backup, if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop) {
+            settingsOpen = false; settingsPage = null; libraryOpen = false; downloadsOpen = false; model.switcherOpen = true
+        }
+
         // "Send to My Devices": pick which one. Drawn after the tab switcher, whose menu offers it too.
         syncCtl?.picking?.let { page ->
             SendToDeviceDialog(syncCtl.manager.devices, if (model.switcherOpen) tabBackdrop else backdrop, onPick = { syncCtl.sendTo(page, it) }) { syncCtl.picking = null }
@@ -1644,7 +1671,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             lastSent?.let { page ->
                 UndoBar(
                     backdrop = if (model.switcherOpen) tabBackdrop else backdrop, closedKey = page.id,
-                    onUndo = { model.newTab(url = page.url, select = true); model.switcherOpen = false; store.sync.dismiss(page) },
+                    onUndo = { com.example.liquidsurf.web.WebHostBridge.uncover?.invoke(); model.newTab(url = page.url, select = true); model.switcherOpen = false; store.sync.dismiss(page) },
                     onDismiss = { sentSwiped = true; store.sync.dismiss(page) },
                     message = "${page.fromDevice} ${I18n.tr("sent you", LocalLang.current)}",
                     detail = page.title.ifBlank { displayHost(page.url) },
@@ -1752,6 +1779,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     var openedFromSettings by remember { mutableStateOf<Pair<Long, String?>?>(null) }
     var tabsInSettings by remember { mutableStateOf(emptySet<Long>()) }
     var lastSettingsPage by remember { mutableStateOf<String?>(null) }
+    // Tabs a restored backup opened were not opened from Settings.
+    LaunchedEffect(store.backup.restores) { if (settingsOpen) tabsInSettings = model.tabs.map { it.id }.toSet() }
     LaunchedEffect(settingsOpen, settingsPage) {
         if (settingsOpen) {
             tabsInSettings = model.tabs.map { it.id }.toSet()
@@ -1887,7 +1916,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     BackHandler(enabled = barIsHidden && !overlayActive && !libraryOpen && !downloadsOpen && !model.switcherOpen) { chromeHidden = false }
     BackHandler(enabled = model.locked) { model.current?.takeIf { it.webView.canGoBack() }?.webView?.goBack() }
     // First launch (and "Welcome Tour" in Settings → Help): a walkthrough of the app and its gestures.
-    if (!store.settings.onboarded) WelcomeTour { store.settings.updateOnboarded(true) }
+    if (!store.settings.onboarded) WelcomeTour(onOpenUrl = { model.newTab(url = it, select = true) }) { store.settings.updateOnboarded(true) }
 }
 
 private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {

@@ -52,7 +52,8 @@ object ChromeExtensions {
                 if (e.isDirectory) continue
                 val name = e.name.replace('\\', '/').trimStart('/')
                 if (name.split('/').any { it == ".." } || name.isEmpty()) return null
-                val data = z.readBytes()
+                // Never more than what is still allowed: a small zip can unpack to gigabytes.
+                val data = z.readNBytes((MAX_PACKAGE - total).toInt() + 1)
                 total += data.size
                 if (total > MAX_PACKAGE || out.size >= MAX_FILES) return null
                 out[name] = data

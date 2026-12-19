@@ -117,7 +117,7 @@ import com.example.liquidsurf.web.isGoogleSignedIn
 import com.example.liquidsurf.web.syncWebPrefs
 
 @Composable
-internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit, onOpenPage: (String) -> Unit = {}) {
+internal fun ColumnScope.AutofillPage(onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit) {
     val context = LocalContext.current
     val st = LocalStore.current.settings
     com.example.liquidsurf.data.PasswordStore.ensure(context)
@@ -136,11 +136,9 @@ internal fun ColumnScope.AutofillPage(model: BrowserModel, onDismiss: () -> Unit
     Group {
         // The in-app Drive sign-in is separate from the website session, so go via Google's sign-in if needed.
         ActionRow("Google Password Manager", Icons.AutoMirrored.Rounded.OpenInNew) {
-            onDismiss()
-            model.newTab(
-                url = if (isGoogleSignedIn()) "https://passwords.google.com"
+            onOpenUrl(
+                if (isGoogleSignedIn()) "https://passwords.google.com"
                 else "https://accounts.google.com/ServiceLogin?continue=" + Uri.encode("https://passwords.google.com"),
-                select = true,
             )
         }
         RowDivider()
@@ -893,10 +891,13 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
 
 private val Faq = listOf(
     "How do I sync with another phone?" to "Open Settings on both and tap your account at the top, then sign in with the same YılanSoft account. Syncing happens by itself while LiquidSurf is open.",
-    "Where are my passwords?" to "Settings → Autofill & Passwords → Saved Passwords. They stay on this phone, locked with a key that never leaves it. Import a Google or Chrome .csv there too.",
+    "How do I move everything to a new phone?" to "Sign in on it and choose your backup when LiquidSurf offers it: your tabs, bookmarks, history, extensions and settings come back. Without an account, use Settings → Backup & Restore → Save to File, and open that file on the new phone.",
+    "What is the difference between sync and a backup?" to "Sync keeps your devices the same, so something you delete goes everywhere. A backup is how things were on one day, made about once a day, so you can get back what is gone.",
+    "Where are my passwords?" to "Settings → Autofill & Passwords → Saved Passwords. They are locked on this phone, and reach your other devices only if you turn on Sync Passwords. Import a Google or Chrome .csv there too.",
     "Is this the same account as LiquidTube?" to "Yes. One YılanSoft account works in both apps. Each app keeps its own data.",
     "What is synced?" to "Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.",
-    "Can the server read my saved passwords?" to "No. They are encrypted on your phone with a key that never leaves your devices. If you lose every device, they can't be recovered.",
+    "Can the server read my saved passwords?" to "No. They are encrypted on your phone with a key only your devices have. If you lose every device, only your recovery code brings them back.",
+    "What is the recovery code?" to "24 letters and numbers that open your synced passwords when no device of yours has them any more. Make one under Saved Passwords → Create Recovery Code and keep it somewhere safe.",
     "I forgot my password." to "Tap Manage Account, then \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
     "Where is the menu on the Start Page?" to "Tap ••• on the left of the search field. Back, Forward and Share appear on websites, where there is a page for them.",
     "Why does the bar get small or move out of the way?" to "It folds while you read. On pages with their own buttons at the bottom it stays slim and takes the site's colour. Change this under Settings → Toolbar.",
@@ -972,7 +973,7 @@ internal fun BlocklistRow() {
 }
 
 @Composable
-internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, onOpenPage: (String) -> Unit) {
+internal fun ColumnScope.HelpPage(onDismiss: () -> Unit, onOpenPage: (String) -> Unit, onOpenUrl: (String) -> Unit) {
     val context = LocalContext.current
     val settings = LocalStore.current.settings
     val version = remember { UpdateManager.currentVersion(context) }
@@ -981,7 +982,7 @@ internal fun ColumnScope.HelpPage(model: BrowserModel, onDismiss: () -> Unit, on
         val body = FeedbackBody + "App: LiquidSurf $version\nAndroid: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\nEngine: Chromium WebView $webView\n"
         return UpdateManager.ISSUES_URL + "/new?title=" + Uri.encode(title) + "&labels=" + Uri.encode(label) + "&body=" + Uri.encode(body)
     }
-    fun open(url: String) { onDismiss(); model.newTab(url = url, select = true) }
+    fun open(url: String) = onOpenUrl(url)
     // What's New first: the page shown once after an update, here again whenever you want it.
     var newsOpen by remember { mutableStateOf(false) }
     GroupLabel("Learn")
@@ -1046,7 +1047,7 @@ internal fun ColumnScope.GuidePage() {
 }
 
 @Composable
-internal fun ColumnScope.AboutPage() {
+internal fun ColumnScope.AboutPage(onOpenUrl: (String) -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val update = UpdateManager.state
@@ -1096,17 +1097,13 @@ internal fun ColumnScope.AboutPage() {
     val available = update as? UpdateState.Available
     if (available != null && available.notes.isNotBlank()) Note(available.notes.lines().take(8).joinToString("\n"))
     Note(I18n.fmt("Updates come from GitHub Releases ({repo}) and install in place.", LocalLang.current, "repo" to UpdateManager.REPO))
-    // The project's own pages, opened in LiquidSurf itself.
-    fun openHere(url: String) = runCatching {
-        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
     GroupLabel("Project")
     Group {
-        ActionRow("Source Code", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO) }
+        ActionRow("Source Code", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenUrl("https://github.com/" + UpdateManager.REPO) }
         RowDivider()
-        ActionRow("Licence", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO + "/blob/main/LICENSE") }
+        ActionRow("Licence", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenUrl("https://github.com/" + UpdateManager.REPO + "/blob/main/LICENSE") }
         RowDivider()
-        ActionRow("Release Notes", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { openHere("https://github.com/" + UpdateManager.REPO + "/releases") }
+        ActionRow("Release Notes", Icons.AutoMirrored.Rounded.KeyboardArrowRight) { onOpenUrl("https://github.com/" + UpdateManager.REPO + "/releases") }
     }
 }
 

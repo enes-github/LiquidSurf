@@ -93,7 +93,7 @@ fun StartupDialogs(model: BrowserModel) {
 }
 
 /** Raise this, and rewrite the dialog below, with each update that has something to show. */
-internal const val NEWS_VERSION = "2.0.0"
+internal const val NEWS_VERSION = "2.0.2"
 
 @Composable
 private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
@@ -132,6 +132,13 @@ internal fun WhatsNewDialog(onClose: () -> Unit) {
                     }
                     .verticalScroll(scroll),
             ) {
+                NewsSection(com.example.liquidsurf.R.drawable.news_backup, "Backups that bring everything back",
+                    "Settings → Backup & Restore keeps a copy of your tabs, groups, bookmarks, history, extensions and settings on your account, about once a day, or in a file. Sign in on a new phone and it offers to bring it all back.")
+                NewsText("A recovery code for your passwords",
+                    "If you lose every device, this code opens your synced passwords again. Make one under Settings → Autofill & Passwords → Saved Passwords.")
+                NewsText("Smaller things",
+                    "A page opened from Settings now closes Settings, so you see it. A password you save, change or delete reaches your other devices within seconds.")
+                Text("New in 2.0", style = AppTheme.type.title2, color = c.label, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
                 NewsSection(com.example.liquidsurf.R.drawable.news_toolbar, "Your bar, your buttons",
                     "Settings → Toolbar & Gestures → Customize Toolbar: a floating or docked bar, the address bar at the top or bottom, and the buttons you want. Drag a button onto a place.")
                 NewsSection(com.example.liquidsurf.R.drawable.news_tab_bar, "A tab bar, with groups that fold",

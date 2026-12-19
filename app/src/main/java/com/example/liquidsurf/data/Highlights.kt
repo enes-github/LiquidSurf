@@ -92,6 +92,15 @@ object Highlights {
         (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { fromValue(it.optString("id"), it) } }.distinctBy { it.id }
     }.getOrDefault(emptyList())
 
+    /** Takes back a backup's highlights; one that is also here keeps the newer of the two. */
+    fun restoreBackup(list: List<Highlight>) {
+        for (h in list.mapNotNull(::clean)) {
+            val i = all.indexOfFirst { it.id == h.id }
+            if (i < 0) all.add(h) else if (h.time > all[i].time) all[i] = h
+        }
+        save()
+    }
+
     /** Records from other devices: added, changed or deleted here. */
     fun applySync(records: List<JSONObject>) {
         if (records.isEmpty()) return

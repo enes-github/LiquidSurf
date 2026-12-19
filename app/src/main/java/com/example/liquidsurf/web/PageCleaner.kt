@@ -50,6 +50,16 @@ object HiddenItems {
         return true
     }
 
+    /** Takes back a backup's list, beside the ones here: one write. */
+    fun restoreBackup(sites: Map<String, List<String>>) {
+        for ((host, found) in sites) {
+            val list = map.getOrPut(key(host)) { mutableListOf() }
+            found.mapNotNull(::cleanSelector).forEach { if (it !in list && list.size < MAX_PER_SITE) list += it }
+            if (list.isEmpty()) map.remove(key(host))
+        }
+        save()
+    }
+
     fun removeLast(host: String): String? {
         val list = map[key(host)] ?: return null
         val gone = list.removeLastOrNull()

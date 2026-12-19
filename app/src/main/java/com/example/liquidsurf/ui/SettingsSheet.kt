@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Notifications
@@ -133,6 +134,7 @@ internal val CatTabs = Cat("tabs", "Tabs & Links", "Restore, background tabs, ap
 internal val CatLang = Cat("lang", "Language", "App language & translation", Icons.Rounded.Translate, Color(0xFF34C759))
 internal val CatNews = Cat("newsfeed", "News Feed", "News language, source, topics and layout", Icons.Rounded.RssFeed, Color(0xFFFF6B35))
 internal val CatData = Cat("data", "Import, Export & Data", "Chrome import, bookmarks, clear data", Icons.Rounded.ImportExport, Color(0xFF8E8E93))
+internal val CatBackup = Cat("backup", "Backup & Restore", "On your account or in a file", Icons.Rounded.SettingsBackupRestore, Color(0xFF30B0C7))
 internal val CatAdvanced = Cat("advanced", "Advanced", "Developer options, reset", Icons.Rounded.Build, Color(0xFF8E8E93))
 internal val CatHelp = Cat("help", "Help & Feedback", "Gesture guide, report a problem", Icons.Rounded.HelpOutline, Color(0xFF5E5CE6))
 internal val CatCustomize = Cat("customize", "Customize Toolbar", "Buttons, holds, the menu's quick row", Icons.Rounded.TouchApp, Color(0xFF0A84FF))
@@ -148,7 +150,7 @@ internal val CatGuide = Cat("guide", "Gesture Guide", "", Icons.Rounded.TouchApp
 internal val CatAbout = Cat("about", "About LiquidSurf", "Version, engine, app info", Icons.Rounded.Info, Color(0xFF8E8E93))
 
 internal val AllCats = listOf(CatSync, CatAutofill, CatPasswords, CatSafety, CatPrivacy, CatSites, CatDownloads, CatAppearance, CatToolbar, CatAccess,
-    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs, CatExtensions, CatExtension, CatStore, CatStoreResults, CatStoreScript).associateBy { it.id }
+    CatSearch, CatStart, CatNews, CatHome, CatTabs, CatLang, CatBackup, CatData, CatAdvanced, CatHelp, CatGuide, CatAbout, CatCustomize, CatWatched, CatReport, CatBangs, CatExtensions, CatExtension, CatStore, CatStoreResults, CatStoreScript).associateBy { it.id }
 
 /** The page a sub-page returns to (null = the Settings list). */
 fun settingsParent(p: String?): String? = when (p) {
@@ -190,6 +192,9 @@ fun SettingsScreen(
     val screenBg = if (c.isDark) c.background else c.elevated
     var clearOpen by remember { mutableStateOf(false) }
 
+    // Every link in Settings goes through here: Settings closes, so the page it opened is what you see.
+    fun openPage(url: String) { onDismiss(); model.newTab(url = url, select = true) }
+
     val pageBody: @Composable (String?) -> Unit = { p ->
             if (p == null) {
                 SettingsHome(onOpen = { SettingsNav.fromAppearance = false; onPage(it) }, onDismiss = onDismiss)
@@ -199,8 +204,9 @@ fun SettingsScreen(
                 val parentTitle = settingsParent(p)?.let { AllCats[it]?.title } ?: "Settings"
                 SettingsPage(title = (if (p == "extension") ExtNav.selected?.let { com.example.liquidsurf.web.Extensions.item(it)?.name } else null) ?: cat?.title ?: "Settings", onBack = { onPage(settingsParent(p)) }, onDone = onDismiss, backLabel = parentTitle) {
                     when (p) {
-                        "sync" -> AccountSyncPage()
-                        "autofill" -> AutofillPage(model, onDismiss, onOpenPage = onPage)
+                        "sync" -> AccountSyncPage(onOpenUrl = ::openPage, onOpenPage = onPage)
+                        "backup" -> BackupPage(onOpenPage = onPage)
+                        "autofill" -> AutofillPage(onOpenPage = onPage, onOpenUrl = ::openPage)
                         "passwords" -> PasswordsPage()
                         "safety" -> SafetyPage()
                         "privacy" -> PrivacyPage(model, onClear = { clearOpen = true }, onOpenPage = onPage)
@@ -217,22 +223,22 @@ fun SettingsScreen(
                             // The store opened from here knows the site in front ("Works on this site"); never from a private tab.
                             if (pg == "store") StoreModel.openedFor = model.current?.takeIf { !it.isBlank && !it.incognito }?.let { com.example.liquidsurf.web.Extensions.siteOf(it.url) }?.ifBlank { null }
                             onPage(pg)
-                        }, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) }, privateNow = model.current?.incognito == true)
+                        }, onOpenUrl = ::openPage, privateNow = model.current?.incognito == true)
                         "extension" -> ExtensionDetailPage(onBack = { onPage("extensions") })
-                        "store" -> ExtensionStorePage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
-                        "storeresults" -> StoreResultsPage(onOpenPage = onPage, onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
-                        "storescript" -> StoreScriptPage(onOpenUrl = { u -> onDismiss(); model.newTab(url = u, select = true) })
+                        "store" -> ExtensionStorePage(onOpenPage = onPage, onOpenUrl = ::openPage)
+                        "storeresults" -> StoreResultsPage(onOpenPage = onPage, onOpenUrl = ::openPage)
+                        "storescript" -> StoreScriptPage(onOpenUrl = ::openPage)
                         "home" -> HomePage(model)
                         "startpage" -> StartPageSettings(onOpenPage = onPage)
                         "newsfeed" -> NewsFeedPage()
-                        "help" -> HelpPage(model, onDismiss, onOpenPage = onPage)
+                        "help" -> HelpPage(onDismiss, onOpenPage = onPage, onOpenUrl = ::openPage)
                         "guide" -> GuidePage()
                         "tabs" -> TabsPage(model, onOpenPage = onPage)
                         "watched" -> WatchedPagesPage()
                         "lang" -> LanguagePage()
                         "data" -> DataPage(onClear = { clearOpen = true })
                         "advanced" -> AdvancedPage(model)
-                        "about" -> AboutPage()
+                        "about" -> AboutPage(onOpenUrl = ::openPage)
                     }
                 }
             }
@@ -326,7 +332,7 @@ internal fun SettingsHome(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        NavGroup(listOf(CatData, CatAdvanced, CatHelp, CatAbout), onOpen)
+        NavGroup(listOf(CatBackup, CatData, CatAdvanced, CatHelp, CatAbout), onOpen)
         Spacer(Modifier.height(16.dp))
         Text("LiquidSurf · A Liquid Glass web browser", style = AppTheme.type.footnote, color = c.tertiaryLabel,
             modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter))

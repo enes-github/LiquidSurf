@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.compose.runtime.mutableStateListOf
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -35,7 +36,7 @@ data class PasswordImport(val added: Int, val updated: Int, val skipped: Int) {
 /**
  * The browser's own password manager. Everything is kept in one file, sealed with a key that lives in
  * the Android Keystore and never leaves it: copying the file off the phone gives nothing readable.
- * Never synced, and never read by anything but this app.
+ * It leaves the phone only sealed, when password sync is on (SyncManager); nothing but this app reads it.
  */
 object PasswordStore {
     private const val ALIAS = "liquidsurf-passwords"
@@ -44,6 +45,10 @@ object PasswordStore {
     /** What the screens show; changes when anything is saved, deleted or imported. */
     val logins = mutableStateListOf<SavedLogin>()
     private var loaded = false
+
+    /** Counts changes made on this phone (saved, updated, deleted, imported; not what sync brought): the screen syncs after one. */
+    val edits = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private fun edited() = edits.update { it + 1 }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -176,6 +181,7 @@ object PasswordStore {
             logins += SavedLogin(java.util.UUID.randomUUID().toString(), host, url, name.ifBlank { host }, username, password, note)
         }
         write(context)
+        edited()
         return true
     }
 
@@ -211,13 +217,14 @@ object PasswordStore {
     // Both read the file first: as the first password action after a start they would otherwise save an empty list.
     fun delete(context: Context, id: String) {
         ensure(context)
-        if (logins.removeAll { it.id == id }) write(context)
+        if (logins.removeAll { it.id == id }) { write(context); edited() }
     }
 
     fun deleteAll(context: Context) {
         ensure(context)
         logins.clear()
         write(context)
+        edited()
     }
 
     // ------------------------------------------------------------------------------------ CSV

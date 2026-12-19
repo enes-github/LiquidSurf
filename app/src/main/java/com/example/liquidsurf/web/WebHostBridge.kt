@@ -24,6 +24,9 @@ object WebHostBridge {
     /** Ask for the user's fingerprint / screen lock; [result] gets true on success (or if no lock is set up). */
     var authenticate: ((result: (Boolean) -> Unit) -> Unit)? = null
 
+    /** What the next [authenticate] is for, as its title; null for private tabs. */
+    var authTitle: String? = null
+
     /** Pause every playing <audio>/<video> in all tabs (the media notification's Pause button). */
     var pauseMedia: (() -> Unit)? = null
 
@@ -51,6 +54,9 @@ object WebHostBridge {
 
     /** Opens an address in a new tab in front (Play in LiquidTube without the app: its web player). */
     var openInNewTab: ((String) -> Unit)? = null
+
+    /** A page is about to open from outside the screen (a notification, the widget, another app): closes what would cover it. */
+    var uncover: (() -> Unit)? = null
 
     /** Save the tabs' previews (called as the app leaves the screen). */
     var savePreviews: (() -> Unit)? = null

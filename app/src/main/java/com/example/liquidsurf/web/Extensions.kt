@@ -83,7 +83,7 @@ object Extensions {
     fun saveScript(s: UserScript) = onMain {
         val i = scripts.indexOfFirst { it.id == s.id }
         if (i >= 0) scripts[i] = s else scripts += s
-        dir?.let { java.io.File(it, "${s.id}.script.json").writeText(UserScripts.toJson(s).toString()) }
+        writeScript(s)
         refresh()
     }
 
@@ -114,6 +114,64 @@ object Extensions {
     fun checkUpdatesDue(now: Long = System.currentTimeMillis()) {
         scripts.toList().filter { now - it.checkedAt > 24 * 3600 * 1000L }.forEach { runCatching { checkUpdate(it) } }
     }
+
+    // ---- backup ----
+
+    private fun valuesOf(id: String): JSONObject = values[id]?.let { v -> synchronized(v) { JSONObject(v.toString()) } } ?: JSONObject()
+
+    /** Everything installed, with its switches and what it stored. Extensions come with their names. */
+    fun forBackup(): Pair<List<com.example.liquidsurf.data.BackupScript>, List<Pair<String, com.example.liquidsurf.data.BackupExtension>>> =
+        scripts.toList().map { com.example.liquidsurf.data.BackupScript(it, valuesOf(it.id)) } to
+            chrome.toList().map { it.name to com.example.liquidsurf.data.BackupExtension(it.sourceUrl, it.enabled, it.allowPrivate, it.offSites, it.files, valuesOf(it.id)) }
+
+    /** What the backup stored comes back where nothing is stored here now. */
+    private fun restoreValues(id: String, stored: JSONObject) {
+        if (stored.length() == 0) return
+        val v = values.getOrPut(id) { JSONObject() }
+        synchronized(v) {
+            val added = ArrayList<String>()
+            stored.keys().forEach { k -> if (k.length in 1..200 && !v.has(k)) { v.put(k, stored.get(k)); added += k } }
+            if (v.toString().length > UserScripts.MAX_VALUES) added.forEach { v.remove(it) }
+            else dir?.let { java.io.File(it, "$id.values.json").writeText(v.toString()) }
+        }
+    }
+
+    /**
+     * Puts a backup's script back (checked by BackupFile). A newer version already here stays; its switches come back.
+     * Writes files, so not on the main thread; [restored] then shows it.
+     */
+    fun restoreScript(b: com.example.liquidsurf.data.BackupScript): UserScript {
+        val id = UserScripts.idOf(b.script.meta)
+        val here = scripts.firstOrNull { it.id == id }
+        restoreValues(id, b.values)
+        val s = if (here != null && !UserScripts.newer(here.meta.version, b.script.meta.version))
+            here.copy(enabled = b.script.enabled, offSites = b.script.offSites, allowPrivate = b.script.allowPrivate)
+        else b.script.copy(id = id)
+        writeScript(s)
+        return s
+    }
+
+    private fun writeScript(s: UserScript) { dir?.let { java.io.File(it, "${s.id}.script.json").writeText(UserScripts.toJson(s).toString()) } }
+
+    /** The scripts and extensions a backup brought back, into the lists and the pages at once. Main thread. */
+    fun restored(back: List<UserScript>, extensions: List<ChromeExtension>) {
+        back.forEach { s -> val i = scripts.indexOfFirst { it.id == s.id }; if (i >= 0) scripts[i] = s else scripts += s }
+        extensions.forEach { e -> val i = chrome.indexOfFirst { it.id == e.id }; if (i >= 0) chrome[i] = e else chrome += e }
+        if (back.isNotEmpty() || extensions.isNotEmpty()) refresh()
+    }
+
+    /** Puts a backup's extension back, through the same checks as installing it. Null when it can't run here. */
+    fun restoreExtension(b: com.example.liquidsurf.data.BackupExtension): ChromeExtension? {
+        val manifest = runCatching { JSONObject(String(b.files["manifest.json"] ?: return null)) }.getOrNull() ?: return null
+        val here = chrome.firstOrNull { it.id == extensionId(manifest, b.url) }
+        val ext = if (here != null && !UserScripts.newer(here.version, manifest.optString("version"))) here
+            else unpack(manifest, b.files, b.url) ?: return null
+        restoreValues(ext.id, b.values)
+        return ext.copy(enabled = b.enabled, allowPrivate = b.allowPrivate, offSites = b.offSites).also(::writeState)
+    }
+
+    private fun extensionId(manifest: JSONObject, sourceUrl: String): String =
+        "ext-" + java.security.MessageDigest.getInstance("SHA-256").digest((manifest.optString("name") + sourceUrl).toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     // ---- one view of both kinds, for the screens ----
 
@@ -192,22 +250,26 @@ object Extensions {
     }
 
     fun installExtension(manifest: JSONObject, files: Map<String, ByteArray>, sourceUrl: String): ChromeExtension? {
+        val ext = unpack(manifest, files, sourceUrl) ?: return null
+        chrome.removeAll { it.id == ext.id }; chrome += ext
+        refresh()
+        return ext
+    }
+
+    /** Checks an extension and writes its files; it isn't in the lists yet. */
+    private fun unpack(manifest: JSONObject, files: Map<String, ByteArray>, sourceUrl: String): ChromeExtension? {
         val a = ChromeExtensions.assess(manifest)
         if (a.refuse) return null
         val d = dir ?: return null
-        val nameRaw = manifest.optString("name")
-        val id = "ext-" + java.security.MessageDigest.getInstance("SHA-256").digest((nameRaw + sourceUrl).toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        val id = extensionId(manifest, sourceUrl)
         val root = java.io.File(d, id).apply { deleteRecursively(); mkdirs() }
         files.forEach { (path, data) ->
             val f = java.io.File(root, path)
-            if (!f.canonicalPath.startsWith(root.canonicalPath)) return@forEach
+            if (!f.canonicalPath.startsWith(root.canonicalPath + java.io.File.separator)) return@forEach
             f.parentFile?.mkdirs(); f.writeBytes(data)
         }
         java.io.File(root, "ls-state.json").writeText(JSONObject().put("on", true).put("url", sourceUrl).toString())
-        val ext = readExtension(root) ?: return null
-        chrome.removeAll { it.id == id }; chrome += ext
-        refresh()
-        return ext
+        return readExtension(root)
     }
 
     private fun readExtension(root: java.io.File): ChromeExtension? {
@@ -229,12 +291,16 @@ object Extensions {
     }
 
     fun saveExtensionState(e: ChromeExtension) {
-        val root = java.io.File(dir ?: return, e.id)
-        java.io.File(root, "ls-state.json").writeText(JSONObject().put("on", e.enabled).put("url", e.sourceUrl).put("priv", e.allowPrivate)
-            .put("off", JSONArray(e.offSites.toList())).toString())
+        writeState(e)
         val i = chrome.indexOfFirst { it.id == e.id }
         if (i >= 0) chrome[i] = e
         refresh()
+    }
+
+    private fun writeState(e: ChromeExtension) {
+        val root = java.io.File(dir ?: return, e.id)
+        java.io.File(root, "ls-state.json").writeText(JSONObject().put("on", e.enabled).put("url", e.sourceUrl).put("priv", e.allowPrivate)
+            .put("off", JSONArray(e.offSites.toList())).toString())
     }
 
     private fun messagesFor(files: Map<String, ByteArray>, defaultLocale: String): Map<String, String> {

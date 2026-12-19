@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
                     result(true)                      // nothing to authenticate with: can't lock
                 } else {
                     android.hardware.biometrics.BiometricPrompt.Builder(this)
-                        .setTitle("Unlock private tabs")
+                        .setTitle(WebHostBridge.authTitle ?: "Unlock private tabs")
                         .setAllowedAuthenticators(flags)
                         .build()
                         .authenticate(
@@ -371,7 +371,7 @@ class MainActivity : ComponentActivity() {
                             olderAfterDays = store.settings.oldTabsDays,
                             setAside = store.session.loadOlder(),
                             onPersistOlder = { store.session.saveOlder(it) },
-                        )
+                        ).also { store.backup.tabs = it.forBackup }
                     }
                     // The screen is rebuilt when the profile changes: let go of the old tabs' web views.
                     androidx.compose.runtime.DisposableEffect(model) { onDispose { model.tabs.toList().forEach { it.destroy() } } }
@@ -379,6 +379,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(pendingUrl.value) {
                         pendingUrl.value?.let { u ->
                             model.switcherOpen = false      // a link from outside shows its page, not the tab grid
+                            WebHostBridge.uncover?.invoke() // nor Settings or another screen over it
                             // A user script or extension package from another app: only the install card, no tab
                             // (one opened just for it would be left empty behind the card).
                             if (com.example.liquidsurf.web.UserScripts.isScriptUrl(u) || com.example.liquidsurf.web.ExtLinks.isPackageUrl(u)) {
@@ -389,6 +390,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // A launcher shortcut or the home-screen widget asked for something.
                     androidx.compose.runtime.LaunchedEffect(pendingAction.value) {
+                        if (pendingAction.value != null) WebHostBridge.uncover?.invoke()
                         when (pendingAction.value) {
                             ACTION_NEW_TAB -> model.newTab(select = true)
                             ACTION_NEW_PRIVATE -> model.newTab(select = true, incognito = true)
@@ -406,7 +408,7 @@ class MainActivity : ComponentActivity() {
                             model.savePreviews()
                         }
                         WebHostBridge.pauseMedia = {
-                            model.tabs.forEach { t ->
+                            model.tabs.filter { it.live }.forEach { t ->
                                 t.webView.post { t.webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) }
                             }
                         }

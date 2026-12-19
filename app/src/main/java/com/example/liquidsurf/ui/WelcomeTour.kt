@@ -64,7 +64,7 @@ private const val ACCOUNT = 9
  * Skippable; also reachable from Settings → Help & Feedback.
  */
 @Composable
-fun WelcomeTour(onDone: () -> Unit) {
+fun WelcomeTour(onOpenUrl: (String) -> Unit = {}, onDone: () -> Unit) {
     val c = AppTheme.colors
     var step by rememberSaveable { mutableIntStateOf(0) }
     val signedIn = LocalStore.current.sync.signedIn
@@ -117,7 +117,8 @@ fun WelcomeTour(onDone: () -> Unit) {
                         8 -> Inside()
                         ACCOUNT -> {
                             Heading("Your account", "Sign in to YılanSoft to have bookmarks, history, tabs and colours on every device. You can do this later.")
-                            AccountSyncPage()
+                            // The account website opens in the browser behind the tour, so the tour ends there.
+                            AccountSyncPage(onOpenUrl = { onDone(); onOpenUrl(it) })
                         }
                         else -> AllSet()
                     }

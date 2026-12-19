@@ -640,6 +640,7 @@ class SyncManagerHostileTest {
 class PhoneContext(base: Context, private val tag: String) : android.content.ContextWrapper(base) {
     private val dir = File(base.filesDir, tag).apply { mkdirs() }
     override fun getFilesDir(): File = dir
+    override fun getNoBackupFilesDir(): File = File(dir, "no-backup").apply { mkdirs() }
     override fun getApplicationContext(): Context = this
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = super.getSharedPreferences("$tag-$name", mode)
 }

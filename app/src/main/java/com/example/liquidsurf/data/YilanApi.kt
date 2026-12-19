@@ -45,6 +45,68 @@ object YilanApi {
     }
 }
 
+/** Whole files to and from the account (backups). Calls block. */
+object YilanFiles {
+    private fun open(path: String, token: String?, method: String): HttpURLConnection = (URL(YilanApi.BASE + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = method
+        connectTimeout = 10_000
+        readTimeout = 60_000
+        setRequestProperty("X-Yilansoft", "1")
+        token?.let { setRequestProperty("Authorization", "Bearer $it") }
+    }
+
+    private fun failure(c: HttpURLConnection): YilanApi.Failure {
+        val text = runCatching { c.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+        return YilanApi.Failure(c.responseCode, runCatching { JSONObject(text).optString("error") }.getOrDefault(""))
+    }
+
+    private const val PIECE = 32 * 1024
+
+    /** [sent] hears how many bytes have gone out. */
+    fun put(path: String, token: String?, bytes: ByteArray, sent: (Long) -> Unit): JSONObject {
+        val c = open(path, token, "PUT")
+        try {
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.outputStream.use { out ->
+                var at = 0
+                while (at < bytes.size) {
+                    val n = minOf(PIECE, bytes.size - at)
+                    out.write(bytes, at, n); at += n
+                    sent(at.toLong())
+                }
+            }
+            if (c.responseCode >= 400) throw failure(c)
+            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        } finally { c.disconnect() }
+    }
+
+    /** Into [out], at most [max] bytes. [got] hears how many have come, of how many (0: the server didn't say). */
+    fun get(path: String, token: String?, out: java.io.OutputStream, max: Int, got: (Long, Long) -> Unit) {
+        val c = open(path, token, "GET")
+        try {
+            if (c.responseCode >= 400) throw failure(c)
+            val total = c.contentLengthLong.coerceAtLeast(0L)
+            if (total > max) throw BackupFile.Bad(BackupFile.Problem.TOO_BIG)
+            c.inputStream.use { from ->
+                val buf = ByteArray(PIECE)
+                var at = 0L
+                while (true) {
+                    val n = from.read(buf)
+                    if (n < 0) break
+                    at += n
+                    if (at > max) throw BackupFile.Bad(BackupFile.Problem.TOO_BIG)
+                    out.write(buf, 0, n)
+                    got(at, total)
+                }
+                // A line that dropped early can look like the end.
+                if (total in 1..Long.MAX_VALUE && at < total) throw java.io.IOException("cut short")
+            }
+        } finally { c.disconnect() }
+    }
+}
+
 /**
  * Small secrets (the session token, the logins key) encrypted with a key that never leaves this
  * phone's keystore. A copy restored onto another phone cannot be read, so it just signs out.

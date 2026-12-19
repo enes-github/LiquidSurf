@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ internal fun AccountCard(onClick: () -> Unit) {
             if (sync.signedIn) androidx.compose.material3.Text(sync.account, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
             else Text("Sign in to sync your browser", style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
+        if (sync.signedIn) { SyncSpinner(sync.busy); Spacer(Modifier.width(8.dp)) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
     }
 }
@@ -147,7 +149,7 @@ private fun Segments(create: Boolean, onChange: (Boolean) -> Unit) {
 private class Ask(val title: String, val body: String, val yes: () -> Unit)
 
 @Composable
-internal fun ColumnScope.AccountSyncPage() {
+internal fun ColumnScope.AccountSyncPage(onOpenUrl: (String) -> Unit, onOpenPage: ((String) -> Unit)? = null) {
     val sync = LocalStore.current.sync
     val controller = LocalSync.current
     val context = LocalContext.current
@@ -236,7 +238,7 @@ internal fun ColumnScope.AccountSyncPage() {
                 else -> work({ sync.signIn(name, password, create) }) { controller?.syncNow() }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { ManageAccountPill { manageAccount(context) } }
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { ManageAccountPill { onOpenUrl(ACCOUNTS) } }
         Group { ActionRow("Scan a QR Code Instead", Icons.Rounded.QrCodeScanner) { scan() } }
         Note("Forgotten passwords are reset on yilansoft.com/accounts. The email can land in your spam folder.")
         Note("One account for all YılanSoft apps. In a computer browser, open yilansoft.com/liquidtube/webplayer, sign in and choose \"Sign in a phone\" to get a code.")
@@ -247,16 +249,31 @@ internal fun ColumnScope.AccountSyncPage() {
             androidx.compose.material3.Text(sync.account, style = AppTheme.type.title2, color = c.label)
             Text("YılanSoft Account", style = AppTheme.type.footnote, color = c.secondaryLabel)
             Spacer(Modifier.height(12.dp))
-            ManageAccountPill { manageAccount(context) }
+            ManageAccountPill { onOpenUrl(ACCOUNTS) }
         }
 
         GroupLabel("Sync")
+        // The first one can take a while: what it is doing, and how far it is.
+        val first = sync.firstSync.collectAsState().value
+        androidx.compose.animation.AnimatedVisibility(first != null, enter = androidx.compose.animation.expandVertically(Motion.standard()) + androidx.compose.animation.fadeIn(Motion.standard()),
+            exit = androidx.compose.animation.shrinkVertically(Motion.standard()) + androidx.compose.animation.fadeOut(Motion.quick())) {
+            latestNonNull(first)?.let { Column { FirstSyncCard(it, sync::firstSyncSeen); Spacer(Modifier.height(14.dp)) } }
+        }
         Group {
-            ValueRow("Status", sync.status.ifEmpty { "Up to date" })
+            PaddedRow {
+                Text("Status", style = AppTheme.type.callout, color = c.label, modifier = Modifier.weight(1f))
+                SyncSpinner(sync.busy)
+                Spacer(Modifier.width(8.dp))
+                Text(sync.status.ifEmpty { "Up to date" }, style = AppTheme.type.subhead, color = c.secondaryLabel)
+            }
             RowDivider()
             ActionRow(if (sync.busy) "Syncing…" else "Sync Now", Icons.Rounded.CloudSync) { controller?.syncNow() }
         }
         Note("Bookmarks, reading list, history, Start Page favorites, settings, open tabs and pages you send.")
+        if (onOpenPage != null) {
+            Spacer(Modifier.height(14.dp))
+            Group { NavRow(CatBackup) { onOpenPage("backup") } }
+        }
 
         Problem()
 
@@ -310,9 +327,7 @@ internal fun ColumnScope.AccountSyncPage() {
 }
 
 /** Email, confirmation and forgotten passwords are on the website; opened in this browser. */
-private fun manageAccount(context: android.content.Context) {
-    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://yilansoft.com/accounts")).setPackage(context.packageName))
-}
+private const val ACCOUNTS = "https://yilansoft.com/accounts"
 
 /** The same pill as LiquidTube's account page. */
 @Composable
