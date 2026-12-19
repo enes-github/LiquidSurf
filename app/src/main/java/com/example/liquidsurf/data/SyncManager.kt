@@ -71,7 +71,6 @@ class SyncManager(
     @Volatile var pairingRefused = false; private set
     private val pairRequests = HashMap<String, VaultCrypto.Request>()
     private val pairReplies = HashMap<String, VaultCrypto.Reply>()
-    private var rereadVault = false
     /** The account has a recovery code for its passwords (the code itself is never stored anywhere). */
     var recoveryExists by mutableStateOf(prefs.getBoolean("recovery_exists", false)); private set
 
@@ -285,6 +284,7 @@ class SyncManager(
      */
     suspend fun listen(onChange: suspend () -> Unit) {
         val key = token ?: return
+        YilanApi.device = deviceId.take(36)
         var connection: java.net.HttpURLConnection? = null
         kotlinx.coroutines.coroutineScope {
             val reading = launch(Dispatchers.IO) {
@@ -499,11 +499,12 @@ class SyncManager(
             pairingRefused = true
             return
         }
+        // Kept before the key is: if this sync is cut off here, the next one reads everything, with the key.
+        state.cursor = 0L
+        forgetPasswordShadows()
         secrets.put("vault", key)
         queueRecord("ls.pair", "req-$pid", null, deleted = true)
         queueRecord("ls.pair", "rep-$pid", null, deleted = true)
-        forgetPasswordShadows()
-        rereadVault = true
         withContext(Dispatchers.Main) { vaultOn = true; pairing = null }
     }
 
@@ -783,14 +784,22 @@ class SyncManager(
         // Website sign-ins are not synced any more (websites refuse a session that moved to another device).
         // What an earlier version stored here is dropped; the records it sent are deleted from the account below.
         if (secrets.get("logins") != null) secrets.put("logins", null)
-        val vault = secrets.get("vault")
-        val (incoming, cursor) = pull(state.cursor)
+        var vault = secrets.get("vault")
+        val (news, cursor) = pull(state.cursor)
+        var incoming = news
         // 2.0.1 read past a recovery code made elsewhere: asked for once, without reading anything else again.
         if (!prefs.getBoolean("recovery_read", false)) {
             if (vault != null && state.cursor > 0) takePairing(pull(0).first.filter { it.getString("kind") == "ls.pair" && it.getString("key") == "recovery" })
             prefs.edit().putBoolean("recovery_read", true).apply()
         }
         takePairing(incoming)
+        // Just let into the vault: the passwords sealed with its key come now, in this same sync. Only they are missing
+        // here, so nothing else is read again.
+        if (vault == null) secrets.get("vault")?.let { key ->
+            vault = key
+            incoming = news.filter { it.getString("kind") != "ls.password" } + pull(0).first.filter { it.getString("kind") == "ls.password" }
+        }
+        val vaultKey = vault
         val back = synchronized(restored) { HashMap(restored) }
 
         // --- take in what other devices changed
@@ -803,7 +812,7 @@ class SyncManager(
             val out = ArrayList<JSONObject>()
             for (r in incoming) {
                 val kind = r.getString("kind")
-                if (kind == "ls.tab" || kind == "ls.send" || kind == "ls.pair" || kind == "ls.cookie" || (kind == "ls.password" && vault == null)) continue
+                if (kind == "ls.tab" || kind == "ls.send" || kind == "ls.pair" || kind == "ls.cookie" || (kind == "ls.password" && vaultKey == null)) continue
                 val id = SyncRules.id(kind, r.getString("key"))
                 val here = before[id]
                 if (here == null && id in clearedHere && id !in back) continue
@@ -824,26 +833,26 @@ class SyncManager(
         var round = 0
         var found: Here? = null
         while (found == null) {
-            val here = withContext(Dispatchers.Main) { look(vault) }
-            applied = choose(records(here, vault))
+            val here = withContext(Dispatchers.Main) { look(vaultKey) }
+            applied = choose(records(here, vaultKey))
             if (applied.isEmpty()) { found = here; break }
             report(Stage.TAKE_IN, 0L, applied.size.toLong())
             if (++round > 4) {
                 found = withContext(Dispatchers.Main) {
-                    applied = choose(records(look(vault), vault))
-                    apply(applied, null, vault?.let { openLogins(applied.filter { r -> r.getString("kind") == "ls.password" }, it) }, vault)
-                    look(vault)
+                    applied = choose(records(look(vaultKey), vaultKey))
+                    apply(applied, null, vaultKey?.let { openLogins(applied.filter { r -> r.getString("kind") == "ls.password" }, it) }, vaultKey)
+                    look(vaultKey)
                 }
                 break
             }
             fun of(kind: String) = applied.filter { it.getString("kind") == kind }
             val plan = LibraryMerge.sync(here.library, of("ls.bookmark"), of("ls.reading"), of("ls.history"))
-            val logins = vault?.let { openLogins(of("ls.password"), it) }
+            val logins = vaultKey?.let { openLogins(of("ls.password"), it) }
             val kinds = applied.mapTo(HashSet()) { it.getString("kind") }
-            found = withContext(Dispatchers.Main) { if (unchanged(here, kinds) && library.adopt(plan)) { apply(applied, plan, logins, vault); look(vault) } else null }
+            found = withContext(Dispatchers.Main) { if (unchanged(here, kinds) && library.adopt(plan)) { apply(applied, plan, logins, vaultKey); look(vaultKey) } else null }
         }
         val now = found!!
-        val local = records(now, vault)
+        val local = records(now, vaultKey)
         for (r in applied) {
             val id = SyncRules.id(r.getString("kind"), r.getString("key"))
             val here = local[id]
@@ -870,7 +879,7 @@ class SyncManager(
             outgoing += record(SyncRules.kindOf(id), SyncRules.keyOf(id), r.value()) to { state.shadow[id] = SyncRules.Shadow(r.local.hash, r.local.time) }
         }
         // Without the key a device must never read "no passwords here" as "they were all deleted".
-        for (id in changes.remove.filter { (vault != null || SyncRules.kindOf(it) != "ls.password") && it !in leftAlone }) {
+        for (id in changes.remove.filter { (vaultKey != null || SyncRules.kindOf(it) != "ls.password") && it !in leftAlone }) {
             val kind = SyncRules.kindOf(id)
             // Unpinned or ungrouped rather than closed: the others keep their tabs.
             val loose = if (kind == SharedTabs.PIN || kind == SharedTabs.GROUP) withContext(Dispatchers.Main) { board?.let { SharedTabs.loose(it, kind, SyncRules.keyOf(id)) } } else null
@@ -938,9 +947,7 @@ class SyncManager(
         }
         leftAlone.forEach(state.shadow::remove)
         leftAlone.clear()
-        // Just got the vault key: read everything again, so the passwords sealed with it arrive.
-        state.cursor = if (rereadVault) 0L else cursor
-        rereadVault = false
+        state.cursor = cursor
         save()
         if (back.isNotEmpty()) { synchronized(restored) { back.forEach { (id, at) -> restored.remove(id, at) } }; saveRestored() }
         showDevices()

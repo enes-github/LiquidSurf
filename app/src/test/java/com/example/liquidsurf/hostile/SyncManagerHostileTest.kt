@@ -477,8 +477,7 @@ class SyncManagerHostileTest {
         val p = a.sync.pairing!!
         val reply = VaultCrypto.makeReply(p.code, p.request, vaultKey)!!
         server.put("ls.pair", "rep-" + VaultCrypto.pairId(p.code), VaultLogins.json(reply))
-        a.run()          // takes the key
-        a.run()          // reads everything again with it
+        a.run()          // takes the key and, in the same go, the passwords sealed with it
         assertTrue(a.sync.vaultOn)
         assertNull(a.sync.pairing)
         assertEquals("S3cret!", PasswordStore.logins.single().password)

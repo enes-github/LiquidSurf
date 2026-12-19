@@ -21,6 +21,9 @@ object YilanApi {
 
     class Failure(val status: Int, val code: String) : Exception("$status $code")
 
+    /** This device's id on the live line: the server doesn't tell it about its own changes. */
+    @Volatile var device: String? = null
+
     fun call(path: String, token: String? = null, body: JSONObject? = null, method: String = if (body != null) "POST" else "GET"): JSONObject {
         val c = URL(BASE + path).openConnection() as HttpURLConnection
         try {
@@ -28,6 +31,7 @@ object YilanApi {
             c.connectTimeout = 10_000
             c.readTimeout = 30_000
             c.setRequestProperty("X-Yilansoft", "1")
+            device?.let { c.setRequestProperty("X-Device", it) }
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
                 c.doOutput = true

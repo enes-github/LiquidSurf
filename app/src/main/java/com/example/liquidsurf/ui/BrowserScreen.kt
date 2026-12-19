@@ -170,7 +170,7 @@ fun BrowserScreen(model: BrowserModel) {
     // background (for as long as Android keeps it running).
     LaunchedEffect(syncManager.enabled) {
         while (syncManager.enabled) {
-            syncManager.listen { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { sync.syncNow() } }
+            syncManager.listen { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { sync.syncSoon() } }
             kotlinx.coroutines.delay(5_000)
         }
     }
