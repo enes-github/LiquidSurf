@@ -191,12 +191,24 @@ The tour sets up the toolbar with you and shows what is new; **What's New** appe
 - **Saves and fills sign-ins** with the site's own icon, a search box, strong-password suggestions, and a check for weak or reused ones.
 - **Imports CSV** from Google Password Manager, Chrome, Firefox, Edge, Bitwarden and 1Password. Showing or exporting a password asks for your fingerprint or screen lock.
 - **Syncs between your devices, end-to-end encrypted.** The key is made on your device and never reaches the server. Add a device by scanning a QR code or typing a short code.
+- **A recovery code** opens your synced passwords again if you ever lose every device.
 
 <p align="center">
   <img src="docs/screenshots/passwords.jpg" width="220">
   <img src="docs/screenshots/password-sync.jpg" width="220">
   <img src="docs/screenshots/pair-device.jpg" width="220">
   <img src="docs/screenshots/account.jpg" width="220">
+</p>
+
+### 💾 Backups that bring everything back
+- **Backup & Restore** keeps a copy of your open tabs, pinned tabs and groups, bookmarks, history, highlights, extensions and settings on your account about once a day, or in a file.
+- **Sign in on a new phone** and it offers your newest backup. You see what is in it first, and nothing you have is deleted.
+
+<p align="center">
+  <img src="docs/screenshots/backup.jpg" width="220">
+  <img src="docs/screenshots/restore-offer.jpg" width="220">
+  <img src="docs/screenshots/restore-review.jpg" width="220">
+  <img src="docs/screenshots/recovery-code.jpg" width="220">
 </p>
 
 ### ☁️ Sync, import and updates
