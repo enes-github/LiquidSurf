@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.enesgithub.liquidsurf"
         minSdk = 31
         targetSdk = 37
-        versionCode = 27
-        versionName = "2.0.2"
+        versionCode = 28
+        versionName = "2.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

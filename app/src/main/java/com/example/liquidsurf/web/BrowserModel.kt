@@ -152,6 +152,59 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     /** "Lock to This Tab": links stay in this tab, nothing opens another tab or another app. */
     @Volatile var lockedHere = false
+    /** "Open in YouTube?", waiting for an answer. */
+    var appOffer by mutableStateOf<AppOffer?>(null)
+    /** Links here may be offered to the app they belong to (tabs of the browser; not the link preview). */
+    internal var offersApps = false
+    /** A pop-up from a tapped link: the page it was tapped on. */
+    internal var linkFrom: String? = null
+    /** A pop-up whose link went to an app, or was dropped: nothing is left to show in it. */
+    internal var onLinkTaken: (() -> Unit)? = null
+    /** The app turned down for the page being opened: the page's own redirects don't ask again. */
+    private var stayedFrom: String? = null
+    /** The page now loading came from a tapped link: the engine doesn't say so again for its redirects. */
+    private var tappedNavigation = false
+
+    /**
+     * Offers [target] to the app it belongs to, or opens it there if that was the remembered answer. True when it has
+     * been dealt with (opened in the app, or waiting for the answer); false to open it here. [from] is the page left.
+     */
+    internal fun offerApp(target: String, from: String, redirect: Boolean = false, stay: () -> Unit): Boolean {
+        if (!offersApps || !WebPrefs.externalApps || lockedHere) return false
+        val app = AppLinks.find(appContext, target)
+        if (redirect && app != null && app.pkg == stayedFrom) return false
+        stayedFrom = null
+        app ?: return false
+        AppLinks.load(appContext)
+        val fromHost = Uri.parse(from).host
+        val step = AppLinks.decide(app, AppLinks.find(appContext, from), AppLinks.choices[app.pkg], redirect,
+            PopupRules.sameSite(Uri.parse(target).host.orEmpty(), fromHost), incognito)
+        fun launch(): Boolean = AppLinks.open(appContext, target, app.pkg).also { if (it) afterCallback { onLinkTaken?.invoke() } }
+        return when (step) {
+            AppLinks.Step.BROWSER -> { if (AppLinks.choices[app.pkg] == false) stayedFrom = app.pkg; false }
+            AppLinks.Step.APP -> launch()
+            AppLinks.Step.ASK -> {
+                afterCallback {
+                    appOffer = AppOffer(app, target, canRemember = !incognito) { open ->
+                        appOffer = null
+                        when (open) {
+                            true -> if (!launch()) stay()
+                            false -> { stayedFrom = app.pkg; stay() }
+                            null -> onLinkTaken?.invoke()
+                        }
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    /** Opens an address tapped in LiquidSurf itself (a favourite, a bookmark): in its app if that is wanted. */
+    fun openTapped(raw: String) {
+        val target = normalizeToUrl(raw)
+        if (!offerApp(target, url) { load(raw) }) load(raw)
+    }
+
     /** For a pop-up waiting to be judged: called with the first address it wants. Returns true to drop it. */
     var judgePopup: ((String) -> Boolean)? = null
     /** An address that tried to take over this page and was stopped. */
@@ -408,7 +461,11 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         // SwipeRefreshLayout keeps trying to intercept the WebView's own scroll, which
         // makes pages jitter/flash while scrolling. (scrollY > 0 => the page can still
         // scroll up, so don't start the pull gesture.)
-        setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+        // Nor while the page uses the drag itself (drawing, maps, lists inside it): the gesture may begin at the top,
+        // but it only becomes a pull once the engine says this drag went past the page's top.
+        setOnChildScrollUpCallback { _, _ ->
+            webView.scrollY > 0 || (webView as? KeepAliveWebView)?.let { it.touching && !it.pulledPastTop } == true
+        }
     }
 
     init { if (WebPrefs.desktopByDefault) desktopSite = true }
@@ -471,6 +528,12 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     if ((scheme == "http" || scheme == "https") && url.isNotBlank() && AdBlock.enabledFor(pageHost) &&
                         AdBlock.isListed(request.url.host) && request.url.host != pageHost
                     ) { onBlockedNavigation?.invoke(target); return true }
+                    // A tapped link to a site whose app is installed: offered to that app.
+                    if (!request.isRedirect) tappedNavigation = request.hasGesture() || linkFrom != null
+                    if ((scheme == "http" || scheme == "https") && (request.hasGesture() || tappedNavigation) && !(awaitingPopup && WebPrefs.openInBackground)) {
+                        val from = linkFrom ?: url
+                        if (offerApp(target, from, request.isRedirect) { loadInternal(if (WebPrefs.stripTracking) LinkCleaner.clean(target) else target, from) }) return true
+                    }
                     // Pages may not launch other apps unless you tapped.
                     if (scheme != "http" && scheme != "https" && !request.hasGesture() && !request.isRedirect) return true
                 }
@@ -486,7 +549,10 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     if (up != request.url.toString()) { afterCallback { view.loadUrl(up) }; return true }
                 }
                 if (scheme != "http" && scheme != "https") {
-                    if (WebPrefs.externalApps && request.isForMainFrame && !lockedHere) openExternally(view.context, request.url.toString())
+                    if (WebPrefs.externalApps && request.isForMainFrame && !lockedHere) {
+                        // "intent:" links say where to go when the app isn't installed.
+                        if (!openExternally(view.context, request.url.toString())) intentFallback(request.url.toString())?.let { afterCallback { view.loadUrl(it) } }
+                    }
                     return true
                 }
                 return false
@@ -552,12 +618,14 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
                     if (u == "about:blank") { if (wantsBlank) url = "" /* else: a redirect hop — keep showing the page */ }
                     else { wantsBlank = false; awaitingPopup = false; url = u }
                 }
+                if (u != null && u != "about:blank") { linkFrom = null; onLinkTaken = null }
                 themeColor = null
                 readerMode = false
             }
 
             override fun onPageCommitVisible(view: WebView, u: String?) {
                 commits++
+                tappedNavigation = false
                 // Not when offline: then the remembered page stays up (the error screen is covered by it).
                 if (loadError == null) { restoring = false; dropRestoredShotWhenDrawn(view) }
                 if (u != "about:blank") pageShown(true)
@@ -873,11 +941,14 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
         return up
     }
 
-    private fun loadInternal(target: String) {
+    private fun loadInternal(target: String, from: String? = null) {
         val t = if (WebPrefs.httpsOnly) upgradeToHttps(target) else target
         val headers = HashMap<String, String>()
         if (WebPrefs.doNotTrack) headers["DNT"] = "1"
         if (WebPrefs.globalPrivacyControl) headers["Sec-GPC"] = "1"
+        // A tapped link that asked first: the site still learns which site it came from, as with any link.
+        if (from != null && isWebUrl(from) && !(from.startsWith("https://") && t.startsWith("http://")))
+            Uri.parse(from).let { headers["Referer"] = "${it.scheme}://${it.encodedAuthority}/" }
         if (headers.isEmpty()) webView.loadUrl(t) else webView.loadUrl(t, headers)
     }
 
@@ -957,6 +1028,7 @@ class BrowserTab(val id: Long, context: Context, val incognito: Boolean = false)
 
     fun load(raw: String) {
         if (raw.isBlank()) return
+        tappedNavigation = false
         // You asked for this one (address bar, bookmark…): the page you were on is not a redirect.
         touchedAt = android.os.SystemClock.uptimeMillis()
         restoredShot = null; restoring = false
@@ -1535,6 +1607,7 @@ class BrowserModel(
     }
 
     private fun wire(tab: BrowserTab) {
+        tab.offersApps = true
         tab.onRendererGone = { rebuild(tab) }
         tab.onBounced = { if (!tab.incognito) onBounce?.invoke(it) }
         tab.onPageCommitted = { u, t ->
@@ -1553,6 +1626,7 @@ class BrowserModel(
             val popup = BrowserTab(ids.incrementAndGet(), appContext, tab.incognito)
             popup.awaitingPopup = true
             popup.openerId = tab.id
+            if (onLink) { popup.linkFrom = tab.url; popup.onLinkTaken = { discardPopup(popup); if (tab in tabs && current?.id != tab.id) selectTab(tabs.indexOf(tab)) } }
             wire(popup)
             tabs.add(popup)
             // A tapped link opens straight away. Anything else waits until we see where it goes: sign-in and
@@ -2120,16 +2194,22 @@ private const val READER_JS = """
 
 
 /** Hand a non-web link (mailto:, tel:, intent://, market:, …) to whichever app handles it. */
-private fun openExternally(context: Context, url: String) {
+private fun openExternally(context: Context, url: String): Boolean =
     runCatching {
         val intent = if (url.startsWith("intent:")) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
         else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
         intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
         intent.component = null
         intent.selector = null
-        context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}
+        // Only our own flags: a page's could hand out access to LiquidSurf's files.
+        intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        context.startActivity(intent)
+    }.isSuccess
+
+/** The web page an "intent:" link names for phones without its app; null when there is none. */
+internal fun intentFallback(url: String): String? = if (!url.startsWith("intent:")) null else runCatching {
+    android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")
+}.getOrNull()?.takeIf { isWebUrl(it) }
 
 /** The average colour of a picture's last row (9 samples across), opaque; 0 for an empty picture. */
 internal fun edgeColour(bmp: Bitmap): Int = runCatching {

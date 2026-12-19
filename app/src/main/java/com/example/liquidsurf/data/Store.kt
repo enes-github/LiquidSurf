@@ -70,6 +70,7 @@ private val SYNCED = setOf(
     "showFullUrl",
     "autoUpdateCheck",
     "autoMinimize",
+    "barExpandOnTap",
     "barCompact",
     "barSlimOnPinned",
     "barFloatingBack",
@@ -199,6 +200,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var skippedUpdate by mutableStateOf(prefs.getString("skippedUpdate", "") ?: ""); private set
     /** The version whose "What's New" has been seen (this phone only, never synced). */
     var newsSeen by mutableStateOf(prefs.getString("newsSeen", "") ?: ""); private set
+    /** The folded bar opens by a tap only, not by scrolling up. */
+    var barExpandOnTap by mutableStateOf(prefs.getBoolean("barExpandOnTap", false)); private set
     var autoMinimize by mutableStateOf(prefs.getBoolean("autoMinimize", true)); private set
     var barCompact by mutableStateOf(prefs.getBoolean("barCompact", false)); private set
     var barSlimOnPinned by mutableStateOf(prefs.getBoolean("barSlimOnPinned", true)); private set
@@ -410,6 +413,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         showFullUrl = prefs.getBoolean("showFullUrl", false)
         autoUpdateCheck = prefs.getBoolean("autoUpdateCheck", true)
         skippedUpdate = prefs.getString("skippedUpdate", "") ?: ""
+        barExpandOnTap = prefs.getBoolean("barExpandOnTap", false)
         autoMinimize = prefs.getBoolean("autoMinimize", true)
         barCompact = prefs.getBoolean("barCompact", false)
         barSlimOnPinned = prefs.getBoolean("barSlimOnPinned", true)
@@ -549,6 +553,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun updateAutoUpdateCheck(v: Boolean) { autoUpdateCheck = v; putBool("autoUpdateCheck", v) }
     fun updateNewsSeen(v: String) { newsSeen = v; prefs.edit().putString("newsSeen", v).apply() }
     fun updateSkippedUpdate(v: String) { skippedUpdate = v; prefs.edit().putString("skippedUpdate", v).apply() }
+    fun updateBarExpandOnTap(v: Boolean) { barExpandOnTap = v; putBool("barExpandOnTap", v) }
     fun updateAutoMinimize(v: Boolean) { autoMinimize = v; putBool("autoMinimize", v) }
     fun updateBarCompact(v: Boolean) { barCompact = v; putBool("barCompact", v) }
     fun updateBarSlimOnPinned(v: Boolean) { barSlimOnPinned = v; putBool("barSlimOnPinned", v) }
@@ -605,7 +610,7 @@ class AppSettings(private val prefs: SharedPreferences) {
 
     /** Put every preference back to its default (bookmarks, history and site permissions are untouched). */
     fun resetAll() {
-        updateAutoMinimize(true); updateAutoMinimizeSeconds(1); updateBarCompact(false); updateBarSlimOnPinned(true)
+        updateBarExpandOnTap(false); updateAutoMinimize(true); updateAutoMinimizeSeconds(1); updateBarCompact(false); updateBarSlimOnPinned(true)
         updateBarFloatingBack(true); updateBarSwipeHide(true); updateBarReload(true); updateBarMiddleButton(0); updateGlassClarity(1)
         resetToolbar(); updateSwipeUpTabs(true)
         updateThemeMode(0); updateAccentIndex(0); updateGlassRefraction(true)

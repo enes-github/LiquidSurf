@@ -2,6 +2,10 @@ package com.example.liquidsurf.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +77,72 @@ fun SitePromptDialog(prompt: SitePrompt, backdrop: GlassBackdrop, onDone: () -> 
             }
         }
     }
+}
+
+/** "Open in YouTube?": a link whose app is installed. The answer can be remembered for that app. */
+@Composable
+internal fun AppOfferDialog(offer: com.example.liquidsurf.web.AppOffer, backdrop: GlassBackdrop) {
+    val c = AppTheme.colors
+    val lang = LocalLang.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var always by remember { androidx.compose.runtime.mutableStateOf(false) }
+    fun answer(open: Boolean) {
+        if (always && offer.canRemember) com.example.liquidsurf.web.AppLinks.remember(context, offer.app.pkg, open)
+        offer.answer(open)
+    }
+    DialogScrim({ offer.answer(null) }) {
+        Column(
+            Modifier.padding(horizontal = 32.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .liquidGlass(backdrop, menuGlass(c.isDark), corner = 28.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AppIcon(offer.app.pkg, Modifier.size(56.dp))
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.material3.Text(I18n.fmt("Open in {app}?", lang, "app" to offer.app.label), style = AppTheme.type.headline, color = c.label, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.material3.Text(com.example.liquidsurf.web.displayHost(offer.url), style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = TextAlign.Center, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (!offer.canRemember) {
+                Spacer(Modifier.height(6.dp))
+                Text("This is a private tab. The app will see the page you open.", style = AppTheme.type.footnote, color = c.secondaryLabel, textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(18.dp))
+            PillButton("Open App", true, Modifier.fillMaxWidth()) { answer(true) }
+            Spacer(Modifier.height(10.dp))
+            PillButton("Stay in LiquidSurf", false, Modifier.fillMaxWidth()) { answer(false) }
+            if (offer.canRemember) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.clip(CircleShape).toggleable(always, role = androidx.compose.ui.semantics.Role.Checkbox) { always = it }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Icon(
+                        if (always) androidx.compose.material.icons.Icons.Rounded.CheckCircle else androidx.compose.material.icons.Icons.Rounded.RadioButtonUnchecked,
+                        null, tint = if (always) c.accent else c.secondaryLabel, modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Remember my choice", style = AppTheme.type.subhead, color = c.label)
+                }
+            }
+        }
+    }
+}
+
+/** An installed app's own icon. */
+@Composable
+internal fun AppIcon(pkg: String, modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val icon = remember(pkg) {
+        runCatching {
+            val d = context.packageManager.getApplicationIcon(pkg)
+            val b = android.graphics.Bitmap.createBitmap(168, 168, android.graphics.Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, 168, 168); d.draw(android.graphics.Canvas(b)); b
+        }.getOrNull()
+    }
+    if (icon != null) androidx.compose.foundation.Image(icon.asImageBitmap(), null, modifier)
 }
 
 /** Tabs you closed recently — tap one to bring it back. */

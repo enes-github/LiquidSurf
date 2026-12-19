@@ -195,6 +195,19 @@ fun collapseDelay(
 }
 
 /**
+ * What a scroll does to the floating bar: true folds it, false opens it, null leaves it. [passed] is the part of the
+ * scroll beyond the dead zone (positive = down). The [slim] bar, and any bar with [tapOnly] set ("Expand Only When
+ * Tapped"), opens only by a tap.
+ */
+fun scrollFold(atTop: Boolean, passed: Float, slim: Boolean, foldOnScroll: Boolean, tapOnly: Boolean): Boolean? = when {
+    atTop -> if (tapOnly) null else false
+    slim -> if (passed > 0f) true else null
+    passed > 0f -> if (foldOnScroll) true else null
+    passed < 0f -> if (tapOnly) null else false
+    else -> null
+}
+
+/**
  * Lets a scroll move the bar only once it has gone [threshold] px one way: tiny moves do nothing, and a short move back
  * (under [jitter] px, a finger's wobble) neither moves the bar nor starts the count again. [feed] returns the part of
  * each scroll step that passes (0 while inside the dead zone).

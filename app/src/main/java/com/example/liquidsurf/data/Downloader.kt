@@ -14,7 +14,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.webkit.URLUtil
 import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -34,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class DownloadStatus { RUNNING, PAUSED, DONE, FAILED }
 
 class Download(
-    val id: Int, val url: String, name: String, val mime: String,
+    val id: Int, val url: String, name: String, @Volatile var mime: String,
     val userAgent: String, val referer: String, val uri: Uri,
 ) {
     /** What the server said identifies this version of the file, so a resume can't splice two versions. */
@@ -119,8 +118,8 @@ object Downloader {
             com.example.liquidsurf.ui.localToast(app, "Couldn't start download", Toast.LENGTH_SHORT).show(); return
         }
         runCatching {
-            val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val mime = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+            val name = FileNames.guess(url, contentDisposition, mimeType)
+            val mime = FileNames.mime(name, mimeType)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                 put(MediaStore.Downloads.MIME_TYPE, mime)
@@ -172,7 +171,7 @@ object Downloader {
         fun finish() {
             runCatching {
                 out.close()
-                app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                complete(d)
             }
             d.total = d.done; d.status = DownloadStatus.DONE
             save(); show(d)
@@ -189,9 +188,9 @@ object Downloader {
     fun create(context: Context, suggested: String, mimeType: String): Pieces? {
         init(context)
         return runCatching {
-            val mime = mimeType.ifBlank { "application/octet-stream" }
-            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType.ifBlank { "application/octet-stream" }) ?: "bin"
             val name = suggested.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").trim('.').take(120).ifBlank { "download.$extension" }
+            val mime = FileNames.mime(name, mimeType)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                 put(MediaStore.Downloads.MIME_TYPE, mime)
@@ -256,10 +255,41 @@ object Downloader {
         val ext = d.name.substringAfterLast('.', "")
         if (ext.isNotEmpty() && !name.contains('.')) name = "$name.$ext"
         return runCatching {
-            val ok = app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name) }, null, null) > 0
-            if (ok) { d.name = name; save(); manager().cancel(notificationId(d)) }
+            // A new ending is a new type: "x.bin" renamed to "x.apk" opens as an app.
+            val mime = if (name.substringAfterLast('.', "").equals(ext, true)) d.mime else FileNames.typeOf(name) ?: d.mime
+            val ok = app.contentResolver.update(d.uri, ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                if (mime != d.mime) put(MediaStore.Downloads.MIME_TYPE, mime)
+            }, null, null) > 0
+            if (ok) { d.name = name; d.mime = mime; save(); manager().cancel(notificationId(d)) }
             ok
         }.getOrDefault(false)
+    }
+
+    /**
+     * The whole file is here: it stops being pending, and one whose name says nothing (".bin") gets the name the
+     * server's last answer gave it, or the ending its own bytes show.
+     */
+    private fun complete(d: Download, disposition: String? = null) {
+        val named = FileNames.fromDisposition(disposition)?.takeIf { FileNames.better(d.name, "x") != null && FileNames.better(it, "x") == null }
+        val name = named ?: FileNames.better(d.name, runCatching {
+            app.contentResolver.openFileDescriptor(d.uri, "r")!!.use { p -> java.io.FileInputStream(p.fileDescriptor).channel.use(FileNames::sniff) }
+        }.getOrNull())
+        if (name != null) {
+            val mime = FileNames.typeOf(name) ?: d.mime
+            val ok = runCatching {
+                app.contentResolver.update(d.uri, ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, mime); put(MediaStore.Downloads.IS_PENDING, 0)
+                }, null, null) > 0
+            }.getOrDefault(false)
+            if (ok) {
+                d.mime = mime
+                val shown = { d.name = name; save() }
+                if (Looper.myLooper() == Looper.getMainLooper()) shown() else main.post { shown() }
+                return
+            }
+        }
+        app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
     }
 
     private fun transfer(d: Download, stop: AtomicBoolean) {
@@ -298,7 +328,7 @@ object Downloader {
             val connection = conn!!
             // "Nothing past the end": the file was already whole when it was paused.
             if (code == 416 && onDisk > 0 && connection.getHeaderField("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() == onDisk) {
-                app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                complete(d)
                 main.post { finish(d, stop, DownloadStatus.DONE, onDisk) }
                 return
             }
@@ -338,7 +368,7 @@ object Downloader {
             }
             if (stop.get()) { val at = done; main.post { if (d in items) { d.done = at; save(); if (d.status == DownloadStatus.PAUSED) show(d) } }; return }
             if (length > 0 && done < start + length) error("Connection closed early")
-            app.contentResolver.update(d.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            complete(d, connection.getHeaderField("Content-Disposition"))
             val at = done
             main.post { finish(d, stop, DownloadStatus.DONE, at) }
         } catch (e: Exception) {

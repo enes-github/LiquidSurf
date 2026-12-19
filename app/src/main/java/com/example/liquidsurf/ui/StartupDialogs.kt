@@ -93,7 +93,7 @@ fun StartupDialogs(model: BrowserModel) {
 }
 
 /** Raise this, and rewrite the dialog below, with each update that has something to show. */
-internal const val NEWS_VERSION = "2.0.2"
+internal const val NEWS_VERSION = "2.0.3"
 
 @Composable
 private fun NewsPicture(@androidx.annotation.DrawableRes image: Int) {
@@ -132,6 +132,13 @@ internal fun WhatsNewDialog(onClose: () -> Unit) {
                     }
                     .verticalScroll(scroll),
             ) {
+                NewsSection(com.example.liquidsurf.R.drawable.news_open_app, "Links can open in their apps",
+                    "Tap a link to YouTube, Maps or any site whose app you have, and LiquidSurf asks whether to open it there. It can remember your answer for each app; change it under Settings → Tabs & Links.")
+                NewsText("A bar that stays folded",
+                    "With Expand Only When Tapped, scrolling up no longer opens the folded bar. Turn it on under Settings → Toolbar & Gestures.")
+                NewsText("Drawing and downloads fixed",
+                    "Drawing boards, maps and lists inside a page no longer get pulled into a refresh. Apps and other files keep their real name and type instead of arriving as .bin.")
+                Text("New in 2.0.2", style = AppTheme.type.title2, color = c.label, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
                 NewsSection(com.example.liquidsurf.R.drawable.news_backup, "Backups that bring everything back",
                     "Settings → Backup & Restore keeps a copy of your tabs, groups, bookmarks, history, extensions and settings on your account, about once a day, or in a file. Sign in on a new phone and it offers to bring it all back.")
                 NewsText("A recovery code for your passwords",

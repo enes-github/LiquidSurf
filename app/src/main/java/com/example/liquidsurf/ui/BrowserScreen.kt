@@ -506,7 +506,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val libraryBack = PredictiveBack(libraryOpen) { libraryOpen = false }
     val downloadsBack = PredictiveBack(downloadsOpen) { downloadsOpen = false }
     val switcherBack = PredictiveBack(model.switcherOpen) { model.switcherOpen = false }
-    val overlayActive = omniOpen || menuOpen || settingsOpen || linkUrl != null || sitePrompt != null || siteSettingsOpen || recentOpen
+    val overlayActive = omniOpen || menuOpen || settingsOpen || linkUrl != null || sitePrompt != null || tab?.appOffer != null || siteSettingsOpen || recentOpen
     // Locked to a tab: nothing else opens (tabs, menu, settings, history, typing an address), and the tab in front
     // stays the locked one whatever tries to change it.
     LaunchedEffect(model.locked, model.current?.id, model.switcherOpen, omniOpen, menuOpen, settingsOpen, libraryOpen, downloadsOpen, sitePanelOpen, siteSettingsOpen, recentOpen) {
@@ -519,7 +519,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     }
 
     fun openUrl(u: String) {
-        (model.current ?: model.newTab()).load(u)
+        (model.current ?: model.newTab()).openTapped(u)
     }
 
     // The glass bars refract a snapshot of the page (never the live WebView — recording a
@@ -1080,13 +1080,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                     }
                                     return@WebViewHost
                                 }
-                                when {
-                                    atTop -> minimized = false
-                                    // The slim bar opens only when tapped; scrolling down folds it again.
-                                    slimNow.value -> if (passed > 0f) minimized = true
-                                    passed > 0f -> if (store.settings.hideBarOnScroll) minimized = true
-                                    passed < 0f -> minimized = false
-                                }
+                                scrollFold(atTop, passed, slimNow.value, store.settings.hideBarOnScroll, store.settings.barExpandOnTap)?.let { minimized = it }
                             },
                             // Start below the status bar so the top of a page is never hidden under it. The room for
                             // a pinned bar is each page's own, so the page coming in keeps its size.
@@ -1144,7 +1138,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
                                 bottomInset = navInset + plan.bottomRoom(home = true).dp + 16.dp,
                                         topInset = pageTop - statusInset,
                                         bookmarks = store.library.bookmarks,
-                                        onOpen = { t.load(it) },
+                                        onOpen = { t.openTapped(it) },
                                         onSearch = { omniOpen = true },
                                         onOpenLibrary = { libraryOpen = true },
                                         onOpenNewTab = { model.newTab(url = it, select = true, opener = t) },
@@ -1436,6 +1430,12 @@ internal fun BrowserScreenContent(model: BrowserModel) {
             modifier = Modifier.blockTouches(sitePrompt == null)) {
             if (shownPrompt != null) SitePromptDialog(shownPrompt, backdrop) { tab?.sitePrompt = null }
         }
+        // A link whose app is installed: there, or here.
+        val shownOffer = latestNonNull(tab?.appOffer)
+        AnimatedVisibility(tab?.appOffer != null, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110)),
+            modifier = Modifier.blockTouches(tab?.appOffer == null)) {
+            if (shownOffer != null) androidx.compose.runtime.key(shownOffer) { AppOfferDialog(shownOffer, backdrop) }
+        }
         AnimatedVisibility(recentOpen, enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 460f), initialScale = 0.92f), exit = fadeOut(tween(110))) {
             RecentlyClosedDialog(model.recentlyClosed.toList(), backdrop, onOpen = { model.reopenClosed(it) }) { recentOpen = false }
         }
@@ -1707,6 +1707,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     BackHandler(enabled = syncCtl?.picking != null) { syncCtl?.picking = null }
     // A site asking for the camera / microphone / location: Back = "Block".
     BackHandler(enabled = sitePrompt != null) { sitePrompt?.decide?.invoke(false); tab?.sitePrompt = null }
+    BackHandler(enabled = tab?.appOffer != null) { tab?.appOffer?.answer(null) }
     BackHandler(enabled = siteSettingsOpen) { siteSettingsOpen = false }
     BackHandler(enabled = findOpen) { tab?.clearFind(); findOpen = false }
     BackHandler(enabled = omniOpen) { omniOpen = false }

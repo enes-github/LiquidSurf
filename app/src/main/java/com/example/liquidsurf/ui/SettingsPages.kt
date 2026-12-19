@@ -472,6 +472,8 @@ internal fun ColumnScope.ToolbarPage(onOpenPage: (String) -> Unit = {}) {
         ToggleRow("Collapse Toolbar When Scrolling", "Tuck the toolbar away as you read", st.hideBarOnScroll) { st.updateHideBarOnScroll(it) }
         RowDivider()
         val docked = st.barLook == 1
+        ToggleRow("Expand Only When Tapped", if (docked) "Floating look only" else "Stay folded when you scroll up, until you tap the bar", st.barExpandOnTap && !docked, enabled = !docked) { st.updateBarExpandOnTap(it) }
+        RowDivider()
         ToggleRow("Fold Automatically", if (docked) "Floating look only" else "Shrink to one line after a moment", st.autoMinimize && !docked, enabled = !docked) { st.updateAutoMinimize(it) }
         if (st.autoMinimize && !docked) {
             RowDivider()
@@ -784,7 +786,30 @@ internal fun ColumnScope.TabsPage(model: BrowserModel, onOpenPage: (String) -> U
     Group { NavRow(CatWatched) { onOpenPage("watched") } }
     GroupLabel("Links")
     Group {
-        ToggleRow("Open Links in Other Apps", "Hand mailto:, tel: and app links to the matching app", st.externalApps) { st.updateExternalApps(it); applyAll(model, st) }
+        ToggleRow("Open Links in Other Apps", "Ask before opening a link in the app it belongs to", st.externalApps) { st.updateExternalApps(it); applyAll(model, st) }
+    }
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
+    val links = com.example.liquidsurf.web.AppLinks
+    androidx.compose.runtime.LaunchedEffect(Unit) { links.load(linkContext) }
+    if (st.externalApps && links.choices.isNotEmpty()) {
+        GroupLabel("Remembered Apps")
+        Group {
+            val c = AppTheme.colors
+            links.choices.toList().map { (pkg, open) -> Triple(pkg, open, remember(pkg) { links.label(linkContext, pkg) }) }
+                .sortedBy { it.third.lowercase() }.forEachIndexed { i, (pkg, open, label) ->
+                    if (i > 0) RowDivider()
+                    PaddedRow {
+                        AppIcon(pkg, Modifier.size(32.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            androidx.compose.material3.Text(label, style = AppTheme.type.callout, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(if (open) "Always opens in the app" else "Always stays in LiquidSurf", style = AppTheme.type.footnote, color = c.secondaryLabel)
+                        }
+                        Text("Ask Again", style = AppTheme.type.callout, color = c.accent,
+                            modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { links.forget(linkContext, pkg) }.padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
+                }
+        }
     }
 }
 
@@ -870,9 +895,10 @@ internal fun ColumnScope.AdvancedPage(model: BrowserModel) {
     }
     GroupLabel("Reset")
     Group {
+        val resetContext = androidx.compose.ui.platform.LocalContext.current
         ActionRow("Reset All Settings", null, destructive = true) {
             Confirm.ask("Reset All Settings?", "Every setting goes back to how it was when you installed LiquidSurf. Your bookmarks, history, open tabs and passwords stay.", "Reset") {
-                st.resetAll(); applyAll(model, st)
+                st.resetAll(); com.example.liquidsurf.web.AppLinks.forgetAll(resetContext); applyAll(model, st)
             }
         }
         RowDivider()
@@ -905,6 +931,7 @@ private val Faq = listOf(
     "Can it use my Chrome bookmarks?" to "Yes: export them from Chrome and use Settings → Import & Export. Chrome’s own sync is closed to other browsers.",
     "How do I change the buttons on the bar?" to "Settings → Toolbar & Gestures → Customize Toolbar. Choose a floating or docked bar, the address bar at the top or bottom and the tab bar, then drag the buttons you want into place.",
     "How do I fold a tab group?" to "Turn on the tab bar under Settings → Toolbar & Gestures, then tap the group's name in it. Tap it again to open the group.",
+    "How do I stop links from opening in an app?" to "When LiquidSurf asks, tick Remember my choice and tap Stay in LiquidSurf. To change an answer, go to Settings → Tabs & Links → Remembered Apps and tap Ask Again.",
     "How do I clear the data of one site?" to "On the site, tap its icon in the address bar, then Clear Data. Only that site's cookies and stored data go.",
     "Can a page be read aloud?" to "Open the Reader, tap Aa, then Listen. Pausing or changing the speed carries on from the same word.",
 )

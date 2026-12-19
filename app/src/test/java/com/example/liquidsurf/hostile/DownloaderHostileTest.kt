@@ -95,6 +95,15 @@ class DownloaderHostileTest {
         assertEquals("UA", FakeNet.log.last().headers["User-Agent"]); assertEquals("https://files.example/", FakeNet.log.last().headers["Referer"])
     }
 
+    @Test fun anAppSentAsBytesKeepsItsName() {
+        FakeNet.route = { FakeNet.Response(200, "data", mapOf("Content-Disposition" to "attachment; filename=\"InstaPrime.apk\"")) }
+        Downloader.start(app, "https://files.example/get/99", null, null, "application/octet-stream", null)
+        waitForTransfers()
+        assertEquals("InstaPrime.apk", only().name); assertEquals("application/vnd.android.package-archive", only().mime)
+        assertEquals("InstaPrime.apk", media.rows.values.single().getAsString("_display_name"))
+        assertEquals(0, media.rows.values.single().getAsInteger("is_pending"))
+    }
+
     @Test fun notFoundFails() {
         FakeNet.route = { FakeNet.Response(404, "nope") }
         Downloader.start(app, "https://files.example/missing.zip", null, null, null, null)
