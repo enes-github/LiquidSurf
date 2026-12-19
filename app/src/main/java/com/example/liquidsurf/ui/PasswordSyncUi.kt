@@ -305,7 +305,7 @@ internal fun UseRecoveryDialog(submit: suspend (String) -> String?, done: () -> 
         onDismiss = done, secret = true, title = if (worked) "Passwords Are Back" else "Use Recovery Code",
         message = if (worked) "This device has the key now, and your passwords are arriving." else "Type the 24 letters and numbers you kept when you made the code. Dashes and spaces don't matter.",
         content = {
-            if (!worked) SheetField("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX", typed) { typed = it.take(60); problem = null }
+            if (!worked) SheetField("XXXX-XXXX-XXXX-…", typed) { typed = it.take(60); problem = null }
             problem?.let { Text(it, style = AppTheme.type.footnote, color = Color(0xFFFF453A)) }
         },
         actions = {

@@ -261,3 +261,30 @@ class BackupFileTest {
         assertNull(VaultCrypto.cleanRecoveryCode("7K3Q-X9M2-VBD5-N8RT")); assertNull(VaultCrypto.cleanRecoveryCode("")); assertNull(VaultCrypto.cleanRecoveryCode("U".repeat(24)))
     }
 }
+
+/**
+ * Files made by builds people have used: every later build must read them. Never change or replace one; add the next
+ * release's beside it. (Made on a demo account; the recovery code opens nothing of anyone's.)
+ */
+@RunWith(RobolectricTestRunner::class)
+class BackupFormatTest {
+    private fun resource(name: String) = javaClass.classLoader!!.getResourceAsStream("backups/$name")!!.use { it.readBytes() }
+
+    @Test fun aBackupMadeBy202Test1IsStillRead() {
+        val b = BackupFile.read(java.util.zip.GZIPInputStream(resource("2.0.2-test-1.json.gz").inputStream()).use { it.readBytes() })
+        assertEquals(100, b.tabs.tabs.size); assertEquals(20, b.tabs.groups.size); assertEquals(70, b.tabs.selected)
+        assertEquals(60, b.tabs.tabs.count { it.groupId != null && it.shareId != null }); assertEquals(5, b.tabs.tabs.count { it.pinned })
+        assertEquals(1000, b.bookmarks.size); assertEquals("Folder 0", b.bookmarks.first().folder); assertEquals(listOf("Empty folder"), b.folders)
+        assertEquals(20, b.reading.size); assertEquals(3000, b.history.size); assertEquals(3, b.favorites.size)
+        assertEquals(60, b.highlights.size); assertEquals(mapOf("example.com" to listOf("#ad-box")), b.hidden)
+        assertEquals(5, b.scripts.size); assertEquals(1, b.scripts.count { !it.script.enabled }); assertEquals(0, b.scripts[0].values.getInt("n"))
+        assertEquals(110, b.settings.getValue("textZoom").getInt("v"))
+    }
+
+    @Test fun aRecoveryCodeMadeBy202Test1StillOpens() {
+        val o = JSONObject(String(resource("2.0.2-test-1-recovery.json")))
+        val r = o.getJSONObject("recovery")
+        val key = VaultCrypto.openRecovery(VaultCrypto.cleanRecoveryCode(o.getString("code"))!!, r.getString("iv"), r.getString("data"))!!
+        assertEquals(o.getString("check"), VaultCrypto.check(key))
+    }
+}

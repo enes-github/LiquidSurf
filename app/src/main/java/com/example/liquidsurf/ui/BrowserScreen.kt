@@ -107,6 +107,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -566,7 +567,8 @@ internal fun BrowserScreenContent(model: BrowserModel) {
     val lastActive = remember { longArrayOf(0L) }
     // While a menu / sheet is up, freeze the glass on the last clean copy: the window now contains
     // the menu itself, and sampling it would feed the glass back into itself.
-    val frozen = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || reveal.active)
+    val jobShown = store.backup.job.collectAsState().value != null
+    val frozen = rememberUpdatedState(overlayActive || libraryOpen || downloadsOpen || reveal.active || jobShown)
     LaunchedEffect(minimized, tab?.id, tab?.canGoBack) { lastActive[0] = SystemClock.uptimeMillis() }
     LaunchedEffect(view, rootH, model.switcherOpen, tab?.id, tab?.isBlank, plan.top, chromeTopPx) {
         // The Start Page is plain Compose content: the glass refracts it live from its own recorded

@@ -397,7 +397,7 @@ class BackupManager(
             }
         }
         // What the account has first: it must not arrive in the middle, nor undo what comes back.
-        if (sync.signedIn) sync.settle { stage, done, total -> if (stage == Stage.RECEIVE || stage == Stage.TAKE_IN) progress(Stage.SYNC, done, total) }
+        if (sync.signedIn) sync.settle { _, done, total -> progress(Stage.SYNC, done, total) }
         mine()
         // Cancelling stops being possible just before the first change.
         currentCoroutineContext().ensureActive()
@@ -450,6 +450,7 @@ class BackupManager(
             result = done
             restores++
             // Put in place and kept; if the account can't be reached now, the next sync sends it.
+            progress(Stage.SEND)
             if (sync.signedIn) sync.send { stage, n, total -> if (stage == Stage.SEND) progress(Stage.SEND, n, total) }
             job.update { it?.finished() }
         }
