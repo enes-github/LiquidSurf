@@ -29,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.liquidsurf.data.BackupContent
 import com.example.liquidsurf.data.BackupManager
@@ -147,7 +148,7 @@ internal fun backupCounts(b: BackupContent): List<Pair<String, Int>> = listOf(
 
 /** The backup's questions and its progress card: the offer after signing in, what is about to come back, how it goes. Over every screen. */
 @Composable
-internal fun BackupDialogs(backup: BackupManager, backdrop: GlassBackdrop, onShowTabs: () -> Unit) {
+internal fun BackupDialogs(backup: BackupManager, backdrop: GlassBackdrop, overPage: Boolean, onShowTabs: () -> Unit) {
     val c = AppTheme.colors
     val lang = LocalLang.current
     val signedIn = LocalStore.current.sync.signedIn
@@ -188,5 +189,5 @@ internal fun BackupDialogs(backup: BackupManager, backdrop: GlassBackdrop, onSho
         )
     }
 
-    JobCard(backup.job.collectAsState().value, backup.result, backdrop, onCancel = backup::cancel, onClose = backup::close, onRetry = backup::tryAgain, onShowTabs = onShowTabs)
+    JobCard(backup.job.collectAsState().value, backup.result, backdrop, flat = if (overPage) null else if (c.isDark) c.elevated else Color.White, onCancel = backup::cancel, onClose = backup::close, onRetry = backup::tryAgain, onShowTabs = onShowTabs)
 }

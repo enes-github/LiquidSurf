@@ -24,6 +24,8 @@ object SharedTabs {
         val private: Boolean
         /** The page on screen: another device never reloads or closes it. */
         val onScreen: Boolean
+        /** [other] stands for the same open tab (a board may make a new stand-in each time it is asked). */
+        fun same(other: Tab): Boolean = this === other
     }
 
     data class Group(val id: String, val name: String, val color: Int, val pinned: Boolean)
@@ -67,9 +69,9 @@ object SharedTabs {
         for (t in tabs) if (t.group == null && t.pinned) {
             out += Record(PIN, t.shareId!!, Pin(t.url, t.title), t.url)
         }
+        val grouped = tabs.groupBy { it.group }
         for (g in board.groups) {
-            val members = tabs.filter { it.group == g.id }
-            if (members.isEmpty()) continue
+            val members = grouped[g.id] ?: continue
             members.forEach { it.leftGroup = g.id }
             val items = members.map { Item(it.url, it.title, it.shareId!!, it.pinned) }
             val mark = "${g.name}\n${g.color}\n${g.pinned}\n" + items.joinToString("\n") { "${it.id} ${it.pinned} ${it.url}" }
@@ -95,20 +97,27 @@ object SharedTabs {
     fun apply(board: Board, incoming: List<Incoming>, synced: Set<String>) {
         val claimed = HashSet<String>()          // tab ids some record wants kept where it put them
         val dropped = LinkedHashSet<String>()    // tab ids that left a group: closed unless claimed
-        fun byId(id: String) = board.tabs.firstOrNull { it.shareId == id && !it.private }
+        // Looked up by id and by group instead of going through every tab for every one (a hundred tabs arrive at once).
+        val here = board.tabs.filter { !it.private }
+        val ids = HashMap<String, Tab>()
+        fun index() { ids.clear(); board.tabs.forEach { t -> if (!t.private) t.shareId?.let { ids.putIfAbsent(it, t) } } }
+        here.forEach { t -> t.shareId?.let { ids.putIfAbsent(it, t) } }
+        val grouped = here.groupBy { it.group }
+        fun byId(id: String) = ids[id]
 
         fun place(id: String, url: String, title: String): Tab {
             claimed += id
-            val tab = byId(id) ?: return board.add(url, title).also { it.shareId = id }
-            return if (tab.url != url && !tab.onScreen) board.move(tab, url, title) else tab
+            val tab = byId(id) ?: return board.add(url, title).also { it.shareId = id; ids[id] = it }
+            return if (tab.url != url && !tab.onScreen) board.move(tab, url, title).also { ids[id] = it } else tab
         }
 
         // Groups first: a tab that moved from a pin into a group is then already where it belongs.
         for (r in incoming.filter { it.kind == GROUP }) {
             val value = r.value
-            val members = board.tabs.filter { it.group == r.key && !it.private }
+            // As they are now: one that an earlier record moved away, or pointed elsewhere, isn't a member any more.
+            val members = grouped[r.key].orEmpty().filter { it.group == r.key && (it.shareId == null || ids[it.shareId!!]?.same(it) == true) }
             if (value is GroupValue) {
-                if (board.groups.none { it.id == r.key }) adoptGroup(board, r.key, value, synced)
+                if (board.groups.none { it.id == r.key } && adoptGroup(board, r.key, value, synced)) index()
                 board.putGroup(Group(r.key, value.name, value.color, value.pinned))
                 for (item in value.tabs) {
                     val tab = place(item.id, item.url, item.title)
@@ -141,7 +150,7 @@ object SharedTabs {
             if (value is Pin) {
                 if (byId(r.key) == null) {
                     board.tabs.firstOrNull { it.pinned && it.group == null && !it.private && it.url == value.url && it.shareId?.let { id -> id in synced } != true }
-                        ?.shareId = r.key
+                        ?.let { it.shareId = r.key; index() }
                 }
                 val tab = place(r.key, value.url, value.title)
                 board.put(tab, null)
@@ -162,11 +171,11 @@ object SharedTabs {
     }
 
     /** A group made here before sharing, with the same name and pages: use the other device's id. */
-    private fun adoptGroup(board: Board, id: String, value: GroupValue, synced: Set<String>) {
+    private fun adoptGroup(board: Board, id: String, value: GroupValue, synced: Set<String>): Boolean {
         val urls = value.tabs.map { it.url }.sorted()
         val twin = board.groups.firstOrNull { g ->
             g.id !in synced && g.name == value.name && board.tabs.filter { it.group == g.id }.map { it.url }.sorted() == urls
-        } ?: return
+        } ?: return false
         val members = board.tabs.filter { it.group == twin.id }
         board.putGroup(Group(id, value.name, value.color, value.pinned))
         val free = value.tabs.toMutableList()
@@ -175,5 +184,6 @@ object SharedTabs {
             board.put(tab, id)
         }
         board.removeGroup(twin.id)
+        return true
     }
 }

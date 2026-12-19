@@ -198,14 +198,15 @@ fun StartPage(
     val cardEdge = if (c.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
 
     // Sites ranked by how often you visit them.
-    val ranked = remember(history.size) {
-        history.groupBy { displayHost(it.url) }
-            .filterKeys { it.isNotBlank() }
-            .entries.sortedByDescending { it.value.size }
-            .map { (host, visits) ->
-                val name = visits.firstOrNull { it.title.isNotBlank() && !it.title.startsWith("about:") }?.title ?: host
-                FrequentSite(host, name, visits.first().url)
-            }
+    // Worked out at once when the page is first shown (its tiles are there from the first frame), and off the main
+    // thread whenever the history changes after that: thousands of addresses are read for it.
+    var ranked by remember { mutableStateOf(rankSites(history.toList())) }
+    val rankedAt = remember { intArrayOf(history.size) }
+    LaunchedEffect(history.size) {
+        if (rankedAt[0] == history.size) return@LaunchedEffect
+        rankedAt[0] = history.size
+        val visits = history.toList()
+        ranked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { rankSites(visits) }
     }
     // Favorites you've set come first. Empty slots (up to two rows) are filled with your most-visited
     // sites — pinnable, so they stay. A starter set fills in until there's history to learn from.
@@ -985,6 +986,15 @@ private val StopWords = setOf(
     "https", "http", "mobile", "online", "news", "haber", "haberler", "ve", "için", "ile", "olarak", "daha", "nasıl", "nedir", "oder", "nicht",
     "eine", "einer", "über", "sind", "para", "como", "sobre", "desde", "entre", "wikipedia", "reddit", "github", "giriş", "anasayfa",
 )
+
+private fun rankSites(history: List<com.example.liquidsurf.data.HistoryEntry>): List<FrequentSite> =
+    history.groupBy { displayHost(it.url) }
+        .filterKeys { it.isNotBlank() }
+        .entries.sortedByDescending { it.value.size }
+        .map { (host, visits) ->
+            val name = visits.firstOrNull { it.title.isNotBlank() && !it.title.startsWith("about:") }?.title ?: host
+            FrequentSite(host, name, visits.first().url)
+        }
 
 private fun interestsFrom(history: List<com.example.liquidsurf.data.HistoryEntry>): List<String> {
     val counts = HashMap<String, Int>()

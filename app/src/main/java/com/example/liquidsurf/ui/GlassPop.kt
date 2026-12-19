@@ -54,7 +54,7 @@ internal fun PopScrim(visible: Boolean, onDismiss: () -> Unit, scrim: Boolean = 
 }
 
 /** A card of the pop: the bar's glass, growing out of [origin] (0..1 of the card) with the menus' spring. */
-internal fun Modifier.popCard(backdrop: GlassBackdrop, corner: Dp, origin: TransformOrigin): Modifier = composed {
+internal fun Modifier.popCard(backdrop: GlassBackdrop, corner: Dp, origin: TransformOrigin, /** What the glass lies on, where nothing behind it is recorded (over Settings). */ flat: Color? = null): Modifier = composed {
     val c = AppTheme.colors
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -67,7 +67,7 @@ internal fun Modifier.popCard(backdrop: GlassBackdrop, corner: Dp, origin: Trans
             transformOrigin = origin
         }
         .clip(RoundedCornerShape(corner))
-        .liquidGlass(backdrop, chromeGlass(c.isDark).copy(blur = 16.dp), corner = corner)
+        .liquidGlass(backdrop, chromeGlass(c.isDark).copy(blur = 16.dp), corner = corner, flat = flat?.let { f -> { f } })
         // A tap on the card stays on the card (the scrim around it closes).
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
 }

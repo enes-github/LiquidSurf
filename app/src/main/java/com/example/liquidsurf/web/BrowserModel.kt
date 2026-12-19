@@ -1757,6 +1757,7 @@ class BrowserModel(
         override val group get() = groupOf(tab)?.shareId
         override val private get() = tab.incognito
         override val onScreen get() = tab === current
+        override fun same(other: com.example.liquidsurf.data.SharedTabs.Tab) = (other as? Shared)?.tab === tab
     }
 
     /** What sync sees and changes of the tabs here. Main thread only. */

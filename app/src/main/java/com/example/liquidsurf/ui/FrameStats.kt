@@ -19,6 +19,7 @@ object FrameStats {
 
     fun install(activity: Activity) {
         if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        watchStalls()
         runCatching {
             val thread = HandlerThread("frame-stats").apply { start() }
             val samples = LongArray(WINDOW)
@@ -31,6 +32,15 @@ object FrameStats {
                     Log.i(TAG, summary(samples, budgetNs))
                 }
             }, Handler(thread.looper))
+        }
+    }
+
+    /** Debug builds: whatever holds the main thread longer than two frames (adb logcat -s LSStall). */
+    private fun watchStalls() {
+        var began = 0L
+        android.os.Looper.getMainLooper().setMessageLogging { line ->
+            if (line.startsWith(">")) began = System.nanoTime()
+            else ((System.nanoTime() - began) / 1_000_000).let { if (it >= 32) Log.i("LSStall", "$it ms ${line.take(160)}") }
         }
     }
 

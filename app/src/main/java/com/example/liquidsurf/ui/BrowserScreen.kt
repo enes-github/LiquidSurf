@@ -1638,7 +1638,7 @@ internal fun BrowserScreenContent(model: BrowserModel) {
         ExtInstallDialog(if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop)
 
         // Making a backup or bringing one back: its questions, and how far it is.
-        if (store.settings.onboarded) BackupDialogs(store.backup, if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop) {
+        if (store.settings.onboarded) BackupDialogs(store.backup, if (settingsOpen || model.switcherOpen) tabBackdrop else backdrop, overPage = !settingsOpen && !model.switcherOpen && !libraryOpen && !downloadsOpen) {
             settingsOpen = false; settingsPage = null; libraryOpen = false; downloadsOpen = false; model.switcherOpen = true
         }
 

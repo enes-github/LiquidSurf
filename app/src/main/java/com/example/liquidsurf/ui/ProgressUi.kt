@@ -94,7 +94,7 @@ internal fun jobCount(j: JobProgress, lang: String): String {
     return when {
         // One of one says nothing.
         j.total > 1L -> I18n.fmt("{n} of {m}", lang, "n" to n(j.done), "m" to n(j.total))
-        j.total == 0L && j.done > 0L -> n(j.done)
+        j.total == 0L && j.done > 1L -> n(j.done)
         else -> ""
     }
 }
@@ -220,15 +220,17 @@ private fun title(j: JobProgress): String = when (j.phase) {
  * how it ended. While it runs, only its own button closes it.
  */
 @Composable
-internal fun JobCard(job: JobProgress?, result: BackupManager.Result, backdrop: GlassBackdrop, onCancel: () -> Unit, onClose: () -> Unit, onRetry: () -> Unit, onShowTabs: () -> Unit) {
+internal fun JobCard(job: JobProgress?, result: BackupManager.Result, backdrop: GlassBackdrop, flat: Color?, onCancel: () -> Unit, onClose: () -> Unit, onRetry: () -> Unit, onShowTabs: () -> Unit) {
     val j = latestNonNull(job)
     // Taps outside do nothing: neither a restore nor the news of how it went goes by accident.
     PopScrim(job != null, onDismiss = { if (job != null && job.phase != JobPhase.RUNNING) onClose() }) {
         if (j == null) return@PopScrim
         val wide = isLandscape()
+        // As dim behind it as behind the app's other questions: this one stays a while.
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.26f)))
         Box(Modifier.align(Alignment.Center).safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
             Column(
-                Modifier.widthIn(max = if (wide) 620.dp else 420.dp).fillMaxWidth().popCard(backdrop, 28.dp, TransformOrigin.Center)
+                Modifier.widthIn(max = if (wide) 620.dp else 420.dp).fillMaxWidth().popCard(backdrop, 28.dp, TransformOrigin.Center, flat)
                     .animateContentSize(Motion.standard()).verticalScroll(rememberScrollState()).padding(20.dp),
             ) {
                 if (wide && j.phase == JobPhase.RUNNING) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
